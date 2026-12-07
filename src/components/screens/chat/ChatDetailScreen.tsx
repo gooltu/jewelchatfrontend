@@ -166,6 +166,11 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // the amount the composer rises — no gap above or below it.
   const keyboardOffset = useSharedValue(0);
   const listAnimatedStyle = useAnimatedStyle(() => ({ marginBottom: keyboardOffset.value }));
+  // Long texts the reader expanded with "Show more". The list unmounts rows
+  // that scroll far off-screen, and a remounted bubble starts collapsed
+  // unless told otherwise, so this outlives the rows. A ref, not state:
+  // the bubble re-renders itself on expand, so the list doesn't have to.
+  const expandedMessageIds = useRef(new Set<number>()).current;
   const [jewelboxFullVisible, setJewelboxFullVisible] = useState(false);
   const handleJewelboxFull = useCallback(() => setJewelboxFullVisible(true), []);
   const dismissJewelboxFull = useCallback(() => setJewelboxFullVisible(false), []);
@@ -537,6 +542,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               navigation={navigation}
               onReply={setReplyingTo}
               onLongPressMessage={setActionSheetMessage}
+              expandedMessageIds={expandedMessageIds}
             />
           );
         }}
@@ -677,6 +683,7 @@ function MessageBubbleRow({
   navigation,
   onReply,
   onLongPressMessage,
+  expandedMessageIds,
 }: {
   message: ChatMessage;
   navigation: RootScreenProps<'ChatDetail'>['navigation'];
@@ -686,6 +693,7 @@ function MessageBubbleRow({
   onJewelCapped: () => void;
   onReply: (message: ChatMessage) => void;
   onLongPressMessage: (message: ChatMessage) => void;
+  expandedMessageIds: Set<number>;
 }) {
   const styles = useStyles(makeStyles);
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
@@ -887,7 +895,12 @@ function MessageBubbleRow({
                             progress: voicePlayback.progress,
                             onTogglePlay: voicePlayback.toggle,
                           }
-                        : { kind: 'text', text: message.MSG_TEXT ?? '' }
+                        : {
+                            kind: 'text',
+                            text: message.MSG_TEXT ?? '',
+                            defaultExpanded: expandedMessageIds.has(message._ID),
+                            onExpand: () => expandedMessageIds.add(message._ID),
+                          }
             }
             timestamp={formatTime(message.CREATED_TIME)}
             status={direction === 'outgoing' ? bubbleStatus : undefined}

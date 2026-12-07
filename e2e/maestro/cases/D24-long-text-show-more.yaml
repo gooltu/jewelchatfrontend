@@ -1,0 +1,56 @@
+# D24: a very long text arrives collapsed behind "Show more"; tapping it shows
+# the whole message. A short message gets no link.
+appId: net.jewelchat.app
+name: D24
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+# ~1000 characters of words: past the 750 at which a bubble collapses (600
+# preview × 1.25), short enough that the expanded bubble mostly fits on screen.
+# The END marker only exists past the preview.
+- evalScript: ${output.long = 'START ' + output.runId + ' ' + new Array(41).join('the quick brown fox ') + 'END ' + output.runId}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "${output.long}" }
+- evalScript: ${output.longId = output.bot.id}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Short ${output.runId}" }
+- evalScript: ${output.shortId = output.bot.id}
+
+# The short message has no link.
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.shortId}.text", text: "Short ${output.runId}" }
+    timeout: 20000
+- assertNotVisible:
+    id: "chat-detail.message.${output.shortId}.text.more"
+
+# The long one shows a preview ending in "…", without the END marker.
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.longId}.text.more" }
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "chat-detail.message.${output.longId}.text"
+    text: "START ${output.runId} .*…"
+- assertNotVisible:
+    id: "chat-detail.message.${output.longId}.text"
+    text: ".*END ${output.runId}"
+- assertVisible: "Show more"
+
+# Tap "Show more": the whole message shows and the link goes away.
+- tapOn:
+    id: "chat-detail.message.${output.longId}.text.more"
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.longId}.text", text: "START ${output.runId} .*END ${output.runId}" }
+    direction: UP
+    visibilityPercentage: 30
+    timeout: 15000
+- assertNotVisible:
+    id: "chat-detail.message.${output.longId}.text.more"

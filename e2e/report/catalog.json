@@ -472,6 +472,19 @@
    "knownIssue": "Not fetched: catch-up only runs from the last background time (README \"Not fixed\")."
   },
   {
+   "id": "D24",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Long text: Show more",
+   "description": "A ~1000-character message arrives collapsed to a preview with a Show more link; tapping it shows the whole message and hides the link. A short message has no link.",
+   "flow": "maestro/cases/D24-long-text-show-more.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
