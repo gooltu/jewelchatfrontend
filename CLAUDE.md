@@ -290,6 +290,11 @@ message stanzas are handled one at a time per conversation (`stropheEvents` `mes
 writers can't share a value. Without them, offline messages went out as 3, 1, 2 and fast bursts
 displayed out of order (e2e D18, D10).
 
+`stropheEvents` ignores `type="error"` stanzas and anything from a `muclight.` room that isn't
+`groupchat`: those used to be stored as a 1:1 copy of a group message. `resolveUnknownSender`
+shares one run per JID, because ChatList and ChatDetail both call it when a chat opens and the
+loser of that race wiped the phonebook name the winner had just merged in.
+
 **SASL is PLAIN-only over `wss:`/`https:`** (`stropheClient.resolveSaslMechanisms`). Strophe's
 default SCRAM-SHA-1 runs 10,000 PBKDF2 rounds in pure JS; on a slow device that took 8–27s and the
 server closed the stream mid-auth. TLS already protects the credential (the refresh token). An

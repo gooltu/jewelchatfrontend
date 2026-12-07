@@ -263,7 +263,27 @@ export function addToRosterAndSubscribe(jid: string, name?: string): void {
  * number, and only add to the roster + subscribe if that phonebook match
  * was actually found — never for a genuine stranger.
  */
-export async function resolveUnknownSender(jid: string): Promise<void> {
+/** In-flight resolveUnknownSender calls, one per JID (see below). */
+const resolvingSenders = new Map<string, Promise<void>>();
+
+/**
+ * Opening a chat from the list resolves its sender, and ChatDetailScreen does
+ * too as it mounts, so two calls for the same JID used to run at once. The
+ * second read the row before the first merged the phonebook entry into it,
+ * then upserted that stale, nameless copy over the merge, and its own merge
+ * found the phonebook row already gone. The contact ended up with a number
+ * but no name and showed the unknown-sender prompt (e2e cases D20/D21/U05).
+ * Concurrent calls for one JID now share a single run.
+ */
+export function resolveUnknownSender(jid: string): Promise<void> {
+  const inFlight = resolvingSenders.get(jid);
+  if (inFlight) return inFlight;
+  const run = resolveUnknownSenderOnce(jid).finally(() => resolvingSenders.delete(jid));
+  resolvingSenders.set(jid, run);
+  return run;
+}
+
+async function resolveUnknownSenderOnce(jid: string): Promise<void> {
   const userId = Number(Strophe.getNodeFromJid(jid));
   if (!Number.isFinite(userId)) return;
 
@@ -905,6 +925,18 @@ export function setActiveConversation(jid: string | null): void {
 }
 
 /**
+ * On return from background: makes the still-mounted chat screen the active
+ * conversation again and marks it read. Messages that arrive during the
+ * reconnect are then marked read as they're stored, and the `connected`
+ * handler sends the markers once the session is up.
+ */
+export function restoreActiveConversation(): void {
+  if (mountedConversationJid && !store.getState().chat.activeConversationJid) {
+    setActiveConversation(mountedConversationJid);
+  }
+}
+
+/**
  * Display name for a conversation, from the local Contact row. Used by a
  * notification tap, since the FCM payload can't always carry a name: the
  * server doesn't know group names, and 1:1 names there are profile names,
@@ -923,18 +955,6 @@ export async function teardownForLogout(): Promise<void> {
   await pushService.unregisterPush();
   droppedAtMs = null; // the next session is a fresh login, nothing to catch up
   disconnect();
-}
-
-/**
- * On return from background: makes the still-mounted chat screen the active
- * conversation again and marks it read. Messages that arrive during the
- * reconnect are then marked read as they're stored, and the `connected`
- * handler sends the markers once the session is up.
- */
-export function restoreActiveConversation(): void {
-  if (mountedConversationJid && !store.getState().chat.activeConversationJid) {
-    setActiveConversation(mountedConversationJid);
-  }
 }
 
 /**

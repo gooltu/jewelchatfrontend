@@ -77,6 +77,12 @@ export interface StropheEventCallbacks {
  * on every disconnect, so these must be re-registered on every (re)connect —
  * see chatService.registerStanzaHandlersForSession.
  */
+/** True for a MUC Light room JID (`<room>@muclight.<domain>`). */
+function isMucLightJid(bareJid: string): boolean {
+  const domain = Strophe.getDomainFromJid(bareJid) ?? '';
+  return domain.startsWith('muclight.');
+}
+
 /** Per-conversation tail of the incoming-message chain (see registerStanzaHandlers). */
 const messageQueues = new Map<string, Promise<void>>();
 
@@ -196,6 +202,17 @@ async function handleMessageStanza(
   // 1-1: the "room" is just the peer's bare JID. Group: the MUC room's bare JID.
   const chatRoomJid = Strophe.getBareJidFromJid(from);
   if (!chatRoomJid) return;
+
+  // A bounce (type="error") is never a new message, and a room only ever
+  // speaks in type="groupchat". Anything else from a room (or any error) used
+  // to fall through to the 1:1 path and be stored as a second, 1:1 copy of a
+  // group message, sender = the bare room JID (e2e cases G01/G09).
+  if (type === 'error' || (!isGroupMsg && isMucLightJid(chatRoomJid))) {
+    if (__DEV__) {
+      console.log('[handleMessageStanza] dropped non-message stanza from %s: %s', from, Strophe.serialize(stanza));
+    }
+    return;
+  }
 
   if (isGroupMsg) {
     const stanzaId = stanza.getAttribute('id');

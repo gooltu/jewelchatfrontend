@@ -172,6 +172,11 @@ function handleResultStanza(
   const isGroupMsg = original.getAttribute('type') === 'groupchat';
   const fromBare = Strophe.getBareJidFromJid(from);
   if (!fromBare) return;
+  // A room only speaks in type="groupchat": anything else from one (an error
+  // bounce, a notification) isn't a message and would otherwise be stored as
+  // a 1:1 copy (same guard as stropheEvents.handleMessageStanza).
+  if (original.getAttribute('type') === 'error') return;
+  if (!isGroupMsg && (Strophe.getDomainFromJid(fromBare) ?? '').startsWith('muclight.')) return;
 
   // MAM archives both directions (things you sent and things you received),
   // unlike live receive which only ever sees the peer's messages. Disambiguate

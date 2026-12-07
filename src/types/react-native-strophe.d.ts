@@ -93,6 +93,7 @@ declare module 'react-native-strophe' {
     getBareJidFromJid(jid: string): string | null;
     getNodeFromJid(jid: string): string | null;
     getDomainFromJid(jid: string): string | null;
+    serialize(elem: Element): string;
     getResourceFromJid(jid: string): string | null;
   };
 
