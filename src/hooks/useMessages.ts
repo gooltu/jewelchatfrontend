@@ -68,8 +68,19 @@ export function useMessages(chatRoomJid: string | null, pageSize = 30): UseMessa
   const mergeNewest = useCallback(async () => {
     if (!chatRoomJid) return;
     const page = await getMessagesPage(chatRoomJid, { limit: pageSize });
+    // Rows the newest page covers but no longer returns were deleted (delete
+    // for me, delete conversation): drop them, or they'd stay on screen until
+    // the chat is reopened (e2e D20). The page covers every SEQUENCE from its
+    // oldest row up, or the whole room when it's the last page.
+    const fresh = new Set(page.messages.map((m) => m._ID));
+    const oldest = page.messages.length ? page.messages[page.messages.length - 1].SEQUENCE : Infinity;
+    const coversAll = page.nextCursor === null;
     setMessages((prev) => {
-      const byId = new Map(prev.map((m) => [m._ID, m]));
+      const byId = new Map(
+        prev
+          .filter((m) => fresh.has(m._ID) || (!coversAll && m.SEQUENCE < oldest))
+          .map((m) => [m._ID, m]),
+      );
       for (const message of page.messages) byId.set(message._ID, message);
       return Array.from(byId.values()).sort(
         (a, b) => b.SEQUENCE - a.SEQUENCE || (b.CREATED_TIME ?? 0) - (a.CREATED_TIME ?? 0),
