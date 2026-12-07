@@ -141,7 +141,12 @@ async function sendNow(message: ChatMessage): Promise<void> {
         msgType: message.MSG_TYPE,
         link: message.MEDIA_CLOUD ?? '',
         thumbnail: message.MEDIA_CLOUD_THUMBNAIL,
-        duration: message.MSG_TYPE === MSG_TYPE.VOICE ? message.MEDIA_DURATION_MS : null,
+        // The receiver has no other way to learn the length, so its bubble
+        // would show 0:00 (stropheEvents/messageArchive read it back).
+        duration:
+          message.MSG_TYPE === MSG_TYPE.VOICE || message.MSG_TYPE === MSG_TYPE.VIDEO
+            ? message.MEDIA_DURATION_MS
+            : null,
       });
     }
 

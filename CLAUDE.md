@@ -61,7 +61,9 @@ other one was playing), backed by `expo-audio`.
 
 `MSG_TYPE.IMAGE`/`VIDEO`/`VOICE` (`types/chat.ts`) all reuse the migration-004 metadata columns
 (`MEDIA_WIDTH`/`HEIGHT`/`DURATION_MS`/`SIZE_BYTES`/`MIME`) — VOICE only ever populates
-`DURATION_MS`/`SIZE_BYTES`/`MIME` (no thumbnail/width/height).
+`DURATION_MS`/`SIZE_BYTES`/`MIME` (no thumbnail/width/height). On the wire, the bare `<media/>` element
+carries `duration` (whole ms) for VIDEO and VOICE only, so the receiver's bubble can show the length;
+width/height/size/mime never leave the sending device.
 
 ## Profile pictures
 
@@ -331,7 +333,9 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
-`007_unknown_sender.ts` (adds `Contact.IS_UNKNOWN_ACCEPTED`, see "Unknown senders & blocking").
+`008_received_media_repair.ts`, a data-only fix (clears the false `IS_ERROR` that the upload-resume pass
+put on received media). The latest schema change is still `007_unknown_sender.ts` (adds
+`Contact.IS_UNKNOWN_ACCEPTED`, see "Unknown senders & blocking").
 
 ## Conventions
 

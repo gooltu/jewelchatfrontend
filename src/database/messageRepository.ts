@@ -121,8 +121,9 @@ export async function insertOutgoingMessage(
       IS_GROUP_MSG, MSG_TYPE, CREATED_DATE, CREATED_TIME, CHAT_ROOM_JID, CREATOR_JID,
       SENDER_NAME, IS_READ, IS_DELIVERED, IS_SUBMITTED, TIME_CREATED,
       IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT, MEDIA_UPLOADED, MEDIA_CLOUD,
-      MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);`,
+      MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -143,6 +144,13 @@ export async function insertOutgoingMessage(
       message.IS_REPLY,
       message.REPLY_PARENT,
       message.IS_FORWARD,
+      // Migration 004's metadata. Without these, video/voice bubbles show 0:00
+      // and image bubbles lose their aspect ratio.
+      message.MEDIA_WIDTH ?? null,
+      message.MEDIA_HEIGHT ?? null,
+      message.MEDIA_DURATION_MS ?? null,
+      message.MEDIA_SIZE_BYTES ?? null,
+      message.MEDIA_MIME ?? null,
     ],
   );
 
@@ -178,8 +186,9 @@ export async function insertIncomingMessage(
       SENDER_NAME, SENDER_MSG_ID, IS_READ, TIME_READ, IS_DELIVERED, TIME_DELIVERED,
       IS_SUBMITTED, TIME_CREATED, IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT,
       MEDIA_UPLOADED, MEDIA_CLOUD, MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY,
-      REPLY_PARENT, IS_FORWARD, IS_STARRED
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);`,
+      REPLY_PARENT, IS_FORWARD, IS_STARRED,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -206,6 +215,12 @@ export async function insertIncomingMessage(
       message.IS_REPLY,
       message.REPLY_PARENT,
       message.IS_FORWARD,
+      // Null today: the media stanza carries no metadata yet.
+      message.MEDIA_WIDTH ?? null,
+      message.MEDIA_HEIGHT ?? null,
+      message.MEDIA_DURATION_MS ?? null,
+      message.MEDIA_SIZE_BYTES ?? null,
+      message.MEDIA_MIME ?? null,
     ],
   );
 }
@@ -280,6 +295,42 @@ export async function markRead(id: number, timeRead: number): Promise<void> {
     timeRead,
     id,
   ]);
+}
+
+/**
+ * Our own messages in a room up to and including `sequence` that aren't
+ * read yet. An incoming <displayed/> marker covers everything before the
+ * message it names (XEP-0333), and markConversationRead only sends one per
+ * sender, so handleReceiptAck applies it to all of these, not just the one.
+ */
+export async function getOwnUnreadMessagesUpTo(
+  chatRoomJid: string,
+  myJid: string,
+  sequence: number,
+): Promise<ChatMessage[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<ChatMessage>(
+    `SELECT * FROM ChatMessage
+     WHERE CHAT_ROOM_JID = ? AND CREATOR_JID = ? AND SEQUENCE <= ? AND IS_READ = 0
+     ORDER BY SEQUENCE ASC;`,
+    [chatRoomJid, myJid, sequence],
+  );
+}
+
+/** 1:1 form of the above: marks them read (and delivered, which read implies) in one statement. */
+export async function markOwnMessagesReadUpTo(
+  chatRoomJid: string,
+  myJid: string,
+  sequence: number,
+  timeRead: number,
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE ChatMessage
+     SET IS_READ = 1, TIME_READ = ?, IS_DELIVERED = 1, TIME_DELIVERED = COALESCE(TIME_DELIVERED, ?)
+     WHERE CHAT_ROOM_JID = ? AND CREATOR_JID = ? AND SEQUENCE <= ? AND IS_READ = 0;`,
+    [timeRead, timeRead, chatRoomJid, myJid, sequence],
+  );
 }
 
 /**
@@ -407,12 +458,17 @@ export async function markMediaUploaded(
  * resume and cold launch to pick up an upload interrupted by a background
  * kill. Excludes IS_ERROR rows (permanently failed, needs an explicit
  * tap-to-retry instead) the same way getPendingOutgoingMessages does.
+ *
+ * IS_SUBMITTED = 0 keeps it to this device's own unsent rows: incoming media
+ * is also stored with MEDIA_UPLOADED = 0 (insertIncomingMessage sets
+ * IS_SUBMITTED = 1), and without this the resume pass found no local file
+ * for it and marked every received photo/video/voice note failed.
  */
 export async function getPendingMediaUploads(): Promise<ChatMessage[]> {
   const db = await getDatabase();
   return db.getAllAsync<ChatMessage>(
     `SELECT * FROM ChatMessage
-     WHERE MSG_TYPE IN (?, ?, ?) AND MEDIA_UPLOADED = 0 AND IS_ERROR = 0
+     WHERE MSG_TYPE IN (?, ?, ?) AND MEDIA_UPLOADED = 0 AND IS_ERROR = 0 AND IS_SUBMITTED = 0
      ORDER BY SEQUENCE ASC;`,
     [MSG_TYPE.IMAGE, MSG_TYPE.VIDEO, MSG_TYPE.VOICE],
   );

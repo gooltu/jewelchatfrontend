@@ -62,6 +62,7 @@ export function useAppState(options: { onForeground?: () => void; onBackground?:
 
       if (cameFromBackground && nextState === 'active') {
         if (!backgroundWasExpectedRef.current) {
+          chatService.restoreActiveConversation();
           void authService.reconnectChat();
           void authService.refreshGameState();
           // Chained (not fire-and-forget alongside refreshTasks) so the

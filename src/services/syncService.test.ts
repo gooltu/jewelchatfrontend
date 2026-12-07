@@ -1,4 +1,5 @@
 import { getConnection, isConnected, onConnectionStatusChange } from '../chatserver/stropheClient';
+import { withMediaElement } from '../chatserver/receiptStanzas';
 import { getMessageById, markSubmitted } from '../database/messageRepository';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { enqueueOutgoingMessage, flushPendingMessages } from './syncService';
@@ -11,7 +12,7 @@ jest.mock('react-native-strophe', () => {
   return { $msg: () => builder };
 });
 jest.mock('../chatserver/receiptStanzas', () => ({
-  withMediaElement: (s: unknown) => s,
+  withMediaElement: jest.fn((s: unknown) => s),
   withReplyElement: (s: unknown) => s,
   withActiveChatState: (s: unknown) => s,
 }));
@@ -48,9 +49,9 @@ function pendingRow(): ChatMessage {
   } as unknown as ChatMessage;
 }
 
-/** Lets the awaited DB calls inside attemptSend settle. */
+/** Lets the awaited DB calls inside attemptSend (and the send chain) settle. */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await Promise.resolve();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
 beforeEach(() => {
@@ -109,5 +110,27 @@ describe('syncService send queue', () => {
     enqueueOutgoingMessage(pendingRow());
     await settle();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['video', MSG_TYPE.VIDEO, 11206],
+    ['voice note', MSG_TYPE.VOICE, 4000],
+    ['photo', MSG_TYPE.IMAGE, null],
+  ])('puts the %s duration on the <media/> element', async (_kind, msgType, expected) => {
+    online = true;
+    row = {
+      ...pendingRow(),
+      MSG_TYPE: msgType,
+      MEDIA_CLOUD: 'uploads/5/clip',
+      MEDIA_CLOUD_THUMBNAIL: null,
+      // A photo never has a duration; the stanza must not invent one.
+      MEDIA_DURATION_MS: expected ?? 999,
+    } as ChatMessage;
+    enqueueOutgoingMessage({ ...row });
+    await settle();
+    expect(withMediaElement).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ msgType, link: 'uploads/5/clip', duration: expected }),
+    );
   });
 });

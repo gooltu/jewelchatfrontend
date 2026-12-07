@@ -19,3 +19,23 @@ export function firstChildByTagNameNs(elem: Element, tagName: string, ns: string
   }
   return null;
 }
+
+/**
+ * Reads the app's bare `<media link thumbnail duration/>` element (see
+ * syncService.ts). The RN DOM polyfill returns '' rather than null for a
+ * missing attribute, so '' counts as absent: otherwise a photo (no
+ * `duration`) was stored with MEDIA_DURATION_MS = 0 and a thumbnail of ''.
+ */
+export function readMediaElement(mediaElem: Element | null): {
+  link: string | null;
+  thumbnail: string | null;
+  durationMs: number | null;
+} {
+  const attr = (name: string): string | null => mediaElem?.getAttribute(name) || null;
+  const duration = Number(attr('duration') ?? NaN);
+  return {
+    link: attr('link'),
+    thumbnail: attr('thumbnail'),
+    durationMs: Number.isFinite(duration) ? Math.round(duration) : null,
+  };
+}

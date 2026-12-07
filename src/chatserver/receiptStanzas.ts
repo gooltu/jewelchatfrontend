@@ -33,7 +33,7 @@ export function withMediaElement(
 ): StropheBuilder {
   const attrs: Record<string, string | number> = { number: args.msgType, link: args.link };
   if (args.thumbnail) attrs.thumbnail = args.thumbnail;
-  if (args.duration != null) attrs.duration = args.duration;
+  if (args.duration != null) attrs.duration = Math.round(args.duration);
   return builder.up().c('media', attrs);
 }
 

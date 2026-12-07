@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { createVideoPlayer } from 'expo-video';
+import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { getUploadUrl } from '@gameserver/getUploadUrlApi';
 import { getDownloadUrl } from '@gameserver/getDownloadUrlApi';
@@ -158,6 +158,29 @@ export async function prepareImageForUpload(media: PickedMedia): Promise<Prepare
 }
 
 /**
+ * Resolves once `player` has its source loaded (or failed, or `timeoutMs`
+ * passed). On iOS, expo-video attaches the source to the native player
+ * asynchronously, and generateThumbnailsAsync silently returns [] while
+ * nothing is attached yet: calling it straight after createVideoPlayer
+ * gave every video sent from iOS a black poster. Android loads it
+ * synchronously, so this returns at once there.
+ */
+function waitUntilLoaded(player: VideoPlayer, timeoutMs = 5_000): Promise<void> {
+  if (player.status === 'readyToPlay' || player.status === 'error') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    const subscription = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay' || status === 'error') done();
+    });
+  });
+}
+
+/**
  * Extracts a local JPEG poster frame (no re-encoding/trimming — future
  * work) and captures duration in ms from the picker's own metadata.
  * expo-video-thumbnails is deprecated as of SDK 57 in favor of
@@ -170,12 +193,16 @@ export async function prepareVideoForUpload(media: PickedMedia): Promise<Prepare
   const player = createVideoPlayer(media.uri);
   let thumbnailLocalUri: string | null = null;
   try {
+    await waitUntilLoaded(player);
     const [thumbnail] = await player.generateThumbnailsAsync([0], { maxWidth: 400 });
     if (thumbnail) {
       const rendered = await ImageManipulator.manipulate(thumbnail).renderAsync();
       const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.7 });
       thumbnailLocalUri = await persistToPendingUploads(saved.uri, 'jpg');
     }
+  } catch (err) {
+    // The poster frame is a nicety: send the video without one rather than fail the send.
+    console.warn('prepareVideoForUpload: no thumbnail', err);
   } finally {
     player.release();
   }
@@ -188,7 +215,8 @@ export async function prepareVideoForUpload(media: PickedMedia): Promise<Prepare
     thumbnailLocalUri,
     width: media.width || null,
     height: media.height || null,
-    durationMs: media.duration ?? null,
+    // iOS reports fractional ms (e.g. 4688.333…); the column and the wire want whole ms.
+    durationMs: media.duration != null ? Math.round(media.duration) : null,
     sizeBytes: file.size,
     mimeType: media.mimeType ?? 'video/mp4',
   };

@@ -1,6 +1,7 @@
 import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
+import { readMediaElement } from './xmlHelpers';
 import { MSG_TYPE } from '../types/chat';
 
 /** XEP-0313 Message Archive Management. */
@@ -188,7 +189,7 @@ function handleResultStanza(
   // copy of the original stanza — see syncService.ts/stropheEvents.ts.
   const msgTypeAttr = original.getAttribute('msgtype');
   const msgType = msgTypeAttr !== null ? Number(msgTypeAttr) : MSG_TYPE.TEXT;
-  const mediaElem = firstChildByTagName(original, 'media');
+  const media = readMediaElement(firstChildByTagName(original, 'media'));
 
   const delay = forwarded && firstChildByTagNameNs(forwarded, 'delay', DELAY_NS);
   const stamp = delay?.getAttribute('stamp');
@@ -200,12 +201,9 @@ function handleResultStanza(
     senderMsgId,
     msgText: body,
     msgType,
-    mediaLink: mediaElem?.getAttribute('link') ?? null,
-    mediaThumbnail: mediaElem?.getAttribute('thumbnail') ?? null,
-    mediaDurationMs: (() => {
-      const attr = mediaElem?.getAttribute('duration') ?? null;
-      return attr !== null ? Number(attr) : null;
-    })(),
+    mediaLink: media.link,
+    mediaThumbnail: media.thumbnail,
+    mediaDurationMs: media.durationMs,
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
   });

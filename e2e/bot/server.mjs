@@ -257,12 +257,23 @@ class Bot {
     });
   }
 
-  async sendMessage(to, { text, id = `e2e-${randomUUID()}`, replyTo = null, forwarded = false }) {
+  /** `media` ({ msgtype, link, thumbnail?, duration? }) sends a media message
+   * the way the app's syncService does: `msgtype` on the stanza and a bare
+   * <media number link thumbnail duration/> element. `link` must be an S3 key
+   * that already exists (e.g. one the device uploaded). */
+  async sendMessage(to, { text, id = `e2e-${randomUUID()}`, replyTo = null, forwarded = false, media = null }) {
     const children = [xml('body', {}, text)];
+    if (media) {
+      const attrs = { number: String(media.msgtype), link: media.link };
+      if (media.thumbnail) attrs.thumbnail = media.thumbnail;
+      if (media.duration != null) attrs.duration = String(media.duration);
+      children.push(xml('media', attrs));
+    }
     if (replyTo) children.push(xml('reply', { id: replyTo.id, creator: replyTo.creator }));
     children.push(xml('active', { xmlns: NS.chatStates }));
+    const msgtype = media ? String(media.msgtype) : '0'; /* MSG_TYPE.TEXT (src/types/chat.ts) */
     await this.xmpp.send(
-      xml('message', { to, type: 'chat', id, msgtype: '0' /* MSG_TYPE.TEXT (src/types/chat.ts) */, ...(forwarded ? { forwarded: '1' } : {}) }, ...children),
+      xml('message', { to, type: 'chat', id, msgtype, ...(forwarded ? { forwarded: '1' } : {}) }, ...children),
     );
     return id;
   }
@@ -453,7 +464,7 @@ const routes = {
     return { ok: true, at: Date.now() };
   },
 
-  /** { bot, to?, text, replyToId?, replyToCreator? } -> { id } */
+  /** { bot, to?, text, replyToId?, replyToCreator?, media? } -> { id } (media: see sendMessage) */
   'POST /send': async (b) => {
     const bot = getBot(b.bot);
     const replyTo = b.replyToId ? { id: String(b.replyToId), creator: b.replyToCreator ?? device.jid } : null;
@@ -461,6 +472,7 @@ const routes = {
       text: b.text ?? '',
       replyTo,
       forwarded: !!b.forwarded && b.forwarded !== 'false',
+      media: b.media ?? null,
       ...(b.id ? { id: String(b.id) } : {}),
     });
     return { id };

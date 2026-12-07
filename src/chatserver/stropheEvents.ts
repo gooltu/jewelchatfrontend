@@ -19,6 +19,8 @@ import {
   markSubmitted,
   markDelivered,
   markRead,
+  markOwnMessagesReadUpTo,
+  getOwnUnreadMessagesUpTo,
 } from '../database/messageRepository';
 import { upsertReceipt, getReceipts } from '../database/messageReceiptRepository';
 import { replaceReactorReactions } from '../database/reactionRepository';
@@ -41,7 +43,7 @@ import {
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
-import { firstChildByTagName, firstChildByTagNameNs } from './xmlHelpers';
+import { firstChildByTagName, firstChildByTagNameNs, readMediaElement } from './xmlHelpers';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
 import { MSG_TYPE } from '../types/chat';
 import type { ChatMessage } from '../types/chat';
@@ -275,11 +277,11 @@ async function handleMessageStanza(
   // Bare (non-namespaced) <media/> — confirmed wire format from a real
   // prior-working implementation, not a registered XEP. Absent on plain
   // text messages.
-  const mediaElem = firstChildByTagName(stanza, 'media');
-  const mediaLink = mediaElem?.getAttribute('link') ?? null;
-  const mediaThumbnail = mediaElem?.getAttribute('thumbnail') ?? null;
-  const mediaDurationAttr = mediaElem?.getAttribute('duration') ?? null;
-  const mediaDurationMs = mediaDurationAttr !== null ? Number(mediaDurationAttr) : null;
+  const {
+    link: mediaLink,
+    thumbnail: mediaThumbnail,
+    durationMs: mediaDurationMs,
+  } = readMediaElement(firstChildByTagName(stanza, 'media'));
 
   // Bare (non-namespaced) <reply/> — carries the quoted parent's own
   // SENDER_MSG_ID/CREATOR_JID (wire-stable), never a raw local _ID. Resolve
@@ -433,14 +435,26 @@ async function handleReceiptAck(
   const row = await getMessageById(numericId);
   if (!row || row.CREATOR_JID !== myJid) return; // not found / not ours — ignore defensively
 
+  // A <received/> covers exactly one message (one is sent per message), but a
+  // <displayed/> means "read up to here": the reader sends one for the newest
+  // message only (chatService.markConversationRead), so it must mark every
+  // earlier one of ours in the room too — otherwise only the last message of
+  // each burst ever showed as read.
+  const now = Date.now();
   if (!row.IS_GROUP_MSG) {
-    if (kind === 'delivered') await markDelivered(row._ID, Date.now());
-    else await markRead(row._ID, Date.now());
+    if (kind === 'delivered') await markDelivered(row._ID, now);
+    else if (row.CHAT_ROOM_JID) await markOwnMessagesReadUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE, now);
+    else await markRead(row._ID, now);
   } else if (row.CHAT_ROOM_JID && row.SENDER_MSG_ID) {
     const ackerJid = Strophe.getBareJidFromJid(from);
     if (ackerJid) {
-      await upsertReceipt(row.CHAT_ROOM_JID, row.SENDER_MSG_ID, ackerJid, kind, Date.now());
-      await reconcileGroupReceiptAggregate(row, kind);
+      const covered =
+        kind === 'read' ? await getOwnUnreadMessagesUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE) : [row];
+      for (const message of covered) {
+        if (!message.SENDER_MSG_ID) continue;
+        await upsertReceipt(row.CHAT_ROOM_JID, message.SENDER_MSG_ID, ackerJid, kind, now);
+        await reconcileGroupReceiptAggregate(message, kind);
+      }
     }
   }
 

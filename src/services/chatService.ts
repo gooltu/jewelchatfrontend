@@ -406,6 +406,9 @@ export function connect(jid: string, password: string): void {
           dropStartedAtMs === null ? undefined : catchUpAfterDrop(dropStartedAtMs),
         );
         void backfillRosterSubscriptions();
+        // Send the read markers a chat opened while offline held back.
+        const activeJid = store.getState().chat.activeConversationJid;
+        if (activeJid) void markConversationRead(activeJid);
       }
     });
   }
@@ -641,6 +644,10 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
     if (await persistArchivedMessage(message, myJid)) touchedRooms.add(message.chatRoomJid);
   }
   touchedRooms.forEach((roomJid) => notifyRoom(roomJid));
+  // Caught-up messages land in the open chat without passing through
+  // handleIncomingMessageStored, so mark them read (and send the marker) here.
+  const activeJid = store.getState().chat.activeConversationJid;
+  if (activeJid && touchedRooms.has(activeJid)) await markConversationRead(activeJid);
 
   if (__DEV__) {
     console.log(`[history] since ${startMs}: ${archived.length} archived message(s) found`);
@@ -880,7 +887,16 @@ export async function seedWelcomeContact(): Promise<void> {
   notifyRoom(WELCOME_CONTACT_JID);
 }
 
+/**
+ * The chat screen that is mounted, kept apart from Redux's
+ * activeConversationJid. Backgrounding clears that (chatSessionReset) while
+ * the screen stays mounted, so without this the chat you return to would
+ * never be marked read and no read receipt would go out.
+ */
+let mountedConversationJid: string | null = null;
+
 export function setActiveConversation(jid: string | null): void {
+  mountedConversationJid = jid;
   store.dispatch(activeConversationSet(jid));
   if (jid) {
     void markConversationRead(jid);
@@ -910,6 +926,18 @@ export async function teardownForLogout(): Promise<void> {
 }
 
 /**
+ * On return from background: makes the still-mounted chat screen the active
+ * conversation again and marks it read. Messages that arrive during the
+ * reconnect are then marked read as they're stored, and the `connected`
+ * handler sends the markers once the session is up.
+ */
+export function restoreActiveConversation(): void {
+  if (mountedConversationJid && !store.getState().chat.activeConversationJid) {
+    setActiveConversation(mountedConversationJid);
+  }
+}
+
+/**
  * Marks a room read locally, then sends one <displayed/> marker per
  * distinct sender among what was just marked read — per XEP-0333, one
  * marker implies "displayed, and everything before it too" for that
@@ -922,19 +950,23 @@ export async function markConversationRead(chatRoomJid: string): Promise<void> {
   const myJid = store.getState().auth.jid;
   if (!myJid) return;
 
+  // Offline (e.g. a chat opened from a notification before the reconnect
+  // finishes): leave everything unread. Marking it read here would mean the
+  // <displayed/> markers are never sent, so the sender never sees the blue
+  // ticks. The 'connected' handler runs this again for the open chat.
   const connection = getConnection();
-  if (connection && isConnected()) {
-    const unread = await getUnreadMessages(chatRoomJid, myJid);
-    const latestBySender = new Map<string, ChatMessage>();
-    for (const msg of unread) {
-      if (!msg.CREATOR_JID || !msg.SENDER_MSG_ID) continue;
-      const current = latestBySender.get(msg.CREATOR_JID);
-      if (!current || msg.SEQUENCE > current.SEQUENCE) latestBySender.set(msg.CREATOR_JID, msg);
-    }
-    for (const msg of latestBySender.values()) {
-      const to = msg.IS_GROUP_MSG ? Strophe.getResourceFromJid(msg.CREATOR_JID as string) : chatRoomJid;
-      if (to && msg.SENDER_MSG_ID) connection.send(buildDisplayedStanza(to, msg.SENDER_MSG_ID).tree());
-    }
+  if (!connection || !isConnected()) return;
+
+  const unread = await getUnreadMessages(chatRoomJid, myJid);
+  const latestBySender = new Map<string, ChatMessage>();
+  for (const msg of unread) {
+    if (!msg.CREATOR_JID || !msg.SENDER_MSG_ID) continue;
+    const current = latestBySender.get(msg.CREATOR_JID);
+    if (!current || msg.SEQUENCE > current.SEQUENCE) latestBySender.set(msg.CREATOR_JID, msg);
+  }
+  for (const msg of latestBySender.values()) {
+    const to = msg.IS_GROUP_MSG ? Strophe.getResourceFromJid(msg.CREATOR_JID as string) : chatRoomJid;
+    if (to && msg.SENDER_MSG_ID) connection.send(buildDisplayedStanza(to, msg.SENDER_MSG_ID).tree());
   }
 
   await markAllReadInRoom(chatRoomJid, myJid, Date.now());
