@@ -40,7 +40,6 @@ import { useAvatarSource } from '@hooks/useAvatarSource';
 import { useContact } from '@hooks/useContact';
 import { useDisplayName } from '@hooks/useDisplayName';
 import { setTransientBackgroundExpected } from '@hooks/useAppState';
-import { useKeyboardOffset } from '@hooks/useKeyboardOffset';
 import { useCanPickJewel } from '@hooks/useCanPickJewel';
 import { useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
 import { useVoicePlayback } from '@hooks/useVoicePlayback';
@@ -162,7 +161,10 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   );
   const stickers = useMediaPicker('stickers');
   const gifs = useMediaPicker('gifs');
-  const keyboardOffset = useKeyboardOffset();
+  // ChatInputBar writes its actual keyboard lift here (keyboard height minus
+  // the bottom inset it already sits above), so the list shrinks by exactly
+  // the amount the composer rises — no gap above or below it.
+  const keyboardOffset = useSharedValue(0);
   const listAnimatedStyle = useAnimatedStyle(() => ({ marginBottom: keyboardOffset.value }));
   const [jewelboxFullVisible, setJewelboxFullVisible] = useState(false);
   const handleJewelboxFull = useCallback(() => setJewelboxFullVisible(true), []);
@@ -608,6 +610,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       ) : (
         <ChatInputBar
           testID="chat-detail.composer"
+          keyboardOffset={keyboardOffset}
           onSend={handleSend}
           onAttach={handleAttach}
           stickers={stickers}
@@ -975,10 +978,11 @@ function JewelPickIcon({
     onPick();
     // Reanimated's documented API: mutating `.value` outside the render
     // body is how a JS-thread event handler drives a shared value — not a
-    // real render-purity violation, same pattern already used in
-    // useKeyboardOffset.ts (there the mutation sits inside a Keyboard
-    // listener instead of a Pressable handler, which the linter doesn't
-    // flag, but it's the identical Reanimated contract).
+    // real render-purity violation, same pattern ChatInputBar
+    // (@nocturnalflow/design-system) uses for its keyboard lift (there the
+    // mutation sits inside a Keyboard listener instead of a Pressable
+    // handler, which the linter doesn't flag, but it's the identical
+    // Reanimated contract).
     // eslint-disable-next-line react-hooks/immutability
     scale.value = withTiming(0, { duration: JEWEL_PICK_ANIMATION_MS });
     // eslint-disable-next-line react-hooks/immutability
