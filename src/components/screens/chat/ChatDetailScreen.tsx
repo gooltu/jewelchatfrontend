@@ -826,12 +826,18 @@ function MessageBubbleRow({
             into, so the cap silently stops working. Alignment of this row's
             own content (the "Forwarded" label) moves to `alignItems`
             instead, which still works correctly against the stretched
-            width. */}
+            width. Next to a jewel icon the parent is a row, where `stretch`
+            only works vertically, so `flex: 1` gives the column the width
+            left after the icon; otherwise it sizes to the bubble and the
+            row runs off the screen. */}
         <View
-          style={{
-            alignSelf: 'stretch',
-            alignItems: direction === 'outgoing' ? 'flex-end' : 'flex-start',
-          }}
+          style={[
+            {
+              alignSelf: 'stretch',
+              alignItems: direction === 'outgoing' ? 'flex-end' : 'flex-start',
+            },
+            jewelVisible ? styles.jewelColumn : undefined,
+          ]}
         >
           {message.IS_FORWARD ? (
             <Text testID={subTestID(testID, 'forwarded')} style={styles.forwardedLabel}>
@@ -1041,6 +1047,7 @@ const makeStyles = (colors: ThemeColors) =>
     emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant },
     dividerRow: { paddingVertical: spacing.sm },
     jewelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    jewelColumn: { flex: 1 },
     reactionsRow: {
       flexDirection: 'row',
       gap: spacing.xs,
