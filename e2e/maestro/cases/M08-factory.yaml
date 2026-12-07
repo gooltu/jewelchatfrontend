@@ -1,0 +1,57 @@
+# M08: a factory starts once its materials are held (the admin API gives the
+# player plenty of every jewel), can't be stopped while the jewel store is
+# full, and stops for diamonds once there's room, adding its jewels to the store.
+appId: net.jewelchat.app
+name: M08
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "0:50,3:40,4:40,5:40,6:40,7:40,8:40,9:40,10:40,11:40,12:40,13:40,14:40,15:40,16:40,17:40" }
+- runFlow: ../game/refresh.yaml
+- tapOn: { id: "game-tab.header.action.gems" }
+- extendedWaitUntil:
+    visible: { id: "factory\\.\\d+\\.start" }
+    timeout: 15000
+- tapOn:
+    id: "factory\\.\\d+\\.start"
+    index: 0
+- extendedWaitUntil:
+    visible: { id: "factory\\.\\d+\\.stop" }
+    timeout: 15000
+# 600 jewels held: no room for the factory's output, so Stop is refused. The
+# warning toast lasts 4s, but Maestro waits for the spinning jewels to go idle
+# before it taps, which can take longer: check the toast if it's still up, and
+# check the outcome for sure (still running, no diamonds spent).
+- tapOn:
+    id: "factory\\.\\d+\\.stop"
+    waitToSettleTimeoutMs: 500
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Jewel store full"
+    timeout: 3000
+    optional: true
+- assertVisible: { id: "factory\\.\\d+\\.stop" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, JEWEL: "0", COUNT: "50" }
+# Empty the store, re-read the game state, and stop for diamonds.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0,13:0,14:0,15:0,16:0,17:0" }
+- runFlow: ../game/refresh.yaml
+- tapOn: { id: "game-tab.header.action.gems" }
+- extendedWaitUntil:
+    visible: { id: "factory\\.\\d+\\.stop" }
+    timeout: 15000
+- tapOn: { id: "factory\\.\\d+\\.stop" }
+- extendedWaitUntil:
+    notVisible: { id: "factory\\.\\d+\\.stop" }
+    timeout: 15000
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, PICKABLE_AT_LEAST: "1" }
+- tapOn: { id: "factory.header.back" }

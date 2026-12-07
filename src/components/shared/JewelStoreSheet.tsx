@@ -43,10 +43,16 @@ export function JewelStoreSheet({ visible, onClose }: JewelStoreSheetProps) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+      <View
+        testID="jewel-store"
+        style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
+      >
         <View style={styles.handle} />
         <Image source={crateIcon} style={styles.crateImage} resizeMode="contain" />
-        <Text style={[typography.headlineMd, styles.title, isFull && styles.titleFull]}>
+        <Text
+          testID={isFull ? 'jewel-store.total.full' : 'jewel-store.total'}
+          style={[typography.headlineMd, styles.title, isFull && styles.titleFull]}
+        >
           {`Jewel Store (${totalCount})`}
         </Text>
         {ownedJewels.length === 0 ? (
@@ -56,7 +62,10 @@ export function JewelStoreSheet({ visible, onClose }: JewelStoreSheetProps) {
             {ownedJewels.map((jewel) => (
               <View key={jewel.type} style={styles.cell}>
                 <SVGImageIcon icon={jewel.icon} size={JEWEL_TILE_SIZE} tile />
-                <Text style={[typography.labelLg, styles.count]}>
+                <Text
+                  testID={`jewel-store.count.${jewel.type}`}
+                  style={[typography.labelLg, styles.count]}
+                >
                   {String(jewel.count).padStart(2, '0')}
                 </Text>
               </View>

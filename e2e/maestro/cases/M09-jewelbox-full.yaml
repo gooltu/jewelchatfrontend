@@ -1,0 +1,47 @@
+# M09: with 25 jewels held (the store's limit), a jewel in chat can't be
+# collected: tapping it shows "Jewelbox full" and the server count is unchanged.
+appId: net.jewelchat.app
+name: M09
+tags: [game, edge]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "3:25,4:0,5:0,6:0,7:0,8:0,9:0,10:0,11:0,12:0,13:0,14:0,15:0,16:0,17:0" }
+# Foreground re-reads the counts, so the app knows the store is full.
+- runFlow: ../game/refresh.yaml
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Too many jewels ${output.runId}" }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- extendedWaitUntil:
+    visible: "Too many jewels ${output.runId}"
+    timeout: 20000
+- repeat:
+    while:
+      notVisible:
+        id: "chat-detail\\.message\\..*\\.jewel"
+    times: 4
+    commands:
+      - runScript:
+          file: ../scripts/bot.js
+          env: { ACTION: send, BOT: "${BOT1}", TEXT: "Still too many ${output.runId}" }
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail\\.message\\..*\\.jewel"
+          timeout: 6000
+          optional: true
+- tapOn:
+    id: "chat-detail\\.message\\..*\\.jewel"
+    index: 0
+- extendedWaitUntil:
+    visible: "Jewelbox full"
+    timeout: 10000
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, JEWEL: "3", COUNT: "25", PICKABLE_AT_LEAST: "25" }

@@ -32,7 +32,12 @@ import * as authService from '@services/authService';
 import { withLoading } from '@services/loadingService';
 import { useAppSelector } from '@store/hooks';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
-import { PICKABLE_JEWEL_TYPES, resolveJewelIcon, type FactoryDefinition, type UserFactory } from '@app-types/game';
+import {
+  PICKABLE_JEWEL_TYPES,
+  resolveJewelIcon,
+  type FactoryDefinition,
+  type UserFactory,
+} from '@app-types/game';
 
 const crateIcon = require('../../../../assets/jewelbox.png');
 
@@ -79,7 +84,12 @@ export function FactoryScreen({ navigation }: RootScreenProps<'Factory'>) {
       title: 'Factory',
       headerProps: {
         actions: [
-          { key: 'crates', label: `${wallet.diamonds} crates`, image: crateIcon, onPress: () => setJewelStoreVisible(true) },
+          {
+            key: 'crates',
+            label: `${wallet.diamonds} crates`,
+            image: crateIcon,
+            onPress: () => setJewelStoreVisible(true),
+          },
         ],
         gamebar,
       },
@@ -92,6 +102,7 @@ export function FactoryScreen({ navigation }: RootScreenProps<'Factory'>) {
       {jewelStoreFullVisible && (
         <View style={styles.toastWrap}>
           <Toast
+            testID="factory.store-full"
             variant="warning"
             title="Jewel store full"
             description="Free up space in your jewel store before stopping or transferring this factory."
@@ -114,7 +125,8 @@ export function FactoryScreen({ navigation }: RootScreenProps<'Factory'>) {
                 required: material.count,
                 owned: jewels?.find((j) => j.jeweltype_id === material.jeweltype_id)?.count ?? 0,
               }));
-            const userFactory = userFactories?.find((uf) => uf.factory_id === factory.factory_id) ?? null;
+            const userFactory =
+              userFactories?.find((uf) => uf.factory_id === factory.factory_id) ?? null;
             return (
               <FactoryCard
                 key={factory.factory_id}
@@ -165,7 +177,9 @@ function FactoryCard({
   // pre-flight check client-side (matches useCanPickJewel's chat-jewel-pick
   // gate) so an over-capacity tap never even reaches the backend, which
   // would reject it anyway.
-  const producesPickableJewel = (PICKABLE_JEWEL_TYPES as readonly number[]).includes(factory.jeweltype_id);
+  const producesPickableJewel = (PICKABLE_JEWEL_TYPES as readonly number[]).includes(
+    factory.jeweltype_id,
+  );
   const hasSpaceForOutput = useJewelStoreSpaceFor(producesPickableJewel ? factory.count : 0);
   // Once the countdown hits zero, the jewels stop spinning and sit static
   // again (same as before the factory was ever started) even though the
@@ -180,7 +194,10 @@ function FactoryCard({
   const rotation = useSharedValue(0);
   useEffect(() => {
     if (spinning) {
-      rotation.value = withRepeat(withTiming(360, { duration: ROTATION_DURATION_MS, easing: Easing.linear }), -1);
+      rotation.value = withRepeat(
+        withTiming(360, { duration: ROTATION_DURATION_MS, easing: Easing.linear }),
+        -1,
+      );
     } else {
       // Explicitly cancel the running infinite withRepeat before snapping
       // back to 0 — a plain assignment alone left the tiles visually stuck
@@ -190,7 +207,9 @@ function FactoryCard({
       rotation.value = 0;
     }
   }, [spinning, rotation]);
-  const rotationStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+  const rotationStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
 
   const durationLabel = isOn ? countdownDisplay : `${Math.round(factory.duration / 60)} min`;
 
@@ -198,7 +217,10 @@ function FactoryCard({
     if (busy) return;
     setBusy(true);
     try {
-      const ok = await withLoading(() => authService.startFactory(factory.factory_id), 'Starting factory…');
+      const ok = await withLoading(
+        () => authService.startFactory(factory.factory_id),
+        'Starting factory…',
+      );
       if (!ok && __DEV__) console.log('[FactoryScreen] startFactory failed', factory.factory_id);
     } finally {
       setBusy(false);
@@ -213,7 +235,10 @@ function FactoryCard({
     }
     setBusy(true);
     try {
-      const ok = await withLoading(() => authService.stopFactory(factory.factory_id), 'Stopping factory…');
+      const ok = await withLoading(
+        () => authService.stopFactory(factory.factory_id),
+        'Stopping factory…',
+      );
       if (!ok && __DEV__) console.log('[FactoryScreen] stopFactory failed', factory.factory_id);
     } finally {
       setBusy(false);
@@ -232,14 +257,15 @@ function FactoryCard({
         () => authService.transferJewelsFromFactory(factory.factory_id),
         'Transferring jewels…',
       );
-      if (!ok && __DEV__) console.log('[FactoryScreen] transferJewelsFromFactory failed', factory.factory_id);
+      if (!ok && __DEV__)
+        console.log('[FactoryScreen] transferJewelsFromFactory failed', factory.factory_id);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <View style={styles.card}>
+    <View testID={`factory.${factory.factory_id}`} style={styles.card}>
       <View style={styles.jewelWrap}>
         <View style={styles.jewelGrid}>
           {mainIcon &&
@@ -275,12 +301,22 @@ function FactoryCard({
       <View style={styles.ctaWrap}>
         {!isOn ? (
           allAvailable ? (
-            <ButtonPrimary label="Start Factory" onPress={() => void handleStart()} disabled={busy} />
+            <ButtonPrimary
+              testID={`factory.${factory.factory_id}.start`}
+              label="Start Factory"
+              onPress={() => void handleStart()}
+              disabled={busy}
+            />
           ) : (
-            <ButtonGhost label="Collect jewels to start factory" disabled />
+            <ButtonGhost
+              testID={`factory.${factory.factory_id}.locked`}
+              label="Collect jewels to start factory"
+              disabled
+            />
           )
         ) : expired ? (
           <ButtonPrimary
+            testID={`factory.${factory.factory_id}.transfer`}
             label="Transfer jewel to Jewel Store"
             onPress={() => void handleTransfer()}
             disabled={busy}
@@ -292,9 +328,18 @@ function FactoryCard({
               <Text style={styles.jewelCount}>{`x${factory.diamond}`}</Text>
             </View>
             {canStop ? (
-              <ButtonPrimary label="Stop" onPress={() => void handleStop()} disabled={busy} />
+              <ButtonPrimary
+                testID={`factory.${factory.factory_id}.stop`}
+                label="Stop"
+                onPress={() => void handleStop()}
+                disabled={busy}
+              />
             ) : (
-              <ButtonGhost label="Stop" disabled />
+              <ButtonGhost
+                testID={`factory.${factory.factory_id}.stop-locked`}
+                label="Stop"
+                disabled
+              />
             )}
           </>
         )}
@@ -320,7 +365,11 @@ function MaterialRowItem({
         {row.jewelIcon && <SVGImageIcon icon={row.jewelIcon} size={28} />}
         <Text style={styles.jewelCount}>{`x${row.required}`}</Text>
       </View>
-      {available ? <Check size={20} color={colors.success} /> : <X size={20} color={colors.error} />}
+      {available ? (
+        <Check size={20} color={colors.success} />
+      ) : (
+        <X size={20} color={colors.error} />
+      )}
     </View>
   );
 }
@@ -340,7 +389,12 @@ const makeStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.md,
       paddingTop: spacing.sm,
     },
-    notFound: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', marginTop: spacing.xl },
+    notFound: {
+      ...typography.bodyMd,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      marginTop: spacing.xl,
+    },
     card: {
       marginHorizontal: spacing.md,
       marginTop: spacing.md,

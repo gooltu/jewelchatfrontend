@@ -329,6 +329,13 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Settings: `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
+- Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`), `game.gift.<gift id>`;
+  `task-detail.redeem`/`.locked`/`.timer`, `task-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`);
+  `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.won`/`.error`;
+  `factory.<factory_id>` (+ `.start`/`.locked`/`.stop`/`.stop-locked`/`.transfer`), `factory.store-full`;
+  `jewel-store`, `jewel-store.total` (`.total.full` when full), `jewel-store.count.<jeweltype>`;
+  overlays `task-celebration`, `task-explosion`. `task_id` is the catalog task id, the same on
+  every device and in the admin API.
 
 Record segments must be ids that are identical on every device (`SENDER_MSG_ID`, the JID's
 userId, the phone number) — never the per-device SQLite `_ID` — so a multi-device test or bot peer
@@ -374,9 +381,10 @@ put on received media). The latest schema change is still `007_unknown_sender.ts
   that mapping.
 - `npm run typecheck` — `tsc --noEmit`
 - `npm run e2e:emu` — the every-run E2E tier: resets the test accounts through the JewelChat admin
-  API, then runs auth, 1:1, unknown-sender and group cases on the Android emulator and the iOS
-  simulator in parallel against XMPP bot peers (`e2e/bot/server.mjs`, `@xmpp/client` — deliberately
-  not the app's own strophe code; it speaks MUC Light too), then emulator↔simulator cases. Live
+  API, then runs auth, 1:1, unknown-sender, group and game cases on the Android emulator and the
+  iOS simulator in parallel against XMPP bot peers (`e2e/bot/server.mjs`, `@xmpp/client` — deliberately
+  not the app's own strophe code; it speaks MUC Light too), then emulator↔simulator cases. Game
+  cases set jewels and start tasks through the admin API (`e2e/bot/gameAdmin.mjs`). Live
   report: `e2e/.out/report/index.html`. Case list, order, dependencies and descriptions:
   `e2e/report/catalog.json`. `npm run e2e [-- <case id or flow>]` is the quick 1:1-only variant.
 - `npm run e2e:weekly` — physical phones (Pixel, Samsung) for push, real network and keyboard, and

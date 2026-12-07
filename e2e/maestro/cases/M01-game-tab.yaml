@@ -1,0 +1,26 @@
+# M01: a fresh account's Game tab shows its five starter tasks and the level
+# bar (level 1, 5 of 55 points); a task without its jewels can't be redeemed.
+appId: net.jewelchat.app
+name: M01
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow: ../game/open-game.yaml
+- assertVisible: { id: "game.task.1" }
+- assertVisible: { id: "game.task.2" }
+- assertVisible: { id: "game.task.3" }
+- assertVisible: "Level 001"
+- assertVisible: "5/55"
+# Task 1 needs ten j9 and a fresh account holds three.
+- runFlow:
+    file: ../game/open-task.yaml
+    env: { CARD: "game.task.1" }
+- assertVisible: { id: "task-detail.jewel.9.missing" }
+- assertVisible: { id: "task-detail.locked" }
+- assertNotVisible: { id: "task-detail.redeem" }
+- tapOn: { id: "task-detail.header.back" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, LEVEL: "1", TASK: "1", BOMB_STATUS: "-1" }

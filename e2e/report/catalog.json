@@ -766,6 +766,160 @@
    "needs": "G06"
   },
   {
+   "id": "M01",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Game tab on a fresh account",
+   "description": "Shows the five starter tasks and the level bar (level 1, 5/55). A task whose jewels aren't held can't be redeemed.",
+   "edge": false,
+   "flow": "maestro/cases/M01-game-tab.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M02",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Jewel store matches the server",
+   "description": "The store sheet shows the counts set through the admin API, and follows an admin change on reopen.",
+   "edge": false,
+   "flow": "maestro/cases/M02-jewel-store.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M03",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Collect a jewel from chat",
+   "description": "Tapping the jewel on an incoming message collects it; once synced the server holds one more jewel.",
+   "edge": false,
+   "flow": "maestro/cases/M03-collect-jewel.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M04",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Redeem a task",
+   "description": "With its jewels set by admin, task 1 is redeemed: celebration, +12 points (17/55), and the admin-queued task 10 replaces it.",
+   "edge": false,
+   "flow": "maestro/cases/M04-redeem-task.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M05",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Level up",
+   "description": "Two admin-started tasks (36 + 31 points) take the player to level 2 on the server and in the level bar.",
+   "edge": false,
+   "flow": "maestro/cases/M05-level-up.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M06",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Bomb: locked, then defused",
+   "description": "An admin-started 10-minute bomb shows its countdown and can't be stopped without its jewels; with them it's defused (bomb_status 2).",
+   "edge": false,
+   "flow": "maestro/cases/M06-bomb-defuse.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M07",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Bomb explodes",
+   "description": "A 1-minute bomb without its jewels explodes in the app: the overlay shows and the server marks it exploded (bomb_status 1).",
+   "edge": true,
+   "flow": "maestro/cases/M07-bomb-explodes.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M08",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Factory start, store full, stop",
+   "description": "A factory starts once its materials are held, can't stop while the jewel store is full, and stops for diamonds once there's room, adding its jewels.",
+   "edge": true,
+   "flow": "maestro/cases/M08-factory.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M09",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Jewel box full in chat",
+   "description": "With 25 jewels held, a chat jewel can't be collected: \"Jewelbox full\" shows and the server count is unchanged.",
+   "edge": true,
+   "flow": "maestro/cases/M09-jewelbox-full.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M10",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Win a gift",
+   "description": "This device's admin test gift is locked while its jewels are missing, is won once they're held (jewel spent, then shown as won), and leaves the list when disabled.",
+   "edge": false,
+   "flow": "maestro/cases/M10-gift.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "M11",
+   "suite": "game",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Profile game section",
+   "description": "The Profile tab shows the player's level (as the server holds it) and the Win game diamonds checklist, and opens Referrals.",
+   "edge": false,
+   "flow": "maestro/cases/M11-profile-game.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "X01",
    "suite": "cross-app",
    "tier": "emulator",

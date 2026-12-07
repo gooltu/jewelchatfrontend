@@ -34,8 +34,14 @@ const gameSlice = createSlice({
     pickedJewelsCleared(state) {
       state.pickedJewels = [];
     },
+    /** Drops the first `count` queued picks: the ones a flush just sent. Picks
+     * queued while that request was in flight stay for the next flush. */
+    pickedJewelsFlushed(state, action: PayloadAction<number>) {
+      state.pickedJewels = (state.pickedJewels ?? []).slice(action.payload);
+    },
   },
 });
 
-export const { gameStateReceived, jewelPicked, pickedJewelsCleared } = gameSlice.actions;
+export const { gameStateReceived, jewelPicked, pickedJewelsCleared, pickedJewelsFlushed } =
+  gameSlice.actions;
 export default gameSlice.reducer;

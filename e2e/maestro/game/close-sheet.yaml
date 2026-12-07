@@ -1,0 +1,9 @@
+# Game suite step: close the jewel store sheet by tapping its backdrop.
+appId: net.jewelchat.app
+---
+- tapOn:
+    point: "50%,12%"
+- extendedWaitUntil:
+    notVisible:
+      id: "jewel-store"
+    timeout: 5000

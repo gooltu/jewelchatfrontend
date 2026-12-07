@@ -15,7 +15,7 @@ export function TaskExplosionOverlay({ visible, onDismiss }: TaskExplosionOverla
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      <Pressable style={styles.backdrop} onPress={onDismiss}>
+      <Pressable testID="task-explosion" style={styles.backdrop} onPress={onDismiss}>
         <LottieView source={explosionAnimation} autoPlay loop style={styles.animation} />
       </Pressable>
     </Modal>

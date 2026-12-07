@@ -1,0 +1,40 @@
+# M06: an admin-started bomb (10-minute fuse) shows its countdown and can't be
+# stopped without its jewels; with them, "Stop Bomb now" defuses it
+# (bomb_status 2 on the server).
+appId: net.jewelchat.app
+name: M06
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "14:0" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-queue, TASKS: "bomb104:10", ACTIVATE: "true" }
+- runFlow: ../game/refresh.yaml
+- extendedWaitUntil:
+    visible: { id: "game.bomb.104.timer", text: "\\d{2}:\\d{2}" }
+    timeout: 15000
+- runFlow:
+    file: ../game/open-task.yaml
+    env: { CARD: "game.bomb.104" }
+- assertVisible: { id: "task-detail.locked", text: "(?i)Collect jewels to stop bomb.*" }
+- assertVisible: { id: "task-detail.jewel.14.missing" }
+- assertVisible: { id: "task-detail.timer", text: "\\d{2}:\\d{2}" }
+- tapOn: { id: "task-detail.header.back" }
+# Bomb 104 needs six j14.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "14:6" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/redeem-task.yaml
+    env: { CARD: "game.bomb.104" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, TASK: "104", BOMB_STATUS: "2" }
+- runFlow: ../game/refresh.yaml
+- assertNotVisible: { id: "game.bomb.104" }

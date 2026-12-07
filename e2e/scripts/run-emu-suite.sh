@@ -12,13 +12,14 @@
 #    state, no leftover chats, rosters or groups).
 # 2. Opens the live report: e2e/.out/report/index.html (refreshes itself).
 # 3. Runs run-platform.sh for emu and ios in parallel (auth, 1:1, unknown
-#    senders, groups — all against bots).
+#    senders, groups — all against bots — and the game, controlled through
+#    the admin API).
 # 4. Runs run-cross-app.sh (emulator <-> simulator) when both platforms ran.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 source e2e/scripts/lib-multi.sh
 
-SUITES="${E2E_SUITES:-auth,direct,unknown,group,cross-app}"
+SUITES="${E2E_SUITES:-auth,direct,unknown,group,game,cross-app}"
 PLATFORMS="${E2E_PLATFORMS:-emu,ios}"
 export E2E_OUT="${E2E_OUT:-e2e/.out/emu-suite}"; mkdir -p "$E2E_OUT"
 

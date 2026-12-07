@@ -1,0 +1,18 @@
+# Game suite step: open task card ${CARD}, redeem it, and dismiss the
+# celebration (which returns to the Game tab).
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: open-task.yaml
+    env: { CARD: "${CARD}" }
+- tapOn:
+    id: "task-detail.redeem"
+- extendedWaitUntil:
+    visible:
+      id: "task-celebration"
+    timeout: 15000
+- tapOn:
+    id: "task-celebration"
+- extendedWaitUntil:
+    visible: "(?i)Win game points.*"
+    timeout: 15000

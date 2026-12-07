@@ -1,0 +1,63 @@
+# M10: an admin-made test gift (this device's own, stock 1, needs one j3)
+# shows in the gift list. Without a j3 it can't be won; once the player holds
+# some, "Win gift" wins it, the jewel is spent, and it then shows as won.
+# Disabled through the admin API afterwards, it leaves the list.
+# (The gift's requirements stay fixed: the app caches them for the session.)
+appId: net.jewelchat.app
+name: M10
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-gift-setup, JEWELS: "3:1", QTY: "1" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "3:0" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/open-gift.yaml
+    env: { GIFT: "game.gift.${output.giftId}" }
+- assertVisible: "${output.giftName}"
+- extendedWaitUntil:
+    visible: { id: "gift-detail.locked" }
+    timeout: 15000
+- tapOn: { id: "gift-task-detail.header.back" }
+# Now the player holds five j3.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "3:5" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/open-gift.yaml
+    env: { GIFT: "game.gift.${output.giftId}" }
+- extendedWaitUntil:
+    visible: { id: "gift-detail.redeem" }
+    timeout: 15000
+- tapOn: { id: "gift-detail.redeem" }
+- extendedWaitUntil:
+    visible: { id: "task-celebration" }
+    timeout: 15000
+- tapOn: { id: "task-celebration" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, JEWEL: "3", COUNT: "4" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/open-gift.yaml
+    env: { GIFT: "game.gift.${output.giftId}" }
+- extendedWaitUntil:
+    visible: { id: "gift-detail.won" }
+    timeout: 15000
+- tapOn: { id: "gift-task-detail.header.back" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-gift-off }
+- runFlow: ../game/refresh.yaml
+- scrollUntilVisible:
+    element: { id: "game.gift.*" }
+    timeout: 10000
+    optional: true
+- assertNotVisible: { id: "game.gift.${output.giftId}" }

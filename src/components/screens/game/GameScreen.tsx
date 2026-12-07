@@ -77,8 +77,18 @@ export function GameScreen({ navigation }: GameScreenProps) {
       title: 'Game',
       headerProps: {
         actions: [
-          { key: 'crates', label: `${wallet.diamonds} crates`, image: crateIcon, onPress: () => setJewelStoreVisible(true) },
-          { key: 'gems', label: `${wallet.coins} gems`, image: gemIcon, onPress: () => navigation.navigate('Factory') },
+          {
+            key: 'crates',
+            label: `${wallet.diamonds} crates`,
+            image: crateIcon,
+            onPress: () => setJewelStoreVisible(true),
+          },
+          {
+            key: 'gems',
+            label: `${wallet.coins} gems`,
+            image: gemIcon,
+            onPress: () => navigation.navigate('Factory'),
+          },
           { key: 'more', label: 'Game options', icon: MoreVertical },
         ],
         gamebar,
@@ -89,7 +99,11 @@ export function GameScreen({ navigation }: GameScreenProps) {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content} onScroll={handleScroll} scrollEventThrottle={200}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        onScroll={handleScroll}
+        scrollEventThrottle={200}
+      >
         <Text style={styles.sectionTitle}>Win game points and game coins</Text>
         <ScrollView
           horizontal
@@ -109,7 +123,11 @@ export function GameScreen({ navigation }: GameScreenProps) {
             ) : (
               <Pressable
                 key={task.id}
-                style={({ pressed }) => [styles.pointTaskCard, pressed && { opacity: states.pressedOpacity }]}
+                testID={`game.task.${task.task_id}`}
+                style={({ pressed }) => [
+                  styles.pointTaskCard,
+                  pressed && { opacity: states.pressedOpacity },
+                ]}
                 onPress={() => navigation.navigate('TaskDetail', { taskId: String(task.id) })}
                 accessibilityRole="button"
                 accessibilityLabel={`Task: ${task.points} XP, ${task.coins} coins`}
@@ -158,6 +176,7 @@ function GiftCard({
 }) {
   return (
     <Pressable
+      testID={`game.gift.${task.id}`}
       style={({ pressed }) => [styles.giftCard, pressed && { opacity: states.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
@@ -199,6 +218,7 @@ function BombTaskCard({
 
   return (
     <Pressable
+      testID={`game.bomb.${task.task_id}`}
       style={({ pressed }) => [styles.bombTaskCard, pressed && { opacity: states.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
@@ -207,7 +227,9 @@ function BombTaskCard({
       <Image source={bombIcon} style={styles.bombImage} resizeMode="contain" />
       <View style={styles.bombTickerRow}>
         <Clock size={12} strokeWidth={2} color={colors.error} />
-        <Text style={styles.bombTickerText}>{display}</Text>
+        <Text testID={`game.bomb.${task.task_id}.timer`} style={styles.bombTickerText}>
+          {display}
+        </Text>
       </View>
     </Pressable>
   );

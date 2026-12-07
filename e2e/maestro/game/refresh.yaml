@@ -1,0 +1,13 @@
+# Game suite step: background and foreground the app, which re-reads the game
+# state and the task list from the server (useAppState), then open the Game
+# tab. Used after the admin API changes jewels or starts a queued task.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+- launchApp: { stopApp: false }
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow: open-game.yaml

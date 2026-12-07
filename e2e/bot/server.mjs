@@ -26,6 +26,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 // SASL-PLAIN-only build of @xmpp/client — see plainClient.cjs for why.
 import plainClientPkg from './plainClient.cjs';
+import { gameRoutes } from './gameAdmin.mjs';
 
 const { plainClient: xmppClient, xml } = plainClientPkg;
 
@@ -699,6 +700,8 @@ function opts(b) {
 }
 
 function startHttp() {
+  // Game control (admin API) for the game suite: see gameAdmin.mjs.
+  Object.assign(routes, gameRoutes({ cfg, getDevice: () => device, HttpError, log }));
   const server = http.createServer(async (req, res) => {
     const key = `${req.method} ${req.url.split('?')[0]}`;
     const handler = routes[key];

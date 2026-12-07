@@ -15,7 +15,7 @@ export function TaskCelebrationOverlay({ visible, onDismiss }: TaskCelebrationOv
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      <Pressable style={styles.backdrop} onPress={onDismiss}>
+      <Pressable testID="task-celebration" style={styles.backdrop} onPress={onDismiss}>
         <LottieView source={celebrationAnimation} autoPlay loop style={styles.animation} />
       </Pressable>
     </Modal>

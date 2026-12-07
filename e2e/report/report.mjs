@@ -157,6 +157,7 @@ const SUITE = {
   direct: '1:1 chat (bots)',
   unknown: 'Unknown senders',
   group: 'Groups (bots)',
+  game: 'Game (admin-controlled)',
   'cross-app': 'Cross-app (emulator ↔ simulator)',
   weekly: 'Physical devices',
 };

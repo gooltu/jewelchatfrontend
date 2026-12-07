@@ -1,0 +1,10 @@
+# Game suite step: open the Game tab and wait for its task row.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn:
+    id: "tabbar.tab.GameTab"
+- extendedWaitUntil:
+    visible: "(?i)Win game points.*"
+    timeout: 15000

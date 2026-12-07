@@ -1,0 +1,11 @@
+# Game suite step: open the jewel store sheet from the Game tab header (it
+# flushes picked jewels and re-reads the counts), and wait for ${TOTAL}.
+appId: net.jewelchat.app
+---
+- tapOn:
+    id: "game-tab.header.action.crates"
+- extendedWaitUntil:
+    visible:
+      id: "jewel-store\\.total.*"
+      text: "Jewel Store \\(${TOTAL}\\)"
+    timeout: 15000

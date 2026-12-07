@@ -1,0 +1,28 @@
+# M02: the jewel store sheet shows what the server says the player holds, and
+# follows a change made through the admin API.
+appId: net.jewelchat.app
+name: M02
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "3:5,4:0,5:0,6:4,7:0,8:0,9:3,10:0,11:0,12:0,13:0,14:0,15:0,16:0,17:0" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/open-store.yaml
+    env: { TOTAL: "12" }
+- assertVisible: { id: "jewel-store.count.3", text: "05" }
+- assertVisible: { id: "jewel-store.count.9", text: "03" }
+- assertNotVisible: { id: "jewel-store.count.12" }
+- runFlow: ../game/close-sheet.yaml
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "12:7" }
+- runFlow:
+    file: ../game/open-store.yaml
+    env: { TOTAL: "19" }
+- assertVisible: { id: "jewel-store.count.12", text: "07" }
+- runFlow: ../game/close-sheet.yaml

@@ -1,0 +1,34 @@
+# M05: two admin-started tasks (36 and 31 points) take the player past 55
+# points to level 2, on the server and in the level bar.
+appId: net.jewelchat.app
+name: M05
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-queue, TASKS: "30,31", ACTIVATE: "true" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-activate }
+# Task 30 needs 11x10 13x10 16x8, task 31 needs 11x10 13x6 17x6.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "11:20,13:16,16:8,17:6" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/redeem-task.yaml
+    env: { CARD: "game.task.30" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/redeem-task.yaml
+    env: { CARD: "game.task.31" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, LEVEL: "2", TASK_DONE: "31" }
+- runFlow: ../game/refresh.yaml
+- extendedWaitUntil:
+    visible: "Level 002"
+    timeout: 15000

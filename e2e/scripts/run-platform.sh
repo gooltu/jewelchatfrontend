@@ -4,7 +4,7 @@
 # order, filtered to this platform; each one is a single Maestro flow and is
 # reported to the live HTML report as it runs.
 #
-#   e2e/scripts/run-platform.sh emu                        # auth,direct,unknown,group
+#   e2e/scripts/run-platform.sh emu                        # auth,direct,unknown,group,game
 #   E2E_SUITES=group e2e/scripts/run-platform.sh ios
 #   E2E_ONLY=D10,G01 e2e/scripts/run-platform.sh emu       # just these (+ B01 login)
 #
@@ -17,7 +17,7 @@ source e2e/scripts/lib-multi.sh
 
 PLATFORM="${1:?usage: run-platform.sh emu|ios}"
 [[ "$PLATFORM" == emu || "$PLATFORM" == ios ]] || { echo "platform must be emu or ios"; exit 2; }
-SUITES="${E2E_SUITES:-auth,direct,unknown,group}"
+SUITES="${E2E_SUITES:-auth,direct,unknown,group,game}"
 OUT="${E2E_OUT:-e2e/.out}/$PLATFORM"; mkdir -p "$OUT"
 DEV=$(dev_of "$PLATFORM"); PHONE=$(phone_of "$PLATFORM")
 [[ -n "$DEV" ]] || { echo "no $PLATFORM device found (boot it, or set E2E_GROUP_DEVICES)"; exit 1; }
@@ -47,7 +47,10 @@ echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers)"
 E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC" \
   node e2e/bot/server.mjs >"$OUT/bot.log" 2>&1 &
 BOT_PID=$!
-trap 'kill $BOT_PID 2>/dev/null || true; [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true' EXIT
+# The game suite's test gift is public while enabled: switch it off however the
+# run ends (game cases turn it off themselves, unless one fails mid-way).
+gift_off() { [[ ",$SUITES," == *",game,"* ]] && curl -sf -X POST "http://127.0.0.1:$PORT/game-gift-off" >/dev/null 2>&1 </dev/null || true; }
+trap 'gift_off; kill $BOT_PID 2>/dev/null || true; [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true' EXIT
 for _ in $(seq 1 90); do
   curl -sf "http://127.0.0.1:$PORT/health" >/dev/null && break
   kill -0 $BOT_PID 2>/dev/null || { echo "bot server died:"; tail -20 "$OUT/bot.log"; exit 1; }

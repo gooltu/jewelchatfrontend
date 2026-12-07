@@ -1,0 +1,29 @@
+# M07: a bomb with a 1-minute fuse and no jewels explodes in the app: the
+# explosion overlay shows and the server marks it exploded (bomb_status 1).
+appId: net.jewelchat.app
+name: M07
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "11:0" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-queue, TASKS: "bomb117:1", ACTIVATE: "true" }
+- runFlow: ../game/refresh.yaml
+- extendedWaitUntil:
+    visible: { id: "game.bomb.117" }
+    timeout: 15000
+# The card counts down from about 01:00; the app explodes it at zero.
+- extendedWaitUntil:
+    visible: { id: "task-explosion" }
+    timeout: 120000
+- tapOn: { id: "task-explosion" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, TASK: "117", BOMB_STATUS: "1" }
+- runFlow: ../game/refresh.yaml
+- assertNotVisible: { id: "game.bomb.117" }

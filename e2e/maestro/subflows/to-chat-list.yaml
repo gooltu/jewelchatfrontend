@@ -5,6 +5,17 @@ appId: net.jewelchat.app
 # screen is positively showing — a blind Android `back` on the chat list exits
 # the app (and backgrounding currently breaks its XMPP handlers; README).
 - runFlow: dismiss-logbox.yaml
+# A game sheet (jewel store) left open by a failed game case hides the tab bar:
+# close it by tapping its backdrop.
+- runFlow:
+    when:
+      visible:
+        id: "jewel-store"
+    commands:
+      - tapOn:
+          point: "50%,12%"
+      - waitForAnimationToEnd:
+          timeout: 2000
 # A contacts disclosure left open by an earlier step blocks every tap.
 - runFlow:
     when:

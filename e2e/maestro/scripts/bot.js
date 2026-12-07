@@ -24,6 +24,8 @@
 //   reset                – clears bot inboxes, refreshes output.bots/device/runId
 //   expect-no-message    – fails if the bot DOES receive a device message within TIMEOUT_MS
 //   probe-ack            – wait-ack that sets output.probeOk instead of throwing
+//   game-*               – game control through the admin API (e2e/bot/gameAdmin.mjs);
+//                          state lands on output.game, game-wait polls like wait-*
 //
 // `wait-*` actions poll in short slices until TIMEOUT_MS (default 20s), so a
 // slow reconnect never trips Maestro's own HTTP client timeout.
@@ -105,6 +107,19 @@ var body = {
   affiliation: opt('AFFILIATION'),
   sender: opt('SENDER'),
   key: opt('KEY'),
+  // Game control (gameAdmin.mjs)
+  jewels: opt('JEWELS'),
+  tasks: opt('TASKS'),
+  activate: opt('ACTIVATE'),
+  jewel: opt('JEWEL'),
+  atLeast: opt('AT_LEAST'),
+  level: opt('LEVEL'),
+  pointsAtLeast: opt('POINTS_AT_LEAST'),
+  pickableAtLeast: opt('PICKABLE_AT_LEAST'),
+  taskDone: opt('TASK_DONE'),
+  task: opt('TASK'),
+  bombStatus: opt('BOMB_STATUS'),
+  qty: opt('QTY'),
 };
 
 var result;
@@ -138,6 +153,8 @@ if (action === 'reset') {
   if (g.status === 200) throw new Error('expected NO group message to reach the bot, but got: ' + JSON.stringify(g.body));
   if (g.status !== 408) must(g, 'wait-group-message');
   result = { ok: true };
+} else if (action === 'game-wait') {
+  result = pollWait('game-wait', body);
 } else if (action.indexOf('wait-') === 0) {
   result = pollWait(action, body);
 } else {
@@ -157,3 +174,9 @@ if (expectForwarded !== undefined && String(!!result.forwarded) !== String(expec
 }
 
 output.bot = result;
+// Game actions answer with the device's game state (scores, jewels by type, tasks).
+if (action.indexOf('game-') === 0 && result && result.scores) output.game = result;
+if (action === 'game-gift-setup') {
+  output.giftId = String(result.id);
+  output.giftName = result.name;
+}

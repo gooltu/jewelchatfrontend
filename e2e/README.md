@@ -84,12 +84,38 @@ npm run e2e:reset -- 9000000098     # just these numbers
 
 `E2E_NO_RESET=1` skips it when you're iterating on one flow.
 
+### Game control (admin API)
+
+The game suite (M01–M11) sets up each case through the admin API, the same
+endpoints as the **Test account controls** card on a user's page in JewelChat
+Admin:
+
+| What | Endpoint (ServerProjextX) |
+|---|---|
+| Read level, points, jewels, tasks, queue | `GET /admin/users/:id` |
+| Set jewel counts | `PUT /admin/users/:id/jewels` |
+| Replace the upcoming-task queue (bombs with a 1–60 min fuse) | `PUT /admin/users/:id/futuretasks` |
+| Start the next queued task now | `POST /admin/users/:id/futuretasks/activate` |
+| Create / enable / disable the test gift | `POST/PUT /admin/gifts…` |
+
+Setting jewels and starting a task only work on `90000000NN` accounts (the
+server answers 403 otherwise). The bot server holds the admin login and only
+ever acts on its own device's account (`bot/gameAdmin.mjs`); flows call it
+through `bot.js` (`ACTION: game-set-jewels`, `game-queue`, `game-activate`,
+`game-wait`, `game-gift-setup`, `game-gift-off`). After an admin change a case
+backgrounds and foregrounds the app (`maestro/game/refresh.yaml`), which re-reads
+the game state and the task list.
+
+The gift case creates **"E2E test gift NN"** (NN = the device number), stock 1,
+needing one j3. It's public while enabled: the case disables it at the end,
+and `run-platform.sh` disables it again when the run exits.
+
 ## Running
 
 ```bash
 npm run e2e:emu                                    # everything on emulator + simulator
 E2E_PLATFORMS=emu npm run e2e:emu                  # Android emulator only
-E2E_SUITES=group,cross-app npm run e2e:emu         # some suites (auth, direct, unknown, group, cross-app)
+E2E_SUITES=group,cross-app npm run e2e:emu         # some suites (auth, direct, unknown, group, game, cross-app)
 E2E_ONLY=D10,G01 E2E_PLATFORMS=emu npm run e2e:emu # some cases (B01 sign-in always runs first)
 npm run e2e -- 05-reply                            # one 1:1 case on the emulator, no reset
 npm run e2e:weekly                                 # physical phones
@@ -123,6 +149,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | 1:1 chat (B, D) | B01–B09, D10–D23 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue) |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
 | Groups (G) | G01–G16 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue) |
+| Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
 | Cross-app (X) | X01–X07 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot |
 | Weekly (P) | P01–P05 | Real push notification opens the chat, Samsung network drop, real keyboard, four-device group smoke, Pixel ↔ simulator 1:1 with offline |
 

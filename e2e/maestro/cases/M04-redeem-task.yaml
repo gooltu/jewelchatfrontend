@@ -1,0 +1,37 @@
+# M04: with its jewels (set through the admin API), task 1 is redeemed: the
+# celebration shows, the points land (5 + 12), and the admin-queued task 10
+# replaces it.
+appId: net.jewelchat.app
+name: M04
+tags: [game]
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-queue, TASKS: "10" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-set-jewels, JEWELS: "9:10" }
+- runFlow: ../game/refresh.yaml
+- runFlow:
+    file: ../game/open-task.yaml
+    env: { CARD: "game.task.1" }
+- assertVisible: { id: "task-detail.jewel.9.ok" }
+- tapOn: { id: "task-detail.header.back" }
+- runFlow:
+    file: ../game/redeem-task.yaml
+    env: { CARD: "game.task.1" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, TASK_DONE: "1", POINTS_AT_LEAST: "17", JEWEL: "9", COUNT: "0" }
+- extendedWaitUntil:
+    visible: "17/55"
+    timeout: 15000
+- runFlow: ../game/refresh.yaml
+- assertNotVisible: { id: "game.task.1" }
+- runFlow:
+    file: ../game/open-task.yaml
+    env: { CARD: "game.task.10" }
+- tapOn: { id: "task-detail.header.back" }

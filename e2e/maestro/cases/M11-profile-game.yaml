@@ -1,0 +1,23 @@
+# M11: the Profile tab shows the player's level bar and the "Win game
+# diamonds" checklist, and opens the Referrals screen.
+appId: net.jewelchat.app
+name: M11
+tags: [game]
+---
+# The level shown is whatever the server holds now (M05 levels up, M07's
+# explosion can drop it again).
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-state }
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn: { id: "tabbar.tab.ProfileTab" }
+- extendedWaitUntil:
+    visible: "(?i)Win game diamonds"
+    timeout: 15000
+- assertVisible: "Level 0*${output.game.scores.level}"
+- tapOn: "Referrals"
+- extendedWaitUntil:
+    visible: { id: "referrals.header.*" }
+    timeout: 15000
+- tapOn: { id: "referrals.header.back" }

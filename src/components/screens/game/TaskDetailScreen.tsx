@@ -57,7 +57,9 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
   // GameScreen.tsx's card onPress) — look it up in the already-fetched
   // task list rather than widening the route param.
   const taskRowId = Number(route.params.taskId);
-  const task = useAppSelector((state) => state.tasks.tasks?.find((t) => t.id === taskRowId) ?? null);
+  const task = useAppSelector(
+    (state) => state.tasks.tasks?.find((t) => t.id === taskRowId) ?? null,
+  );
   // /getTaskElements is keyed by task_id (the task "type"), not the row id.
   const elements = useTaskElements(task?.task_id ?? null);
   const jewels = useAppSelector((state) => state.game.jewels);
@@ -67,8 +69,18 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
       title: 'Task Detail',
       headerProps: {
         actions: [
-          { key: 'crates', label: `${wallet.diamonds} crates`, image: crateIcon, onPress: () => setJewelStoreVisible(true) },
-          { key: 'gems', label: `${wallet.coins} gems`, image: gemIcon, onPress: () => navigation.navigate('Factory') },
+          {
+            key: 'crates',
+            label: `${wallet.diamonds} crates`,
+            image: crateIcon,
+            onPress: () => setJewelStoreVisible(true),
+          },
+          {
+            key: 'gems',
+            label: `${wallet.coins} gems`,
+            image: gemIcon,
+            onPress: () => navigation.navigate('Factory'),
+          },
         ],
         gamebar,
       },
@@ -140,7 +152,12 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.taskCardWrap}>
           {task.is_bomb ? (
-            <BombDetailCard task={task} styles={styles} colors={colors} onExploded={handleBombExploded} />
+            <BombDetailCard
+              task={task}
+              styles={styles}
+              colors={colors}
+              onExploded={handleBombExploded}
+            />
           ) : (
             <View style={styles.taskCard}>
               <View style={styles.taskCardRow}>
@@ -167,6 +184,7 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
         {jewelRows.map((requirement) => (
           <JewelRequirementRow
             key={requirement.id}
+            testID={`task-detail.jewel.${requirement.jeweltypeId}`}
             jeweltypeId={requirement.jeweltypeId}
             required={requirement.required}
             owned={requirement.owned}
@@ -176,12 +194,14 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
         <View style={styles.ctaWrap}>
           {allAvailable ? (
             <ButtonPrimary
+              testID="task-detail.redeem"
               label={task.is_bomb ? 'Stop Bomb now' : 'Win points & coins'}
               onPress={() => void handleRedeem()}
               disabled={redeeming}
             />
           ) : (
             <ButtonGhost
+              testID="task-detail.locked"
               label={task.is_bomb ? 'Collect jewels to stop bomb explosion' : 'Collect all jewels'}
               disabled
             />
@@ -224,7 +244,9 @@ function BombDetailCard({
       <Image source={bombIcon} style={styles.bombCardImage} resizeMode="contain" />
       <View style={styles.bombCardTickerRow}>
         <Clock size={16} strokeWidth={2} color={colors.error} />
-        <Text style={styles.bombCardTickerText}>{display}</Text>
+        <Text testID="task-detail.timer" style={styles.bombCardTickerText}>
+          {display}
+        </Text>
       </View>
     </View>
   );
@@ -234,7 +256,12 @@ const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
     content: { paddingBottom: spacing.xl },
-    notFound: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', marginTop: spacing.xl },
+    notFound: {
+      ...typography.bodyMd,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      marginTop: spacing.xl,
+    },
     taskCardWrap: { alignItems: 'center', paddingVertical: spacing.xxl },
     taskCard: {
       width: 140,

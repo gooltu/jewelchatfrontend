@@ -1,0 +1,21 @@
+# Game suite step: on the Game tab, open task card ${CARD} (game.task.<id> or
+# game.bomb.<id>). The cards sit in a horizontal row, so a later one can be off
+# screen to the right.
+appId: net.jewelchat.app
+---
+- runFlow:
+    when:
+      notVisible:
+        id: "${CARD}"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "${CARD}"
+          direction: RIGHT
+          timeout: 15000
+- tapOn:
+    id: "${CARD}"
+- extendedWaitUntil:
+    visible:
+      id: "task-detail\\.(redeem|locked)"
+    timeout: 15000

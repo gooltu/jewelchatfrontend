@@ -150,16 +150,27 @@ export function GiftTaskDetailScreen({ route, navigation }: RootScreenProps<'Gif
 
   let cta;
   if (record.done) {
-    cta = <ButtonGhost label="Gift won" disabled />;
+    cta = <ButtonGhost testID="gift-detail.won" label="Gift won" disabled />;
   } else if (!inStock) {
-    cta = <ButtonGhost label="Gift not available" disabled />;
+    cta = <ButtonGhost testID="gift-detail.unavailable" label="Gift not available" disabled />;
   } else if (!levelReached) {
-    cta = <ButtonGhost label={`Reach level ${record.level}`} disabled />;
+    cta = (
+      <ButtonGhost
+        testID="gift-detail.level-locked"
+        label={`Reach level ${record.level}`}
+        disabled
+      />
+    );
   } else if (!allJewelsAvailable) {
-    cta = <ButtonGhost label="Collect all jewels" disabled />;
+    cta = <ButtonGhost testID="gift-detail.locked" label="Collect all jewels" disabled />;
   } else {
     cta = (
-      <ButtonPrimary label="Win gift" onPress={() => void handleRedeem()} disabled={redeeming} />
+      <ButtonPrimary
+        testID="gift-detail.redeem"
+        label="Win gift"
+        onPress={() => void handleRedeem()}
+        disabled={redeeming}
+      />
     );
   }
 
@@ -219,7 +230,11 @@ export function GiftTaskDetailScreen({ route, navigation }: RootScreenProps<'Gif
         ))}
 
         <View style={styles.ctaWrap}>
-          {redeemError ? <Text style={styles.errorText}>{redeemError}</Text> : null}
+          {redeemError ? (
+            <Text testID="gift-detail.error" style={styles.errorText}>
+              {redeemError}
+            </Text>
+          ) : null}
           {cta}
           {record.done && record.status ? (
             <Text style={styles.infoSubtext}>{record.status}</Text>

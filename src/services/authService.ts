@@ -19,7 +19,7 @@ import { store } from '../store';
 import { achievementsReceived } from '../store/slices/achievementsSlice';
 import { authenticationStarted, authenticationFailed, signedIn, signedOut } from '../store/slices/authSlice';
 import { factoriesReceived } from '../store/slices/factorySlice';
-import { gameStateReceived, pickedJewelsCleared } from '../store/slices/gameSlice';
+import { gameStateReceived, pickedJewelsFlushed } from '../store/slices/gameSlice';
 import { tasksReceived } from '../store/slices/tasksSlice';
 import { userAchievementsReceived } from '../store/slices/userAchievementsSlice';
 import { userFactoriesReceived, factoryStarted, factoryStopped } from '../store/slices/userFactorySlice';
@@ -285,15 +285,34 @@ export async function transferJewelsFromFactory(factoryId: number): Promise<bool
  * game.jewels reflects the newly-picked counts; on failure the queue is left
  * in place, retried the next time any trigger fires.
  */
-export async function flushPickedJewels(): Promise<void> {
+let flushInFlight: Promise<void> | null = null;
+
+/**
+ * Sends queued jewel picks to POST /bulkPickJewelVerified. One flush at a
+ * time: several triggers fire together (foreground, leaving a chat, opening
+ * the jewel store), and two concurrent requests carrying the same queue were
+ * each credited by the server, so a picked jewel counted twice (e2e M03).
+ * A call made while a flush runs shares it.
+ */
+export function flushPickedJewels(): Promise<void> {
+  if (!flushInFlight) {
+    flushInFlight = doFlushPickedJewels().finally(() => {
+      flushInFlight = null;
+    });
+  }
+  return flushInFlight;
+}
+
+async function doFlushPickedJewels(): Promise<void> {
   const picked = store.getState().game.pickedJewels ?? [];
   if (picked.length === 0 || store.getState().auth.status !== 'signedIn') return;
   if (__DEV__) console.log('[flushPickedJewels] flushing', picked);
   try {
     const ok = await bulkPickJewel(picked);
     if (ok) {
-      if (__DEV__) console.log('[flushPickedJewels] succeeded, clearing queue and refreshing game state');
-      store.dispatch(pickedJewelsCleared());
+      if (__DEV__) console.log('[flushPickedJewels] succeeded, clearing sent picks and refreshing game state');
+      // Only what was sent: a jewel picked during the request stays queued.
+      store.dispatch(pickedJewelsFlushed(picked.length));
       void refreshGameState();
     } else if (__DEV__) {
       console.log('[flushPickedJewels] server returned error:true, leaving queue in place');
