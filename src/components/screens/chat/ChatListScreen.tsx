@@ -264,19 +264,30 @@ export function ChatListRow({
       : presenceSelectors.selectById(state, conversation.JID),
   );
   const presence: PresenceState = !presenceEntry ? 'none' : presenceEntry.isOnline ? 'online' : 'offline';
+  // This Pressable owns both tap and long-press. ChatListItem's own inner
+  // Pressable must not get the touch: it would become the responder, and with
+  // no onLongPress of its own it turns a long-press into a tap, so the row
+  // opened the chat and the conversation actions were unreachable (e2e D20).
   return (
-    <Pressable testID={subTestID(testID, 'pressable')} onLongPress={onLongPress} delayLongPress={350}>
-      <ChatListItem
-        testID={testID}
-        name={conversationDisplayName(conversation)}
-        snippet={conversation.MSG_TEXT ?? ''}
-        timestamp={formatTimestamp(conversation.LAST_MSG_CREATED_TIME)}
-        avatarSource={avatarSource}
-        avatarInitials={initialsFor(conversation.CONTACT_NAME ?? conversation.PHONEBOOK_CONTACT_NAME)}
-        presence={presence}
-        unreadCount={conversation.UNREAD_COUNT}
-        onPress={onPress}
-      />
+    <Pressable
+      testID={subTestID(testID, 'pressable')}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={350}
+      style={({ pressed }) => pressed && { opacity: states.pressedOpacity }}
+    >
+      <View pointerEvents="none">
+        <ChatListItem
+          testID={testID}
+          name={conversationDisplayName(conversation)}
+          snippet={conversation.MSG_TEXT ?? ''}
+          timestamp={formatTimestamp(conversation.LAST_MSG_CREATED_TIME)}
+          avatarSource={avatarSource}
+          avatarInitials={initialsFor(conversation.CONTACT_NAME ?? conversation.PHONEBOOK_CONTACT_NAME)}
+          presence={presence}
+          unreadCount={conversation.UNREAD_COUNT}
+        />
+      </View>
     </Pressable>
   );
 }
