@@ -76,14 +76,14 @@ export async function getMessageBySenderMsgId(
   return row ?? null;
 }
 
-async function getNextSequence(chatRoomJid: string): Promise<number> {
-  const db = await getDatabase();
-  const row = await db.getFirstAsync<{ maxSeq: number | null }>(
-    `SELECT MAX(SEQUENCE) as maxSeq FROM ChatMessage WHERE CHAT_ROOM_JID = ?;`,
-    [chatRoomJid],
-  );
-  return (row?.maxSeq ?? 0) + 1;
-}
+/**
+ * SQL for "the next SEQUENCE in this room", bound to one `?` (the room JID).
+ * It's evaluated inside the INSERT itself: SQLite runs one statement
+ * atomically, so two messages inserted at the same moment can't both read the
+ * same MAX and end up sharing a SEQUENCE (which made a fast burst display out
+ * of order — e2e case D10).
+ */
+const NEXT_SEQUENCE_SQL = '(SELECT COALESCE(MAX(SEQUENCE), 0) + 1 FROM ChatMessage WHERE CHAT_ROOM_JID = ?)';
 
 /**
  * Offline-first outgoing insert: written to SQLite immediately with
@@ -114,7 +114,6 @@ export async function insertOutgoingMessage(
   >,
 ): Promise<ChatMessage> {
   const db = await getDatabase();
-  const sequence = await getNextSequence(message.CHAT_ROOM_JID ?? '');
 
   const result = await db.runAsync(
     `INSERT INTO ChatMessage (
@@ -123,7 +122,7 @@ export async function insertOutgoingMessage(
       IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT, MEDIA_UPLOADED, MEDIA_CLOUD,
       MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED,
       MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -140,7 +139,7 @@ export async function insertOutgoingMessage(
       message.MEDIA_UPLOADED,
       message.MEDIA_CLOUD,
       message.MEDIA_CLOUD_THUMBNAIL,
-      sequence,
+      message.CHAT_ROOM_JID ?? '', // NEXT_SEQUENCE_SQL's room
       message.IS_REPLY,
       message.REPLY_PARENT,
       message.IS_FORWARD,
@@ -178,7 +177,6 @@ export async function insertIncomingMessage(
   message: Omit<ChatMessage, '_ID' | 'SEQUENCE' | 'IS_SUBMITTED' | 'TIME_SUBMITTED' | 'IS_STARRED'>,
 ): Promise<void> {
   const db = await getDatabase();
-  const sequence = await getNextSequence(message.CHAT_ROOM_JID ?? '');
 
   await db.runAsync(
     `INSERT OR IGNORE INTO ChatMessage (
@@ -188,7 +186,7 @@ export async function insertIncomingMessage(
       MEDIA_UPLOADED, MEDIA_CLOUD, MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY,
       REPLY_PARENT, IS_FORWARD, IS_STARRED,
       MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -211,7 +209,7 @@ export async function insertIncomingMessage(
       message.MEDIA_UPLOADED,
       message.MEDIA_CLOUD,
       message.MEDIA_CLOUD_THUMBNAIL,
-      sequence,
+      message.CHAT_ROOM_JID ?? '', // NEXT_SEQUENCE_SQL's room
       message.IS_REPLY,
       message.REPLY_PARENT,
       message.IS_FORWARD,

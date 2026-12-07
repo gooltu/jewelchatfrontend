@@ -77,6 +77,9 @@ export interface StropheEventCallbacks {
  * on every disconnect, so these must be re-registered on every (re)connect —
  * see chatService.registerStanzaHandlersForSession.
  */
+/** Per-conversation tail of the incoming-message chain (see registerStanzaHandlers). */
+const messageQueues = new Map<string, Promise<void>>();
+
 export function registerStanzaHandlers(
   connection: StropheConnection,
   myJid: string,
@@ -84,8 +87,21 @@ export function registerStanzaHandlers(
 ): unknown[] {
   const messageHandler = connection.addHandler(
     (stanza) => {
-      handleMessageStanza(stanza, connection, myJid, callbacks).catch((err) => {
-        if (__DEV__) console.log('[handleMessageStanza] threw', err);
+      // One at a time per conversation, in arrival order: each stanza awaits
+      // several DB reads before its insert, so handling a burst concurrently
+      // let later messages be stored (and numbered) before earlier ones
+      // (e2e cases D10/D12). Keyed per conversation so a slow group
+      // notification doesn't hold up other chats.
+      const key = Strophe.getBareJidFromJid(stanza.getAttribute('from') ?? '') ?? '';
+      const previous = messageQueues.get(key) ?? Promise.resolve();
+      const next = previous
+        .then(() => handleMessageStanza(stanza, connection, myJid, callbacks))
+        .catch((err) => {
+          if (__DEV__) console.log('[handleMessageStanza] threw', err);
+        });
+      messageQueues.set(key, next);
+      void next.then(() => {
+        if (messageQueues.get(key) === next) messageQueues.delete(key);
       });
       return true;
     },

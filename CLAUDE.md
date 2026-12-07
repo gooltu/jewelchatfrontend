@@ -283,6 +283,13 @@ reintroduce a once-per-Connection guard: that shipped once and made every reconn
 silently drop all incoming messages/receipts/typing/presence (caught by `e2e/` flow
 `09-reconnect`).
 
+**Message order is enforced in three places; keep all three.** Outgoing sends go through one
+serial chain in `syncService` (`queueAttempt`), so a reconnect flush can't reorder them. Incoming
+message stanzas are handled one at a time per conversation (`stropheEvents` `messageQueues`). And
+`SEQUENCE` is computed inside the INSERT itself (`messageRepository` `NEXT_SEQUENCE_SQL`), so two
+writers can't share a value. Without them, offline messages went out as 3, 1, 2 and fast bursts
+displayed out of order (e2e D18, D10).
+
 **SASL is PLAIN-only over `wss:`/`https:`** (`stropheClient.resolveSaslMechanisms`). Strophe's
 default SCRAM-SHA-1 runs 10,000 PBKDF2 rounds in pure JS; on a slow device that took 8–27s and the
 server closed the stream mid-auth. TLS already protects the credential (the refresh token). An

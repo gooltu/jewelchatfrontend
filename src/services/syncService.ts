@@ -42,6 +42,20 @@ interface RetryState {
 const retryStateById = new Map<number, RetryState>();
 /** Message _IDs with an attemptSend currently running (see attemptSend). */
 const sendingIds = new Set<number>();
+
+/**
+ * Every send goes through this one chain, so stanzas leave in the order they
+ * were queued. Each attempt starts with an async SQLite re-read, so firing
+ * them all at once let them overtake each other: three messages written
+ * offline reached the peer as 3, 1, 2 after reconnecting (e2e case D18).
+ */
+let sendChain: Promise<void> = Promise.resolve();
+
+function queueAttempt(message: ChatMessage): Promise<void> {
+  const run = () => attemptSend(message);
+  sendChain = sendChain.then(run, run);
+  return sendChain;
+}
 let flushListenerRegistered = false;
 
 /** Cancels any pending retry timer for this message and forgets its attempts. */
@@ -64,15 +78,17 @@ function ensureFlushOnReconnect(): void {
 /** Called by chatService right after an outgoing message is written to SQLite. */
 export function enqueueOutgoingMessage(message: ChatMessage): void {
   ensureFlushOnReconnect();
-  void attemptSend(message);
+  void queueAttempt(message);
 }
 
 /** Called on reconnect to resume anything still sitting at IS_SUBMITTED = 0. */
 export async function flushPendingMessages(): Promise<void> {
-  const pending = await getPendingOutgoingMessages();
+  const pending = await getPendingOutgoingMessages(); // ORDER BY SEQUENCE
+  let last: Promise<void> = Promise.resolve();
   for (const message of pending) {
-    void attemptSend(message);
+    last = queueAttempt(message);
   }
+  await last;
 }
 
 /**
@@ -199,7 +215,7 @@ function scheduleRetry(message: ChatMessage): void {
   state.attempts += 1;
   state.timer = setTimeout(() => {
     state.timer = null;
-    void attemptSend(message);
+    void queueAttempt(message);
   }, delay);
   retryStateById.set(message._ID, state);
 }

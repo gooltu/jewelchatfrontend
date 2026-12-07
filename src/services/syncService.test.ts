@@ -104,6 +104,26 @@ describe('syncService send queue', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('sends queued messages in the order they were written, even when their re-reads finish out of order', async () => {
+    online = true;
+    const rows = [11, 12, 13].map((id) => ({ ...pendingRow(), _ID: id, SENDER_MSG_ID: String(id) }));
+    const sentIds: string[] = [];
+    send.mockImplementation(() => sentIds.push(String(sentIds.length)));
+    // The first row's re-read is the slowest: without a serial queue it would go out last.
+    const delays: Record<number, number> = { 11: 30, 12: 10, 13: 0 };
+    (getMessageById as jest.Mock).mockImplementation(
+      (id: number) =>
+        new Promise((resolve) => setTimeout(() => resolve(rows.find((r) => r._ID === id)), delays[id])),
+    );
+    const order: number[] = [];
+    (markSubmitted as jest.Mock).mockImplementation(async (id: number) => {
+      order.push(id);
+    });
+    for (const r of rows) enqueueOutgoingMessage(r);
+    await jest.advanceTimersByTimeAsync(100);
+    expect(order).toEqual([11, 12, 13]);
+  });
+
   it('skips a stale copy whose row was already sent', async () => {
     online = true;
     row = { ...row, IS_SUBMITTED: 1 };
