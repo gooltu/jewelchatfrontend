@@ -31,11 +31,20 @@ tags: [direct, edge]
 - extendedWaitUntil:
     visible: { id: "chat-detail.message.${output.rtlId}.text", text: "مرحبا بالعالم ${output.runId}" }
     timeout: 20000
-- assertVisible: { id: "chat-detail.message.${output.emojiId}.text", text: "🎉🔥👍🏽 ${output.runId}" }
-- assertVisible: { id: "chat-detail.message.${output.multiId}.text", text: "Line one ${output.runId}\\s+Line two\\s+Line three" }
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.emojiId}.text", text: "🎉🔥👍🏽 ${output.runId}" }
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.multiId}.text", text: "Line one ${output.runId}\\s+Line two\\s+Line three" }
+    direction: UP
+    timeout: 15000
+# The 2000-character bubble is taller than the screen, so it can never be
+# 100% visible (iOS failed on that): a third of it is enough.
 - scrollUntilVisible:
     element: { id: "chat-detail.message.${output.longId}.text" }
     direction: UP
+    visibilityPercentage: 30
     timeout: 20000
 # Device -> bot: a 300-character message arrives whole (Maestro can only type ASCII on Android).
 - evalScript: ${output.devLong = 'Long ' + output.runId + ' ' + new Array(31).join('abcdefghij')}

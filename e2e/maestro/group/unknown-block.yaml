@@ -18,10 +18,12 @@ appId: net.jewelchat.app
     when:
       platform: iOS
     commands:
+      # The alert's Block button sits beside Cancel (iOS 26+ alerts); the
+      # prompt's own Block button is further down, outside the alert.
       - tapOn:
           text: "Block"
-          below:
-            text: "(?i).*won't be told.*"
+          rightOf:
+            text: "Cancel"
 - extendedWaitUntil:
     visible:
       id: "blocked-banner"

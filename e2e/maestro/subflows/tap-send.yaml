@@ -1,0 +1,19 @@
+# Taps the composer's send button. On the iOS simulator a tap right after
+# typing was sometimes lost (the text stayed in the box, e2e G09); the button
+# only turns back into the mic once the input is empty, so while `.send` is
+# still there the tap didn't land: tap again.
+appId: net.jewelchat.app
+---
+- tapOn:
+    id: "chat-detail.composer.send"
+- repeat:
+    while:
+      visible:
+        id: "chat-detail.composer.send"
+    times: 2
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - tapOn:
+          id: "chat-detail.composer.send"
+          optional: true

@@ -1,0 +1,31 @@
+# Long-presses the list row ${ROW} whose text matches ${MATCH} until the
+# action sheet item ${ACTION} shows. Right after the chat list re-renders
+# (a message just landed, the row moved), the long-press sometimes lands as a
+# plain tap and opens the chat instead (e2e D20 run 5): go back and retry.
+appId: net.jewelchat.app
+---
+- repeat:
+    while:
+      notVisible:
+        id: "${ACTION}"
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: "chat-detail.composer.input"
+          commands:
+            - tapOn:
+                id: "chat-detail.header.back"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - longPressOn:
+          id: "${ROW}"
+          text: "(?i).*${MATCH}.*"
+      - extendedWaitUntil:
+          visible:
+            id: "${ACTION}"
+          timeout: 3000
+          optional: true
+- tapOn:
+    id: "${ACTION}"

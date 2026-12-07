@@ -18,14 +18,16 @@ tags: [group, edge, regression]
 - launchApp: { stopApp: false }
 - runFlow: ../subflows/to-chat-list.yaml
 - extendedWaitUntil:
-    visible: { text: ".*Page ${output.runId} 12" }
+    visible: { text: ".*Page ${output.runId} 12(\\D.*)?" }
     timeout: 60000
+# On iOS a row's accessible text also holds its preview and time, hence the
+# "(\\D.*)?" tail (it still keeps "1" from matching "12"). Both scrolls go down: an upward scrollUntilVisible on the iOS simulator
+# overshot row 6 and stopped at the top without seeing it.
 - scrollUntilVisible:
-    element: { text: ".*Page ${output.runId} 1" }
+    element: { text: ".*Page ${output.runId} 6(\\D.*)?" }
     timeout: 20000
 - scrollUntilVisible:
-    element: { text: ".*Page ${output.runId} 6" }
-    direction: UP
+    element: { text: ".*Page ${output.runId} 1(\\D.*)?" }
     timeout: 20000
 # Reconnect again: nothing past the first page may be dropped.
 - pressKey: Home
@@ -33,5 +35,5 @@ tags: [group, edge, regression]
 - launchApp: { stopApp: false }
 - runFlow: ../subflows/to-chat-list.yaml
 - scrollUntilVisible:
-    element: { text: ".*Page ${output.runId} 1" }
+    element: { text: ".*Page ${output.runId} 1(\\D.*)?" }
     timeout: 30000

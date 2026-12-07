@@ -12,9 +12,9 @@ tags: [unknown, edge]
     file: ../scripts/bot.js
     env: { ACTION: send, BOT: "${S2}", TEXT: "Spam ${output.runId}" }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.bots[S2].userId}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[S2].userId}" }
 - tapOn: { id: "chat-list.row.${output.bots[S2].userId}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail\\.composer\\.input|unknown-sender|blocked-banner" }
@@ -33,9 +33,9 @@ tags: [unknown, edge]
     env: { TEXT: "After block ${output.runId}" }
 - launchApp: { stopApp: true }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.bots[S2].userId}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[S2].userId}" }
 - tapOn: { id: "chat-list.row.${output.bots[S2].userId}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail\\.composer\\.input|unknown-sender|blocked-banner" }

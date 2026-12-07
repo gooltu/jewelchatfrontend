@@ -50,7 +50,13 @@ if [[ -n "$PLATFORM_SUITES" ]]; then
 fi
 
 if [[ ",$SUITES," == *",cross-app,"* ]]; then
-  if [[ ",$PLATFORMS," == *",emu,"* && ",$PLATFORMS," == *",ios,"* ]]; then
+  signed_in() { grep -q '^B01 passed$' "$E2E_OUT/$1/.results" 2>/dev/null; }
+  if [[ ",$PLATFORMS," == *",emu,"* && ",$PLATFORMS," == *",ios,"* ]] && ! { signed_in emu && signed_in ios; }; then
+    echo "▸ cross-app skipped (B01 sign-in didn't pass on both platforms)"
+    for id in X01 X02 X03 X04 X05 X06 X07; do
+      node e2e/report/report.mjs case "$id" --platform cross --status skipped --note "needs B01 on both platforms" >/dev/null
+    done
+  elif [[ ",$PLATFORMS," == *",emu,"* && ",$PLATFORMS," == *",ios,"* ]]; then
     echo "▸ cross-app (emulator <-> simulator)"
     e2e/scripts/run-cross-app.sh || FAILED=1
   else

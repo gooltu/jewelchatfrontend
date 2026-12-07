@@ -7,6 +7,7 @@ tags: [auth]
 - tapOn: { id: "profile-name.name" }
 - eraseText: 80
 - inputText: "E2E First"
+- assertVisible: { id: "profile-name.name", text: "E2E First" }
 - tapOn: { id: "profile-name.continue" }
 - extendedWaitUntil:
     visible: { id: "referral.skip" }
@@ -18,6 +19,7 @@ tags: [auth]
 - tapOn: { id: "profile-name.name" }
 - eraseText: 80
 - inputText: "E2E Signup"
+- assertVisible: { id: "profile-name.name", text: "E2E Signup" }
 - tapOn: { id: "profile-name.continue" }
 - extendedWaitUntil:
     visible: { id: "referral.skip" }

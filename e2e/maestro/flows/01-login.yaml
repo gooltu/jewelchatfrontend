@@ -1,5 +1,25 @@
+# Sign in as the device under test, then import the phonebook into the app.
+# A fresh install (or a reset account) hasn't imported the phonebook until the
+# New Message screen asks for it, and until then every bot — although it's in
+# the device's contacts — opens with the unknown-sender prompt instead of the
+# composer. Every later case expects the bots to be known contacts, so bots 1
+# and 2 are also opened once from the contact picker (that links a JewelChat
+# user to their phonebook entry). Bot 3 is left un-opened for U05, which runs
+# next and checks a phonebook contact who writes first.
 appId: net.jewelchat.app
 name: 01-login
 tags: [chat]
 ---
 - runFlow: ../subflows/login.yaml
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/import-phonebook.yaml
+    env: { BOT: "${BOT1}" }
+- runFlow:
+    file: ../group/resolve-contact.yaml
+    env: { PHONE: "${CC}${output.bots[BOT1].phone}" }
+- runFlow:
+    file: ../group/resolve-contact.yaml
+    env: { PHONE: "${CC}${output.bots[BOT2].phone}" }

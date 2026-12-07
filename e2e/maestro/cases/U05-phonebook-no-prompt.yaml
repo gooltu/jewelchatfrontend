@@ -1,7 +1,14 @@
-# U05: a sender who is already in the phonebook never gets the prompt.
+# U05: a sender who is in the phonebook gets no prompt, even when they write
+# before you've ever opened them (runs right after sign-in, while bot 3 has
+# never been opened). Afterwards bot 3 is opened from the contact picker
+# either way, since later cases need it as a known contact.
 appId: net.jewelchat.app
 name: U05
 tags: [unknown]
+onFlowComplete:
+  - runFlow:
+      file: ../group/resolve-contact.yaml
+      env: { PHONE: "${CC}${output.bots[BOT3].phone}" }
 ---
 - launchApp: { stopApp: false }
 - runScript:
@@ -11,9 +18,9 @@ tags: [unknown]
     file: ../scripts/bot.js
     env: { ACTION: send, BOT: "${BOT3}", TEXT: "Known ${output.runId}" }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.bots[BOT3].userId}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[BOT3].userId}" }
 - tapOn: { id: "chat-list.row.${output.bots[BOT3].userId}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail\\.composer\\.input|unknown-sender|blocked-banner" }

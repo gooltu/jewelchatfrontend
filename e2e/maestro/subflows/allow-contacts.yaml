@@ -1,0 +1,23 @@
+# Answers iOS's own contacts-access prompt if it's up. launchApp's
+# `permissions: all: allow` doesn't cover iOS 27's contacts prompt, which can
+# appear at launch or when Select Contact first reads the phonebook (B01 runs
+# 7–8). Continue may lead to a second sheet asking how much to share.
+appId: net.jewelchat.app
+---
+- runFlow:
+    when:
+      visible: ".*to access your contacts.*"
+    commands:
+      - tapOn: "Continue"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn:
+          text: "(?i)(Allow Full Access|Share All.*|Allow)"
+          optional: true
+      # iOS 27 can skip that second sheet and record limited access with no
+      # contacts shared: grant full access on the simulator (bot server).
+      - runScript:
+          file: ../scripts/bot.js
+          env: { ACTION: grant-contacts }
+      - waitForAnimationToEnd:
+          timeout: 2000

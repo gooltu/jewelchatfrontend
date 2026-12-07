@@ -6,11 +6,60 @@ appId: net.jewelchat.app
 - launchApp: { stopApp: false }
 - runFlow: ../subflows/to-chat-list.yaml
 - runFlow: ../subflows/dismiss-logbox.yaml
-- extendedWaitUntil:
-    visible:
+# The row can be below the fold (newer rooms above it), so look further down
+# the list each round too.
+- repeat:
+    while:
+      notVisible:
+        id: "chat-list\\.row\\..*"
+        text: "(?i).*${GROUP}.*"
+    times: 5
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "chat-list\\.row\\..*"
+            text: "(?i).*${GROUP}.*"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible:
+              id: "chat-list\\.row\\..*"
+              text: "(?i).*${GROUP}.*"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "chat-list\\.row\\..*"
+                  text: "(?i).*${GROUP}.*"
+                timeout: 6000
+                optional: true
+      - runFlow:
+          when:
+            notVisible:
+              id: "chat-list\\.row\\..*"
+              text: "(?i).*${GROUP}.*"
+          commands:
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+# Last resort, both ways: a long list can still hide it above or below
+# (a repeat round can also end on a row that only flashed past mid-swipe).
+- scrollUntilVisible:
+    direction: UP
+    element:
       id: "chat-list\\.row\\..*"
       text: "(?i).*${GROUP}.*"
-    timeout: 45000
+    timeout: 15000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: "chat-list\\.row\\..*"
+      text: "(?i).*${GROUP}.*"
+    timeout: 15000
+    optional: true
 - tapOn:
     id: "chat-list\\.row\\..*"
     text: "(?i).*${GROUP}.*"

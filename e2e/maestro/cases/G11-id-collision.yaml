@@ -9,9 +9,9 @@ tags: [group, edge, regression]
     file: ../scripts/bot.js
     env: { ACTION: reset }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.rooms.main.node}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.main.node}" }
 - tapOn: { id: "chat-list.row.${output.rooms.main.node}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail.composer.input" }

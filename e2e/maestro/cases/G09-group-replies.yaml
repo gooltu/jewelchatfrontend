@@ -13,9 +13,9 @@ tags: [group]
     env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@main", TEXT: "Quote target ${output.runId}" }
 - evalScript: ${output.target = output.bot.id}
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.rooms.main.node}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.main.node}" }
 - tapOn: { id: "chat-list.row.${output.rooms.main.node}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail.composer.input" }

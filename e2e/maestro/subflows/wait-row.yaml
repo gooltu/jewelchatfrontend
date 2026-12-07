@@ -1,0 +1,56 @@
+# Waits up to ~90s for element ${ROW} (usually a chat-list row), dismissing
+# React Native's error overlay while it waits: the known expo-sqlite
+# released-handle error (README "Not fixed") can pop it up at any moment.
+# The row may also be below the fold (G13 leaves a dozen newer rooms above
+# older chats), so each round also scrolls down looking for it, then back up
+# so a row that arrives at the top is seen next round.
+appId: net.jewelchat.app
+---
+- repeat:
+    while:
+      notVisible:
+        id: "${ROW}"
+    times: 12
+    commands:
+      - runFlow: dismiss-logbox.yaml
+      - extendedWaitUntil:
+          visible:
+            id: "${ROW}"
+          timeout: 5000
+          optional: true
+      - runFlow:
+          when:
+            notVisible:
+              id: "${ROW}"
+          commands:
+            - scrollUntilVisible:
+                element:
+                  id: "${ROW}"
+                timeout: 6000
+                optional: true
+      - runFlow:
+          when:
+            notVisible:
+              id: "${ROW}"
+          commands:
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+            - swipe: { direction: DOWN, duration: 300 }
+# Last resort, both ways: a long list can still hide it above or below
+# (a repeat round can also end on a row that only flashed past mid-swipe).
+- scrollUntilVisible:
+    direction: UP
+    element:
+      id: "${ROW}"
+    timeout: 15000
+    optional: true
+- scrollUntilVisible:
+    element:
+      id: "${ROW}"
+    timeout: 15000
+    optional: true
+- assertVisible:
+    id: "${ROW}"

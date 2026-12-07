@@ -17,10 +17,9 @@ appId: net.jewelchat.app
       - runScript:
           file: ../scripts/bot.js
           env: { ACTION: wait-ack, BOT: "${BOT}", MSG_ID: "${output.bot.id}", KIND: received }
-- extendedWaitUntil:
-    visible:
-      id: "chat-list.row.${output.bots[BOT].userId}"
-    timeout: 20000
+- runFlow:
+    file: wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[BOT].userId}" }
 - tapOn:
     id: "chat-list.row.${output.bots[BOT].userId}"
 - extendedWaitUntil:

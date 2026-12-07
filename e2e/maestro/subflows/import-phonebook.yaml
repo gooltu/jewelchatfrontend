@@ -16,6 +16,27 @@ appId: net.jewelchat.app
       visible: "Find friends on Jewel Chat"
     commands:
       - tapOn: "Continue"
+- runFlow: allow-contacts.yaml
+# If the contacts prompt was answered on this screen (iOS), it may have read the
+# phonebook before full access was granted: reopen it once to sync again.
+- extendedWaitUntil:
+    visible:
+      id: "select-contact.row.91${output.bots[BOT].phone}"
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "select-contact.row.91${output.bots[BOT].phone}"
+    commands:
+      - tapOn:
+          id: "select-contact.header.back"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn:
+          id: "chat-list.new-message"
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible:
       id: "select-contact.row.91${output.bots[BOT].phone}"

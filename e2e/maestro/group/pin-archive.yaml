@@ -1,23 +1,19 @@
 # Step: on the chat list, pin the conversation matching ${MATCH}, then
-# archive it, find it under Archived, and unarchive it again.
+# archive it, find it under Archived, and unarchive it again (long-press there).
 appId: net.jewelchat.app
 ---
 - launchApp: { stopApp: false }
 - runFlow: ../subflows/to-chat-list.yaml
-- longPressOn:
-    id: "chat-list\\.row\\..*"
-    text: "(?i).*${MATCH}.*"
-- tapOn:
-    id: "conversation-actions.pin"
+- runFlow:
+    file: ../subflows/long-press-row.yaml
+    env: { ROW: "chat-list\\.row\\..*", ACTION: "conversation-actions.pin" }
 - extendedWaitUntil:
     visible:
       id: "chat-list.divider.pinned"
     timeout: 10000
-- longPressOn:
-    id: "chat-list\\.row\\..*"
-    text: "(?i).*${MATCH}.*"
-- tapOn:
-    id: "conversation-actions.archive"
+- runFlow:
+    file: ../subflows/long-press-row.yaml
+    env: { ROW: "chat-list\\.row\\..*", ACTION: "conversation-actions.archive" }
 - extendedWaitUntil:
     notVisible:
       id: "chat-list\\.row\\..*"
@@ -30,11 +26,15 @@ appId: net.jewelchat.app
       id: "archived-chats\\.row\\..*"
       text: "(?i).*${MATCH}.*"
     timeout: 10000
+# On the Archived screen a long-press unarchives at once (no action sheet).
 - longPressOn:
     id: "archived-chats\\.row\\..*"
     text: "(?i).*${MATCH}.*"
-- tapOn:
-    id: "conversation-actions.unarchive"
+- extendedWaitUntil:
+    notVisible:
+      id: "archived-chats\\.row\\..*"
+      text: "(?i).*${MATCH}.*"
+    timeout: 10000
 - tapOn:
     id: "archived-chats.header.back"
 - extendedWaitUntil:

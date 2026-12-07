@@ -116,7 +116,7 @@ and `run-platform.sh` disables it again when the run exits.
 npm run e2e:emu                                    # everything on emulator + simulator
 E2E_PLATFORMS=emu npm run e2e:emu                  # Android emulator only
 E2E_SUITES=group,cross-app npm run e2e:emu         # some suites (auth, direct, unknown, group, game, cross-app)
-E2E_ONLY=D10,G01 E2E_PLATFORMS=emu npm run e2e:emu # some cases (B01 sign-in always runs first)
+E2E_ONLY=D10,G01 E2E_PLATFORMS=emu npm run e2e:emu # some cases, plus what they need (B01 sign-in always runs first)
 npm run e2e -- 05-reply                            # one 1:1 case on the emulator, no reset
 npm run e2e:weekly                                 # physical phones
 npm run e2e:test-tools                             # unit tests for the report generator

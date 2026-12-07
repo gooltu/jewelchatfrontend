@@ -23,6 +23,7 @@
  *   E2E_COUNTRY_CODE   defaults to 91 (matches authService's COUNTRY_CODE)
  */
 import http from 'node:http';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 // SASL-PLAIN-only build of @xmpp/client — see plainClient.cjs for why.
 import plainClientPkg from './plainClient.cjs';
@@ -152,12 +153,33 @@ class Bot {
     // start routing roster presence at all (see CLAUDE.md "Roster & presence").
     await this.xmpp.send(xml('presence'));
     log(this.name, `online as ${this.jid} (phone ${this.phone})`);
+    this.startKeepalive(domain);
+  }
+
+  /** The server drops a session that's been idle for a while, and a dropped
+   * bot only noticed on its next HTTP call: anything the device sent it in the
+   * meantime was lost (D21/G15 forwards to an idle bot 3). An XMPP ping every
+   * 20 s keeps the session busy, and a failed ping reconnects straight away. */
+  startKeepalive(domain) {
+    clearInterval(this.keepalive);
+    const client = this.xmpp;
+    this.keepalive = setInterval(async () => {
+      if (client !== this.xmpp) return clearInterval(this.keepalive);
+      try {
+        await client.iqCaller.request(xml('iq', { type: 'get', to: domain }, xml('ping', { xmlns: 'urn:xmpp:ping' })), 10000);
+      } catch (err) {
+        if (client !== this.xmpp) return;
+        log(this.name, 'keepalive ping failed:', err.message);
+        await this.ensureOnline(true).catch((e) => log(this.name, 'reconnect failed:', e.message));
+      }
+    }, 20000);
+    this.keepalive.unref?.();
   }
 
   /** The server drops idle sessions and the PLAIN client has no auto-reconnect,
    * so every HTTP call re-establishes the session first if it's gone. */
-  async ensureOnline() {
-    if (this.xmpp && this.xmpp.status === 'online') return;
+  async ensureOnline(force = false) {
+    if (!force && this.xmpp && this.xmpp.status === 'online') return;
     log(this.name, `session is ${this.xmpp ? this.xmpp.status : 'absent'}, reconnecting`);
     if (this.xmpp) {
       this.xmpp.removeAllListeners();
@@ -702,6 +724,22 @@ function opts(b) {
 function startHttp() {
   // Game control (admin API) for the game suite: see gameAdmin.mjs.
   Object.assign(routes, gameRoutes({ cfg, getDevice: () => device, HttpError, log }));
+  // iOS 27 records "Continue" on the contacts prompt as limited access, with
+  // no contacts shared, so the seeded phonebook stays invisible to the app.
+  // Grant full access on the simulator under test (no-op on Android).
+  routes['POST /grant-contacts'] = () => {
+    const sim = process.env.E2E_IOS_SIM;
+    if (!sim) return { granted: false };
+    return new Promise((resolve, reject) => {
+      execFile('xcrun', ['simctl', 'privacy', sim, 'grant', 'contacts', 'net.jewelchat.app'], (err, _out, stderr) => {
+        if (err) reject(new HttpError(500, `simctl privacy grant failed: ${stderr || err.message}`));
+        else {
+          log('ios', 'granted full contacts access');
+          resolve({ granted: true });
+        }
+      });
+    });
+  };
   const server = http.createServer(async (req, res) => {
     const key = `${req.method} ${req.url.split('?')[0]}`;
     const handler = routes[key];

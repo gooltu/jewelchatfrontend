@@ -151,6 +151,20 @@
    "flow": "maestro/flows/01-login.yaml"
   },
   {
+   "id": "U05",
+   "suite": "unknown",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Phonebook contact who writes first gets no prompt",
+   "description": "Right after sign-in, a bot that is in the phonebook but has never been opened writes first; its chat should open straight to the composer, not the unknown-sender prompt.",
+   "edge": false,
+   "flow": "maestro/cases/U05-phonebook-no-prompt.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "B02",
    "suite": "direct",
    "tier": "emulator",
@@ -510,20 +524,6 @@
    "description": "Add to contacts opens the system form with the number filled in; after saving, the chat shows the new name.",
    "edge": false,
    "flow": "maestro/cases/U04-add-to-contacts.yaml",
-   "needs": "B01"
-  },
-  {
-   "id": "U05",
-   "suite": "unknown",
-   "tier": "emulator",
-   "platforms": [
-    "emu",
-    "ios"
-   ],
-   "title": "Phonebook sender gets no prompt",
-   "description": "A sender already in the phonebook opens straight to the composer.",
-   "edge": false,
-   "flow": "maestro/cases/U05-phonebook-no-prompt.yaml",
    "needs": "B01"
   },
   {

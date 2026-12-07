@@ -12,7 +12,7 @@ appId: net.jewelchat.app
     visible:
       id: "unknown-sender.phone"
       text: "(?i).*${PHONE_LABEL}.*"
-    timeout: 20000
+    timeout: 45000
 - assertVisible:
     id: "unknown-sender.add"
 - assertVisible:

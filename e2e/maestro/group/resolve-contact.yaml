@@ -16,6 +16,7 @@ appId: net.jewelchat.app
       visible: "Find friends on Jewel Chat"
     commands:
       - tapOn: "Continue"
+- runFlow: ../subflows/allow-contacts.yaml
 - extendedWaitUntil:
     visible:
       id: "select-contact.row.${PHONE}"

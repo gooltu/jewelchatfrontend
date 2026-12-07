@@ -39,12 +39,15 @@ display_of() { local n; n=$(name_of "$1"); printf 'E2E %s%s' "$(upper "${n:0:1}"
 
 REPORT=(node e2e/report/report.mjs)
 [[ -n "${E2E_RUN_ID:-}" ]] || export E2E_RUN_ID="$("${REPORT[@]}" start --title "$PLATFORM only" --suites "$SUITES")"
-record() { "${REPORT[@]}" case "$@" --platform "$PLATFORM" >/dev/null 2>&1 || true; }
+record() { "${REPORT[@]}" case "$@" --platform "$PLATFORM" >/dev/null 2>&1 </dev/null || true; }
 
 # ---- bot server: three phonebook bots + three strangers ---------------------
 STRANGER_SPEC="s1:${STRANGER_NUMS[0]},s2:${STRANGER_NUMS[1]},s3:${STRANGER_NUMS[2]}"
 echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers)"
+# E2E_IOS_SIM lets the grant-contacts route give the app full contacts access
+# on the simulator (subflows/allow-contacts.yaml).
 E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC" \
+  E2E_IOS_SIM="$([[ "$PLATFORM" == ios ]] && echo "$DEV")" \
   node e2e/bot/server.mjs >"$OUT/bot.log" 2>&1 &
 BOT_PID=$!
 # The game suite's test gift is public while enabled: switch it off however the
@@ -63,6 +66,17 @@ echo "▸ [$PLATFORM] seeding phonebook"
 SEED="$BOTS,$OTHER:$(phone_of "$OTHER")"
 if [[ "$PLATFORM" == emu ]]; then
   adb -s "$DEV" reverse tcp:8081 tcp:8081 >/dev/null
+  # Strangers must never be in the phonebook: drop any contact holding one of
+  # their numbers (U04 adds one every run; older suites left others behind).
+  for n in "${STRANGER_NUMS[@]}"; do
+    ids=$(adb -s "$DEV" shell "content query --uri content://com.android.contacts/data --projection raw_contact_id \
+      --where \"mimetype='vnd.android.cursor.item/phone_v2' AND data1 LIKE '%${n}'\"" </dev/null \
+      | tr -d '\r' | sed -nE 's/.*raw_contact_id=([0-9]+).*/\1/p' | sort -u)
+    for id in $ids; do
+      adb -s "$DEV" shell "content delete --uri content://com.android.contacts/raw_contacts --where '_id=${id}'" </dev/null >/dev/null
+      echo "  removed stranger contact $n (raw_contact $id)" >>"$OUT/seed.log"
+    done
+  done
   ANDROID_SERIAL="$DEV" E2E_BOT_PHONES="$SEED" e2e/scripts/seed-contacts.sh >"$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
 else
   VCF="$OUT/contacts.vcf"; : >"$VCF"
@@ -85,18 +99,25 @@ done
 
 # iOS keeps the Keychain across clearState, so a previous account would be
 # restored on launch. Reset it before the flows that must start signed out.
-wipe_session() { [[ "$PLATFORM" == ios ]] && xcrun simctl keychain "$DEV" reset >/dev/null 2>&1 || true; }
+wipe_session() { [[ "$PLATFORM" == ios ]] && xcrun simctl keychain "$DEV" reset >/dev/null 2>&1 </dev/null || true; }
 
 # ---- cases ---------------------------------------------------------------
-# id \t flow \t needs \t knownIssue(0/1) \t tags
+# id \t flow (catalog paths are relative to e2e/) \t needs \t knownIssue(0/1)
 CASES=$(node -e '
   const [plat, suites, only] = process.argv.slice(1);
   const want = new Set(suites.split(","));
+  const all = require("./e2e/report/catalog.json").cases;
+  // E2E_ONLY also runs what each picked case needs, transitively (G15 needs
+  // G06 needs G01 ...): without the case that set up its state it can only fail.
   const pick = only ? new Set(only.split(",").concat("B01")) : null;
-  for (const c of require("./e2e/report/catalog.json").cases) {
+  if (pick) {
+    const needsOf = new Map(all.map((c) => [c.id, c.needs]));
+    for (const id of [...pick]) for (let n = needsOf.get(id); n && !pick.has(n); n = needsOf.get(n)) pick.add(n);
+  }
+  for (const c of all) {
     if (!c.flow || !want.has(c.suite) || !c.platforms.includes(plat)) continue;
     if (pick && !pick.has(c.id)) continue;
-    console.log([c.id, c.flow, c.needs || "", c.knownIssue ? 1 : 0].join("\t"));
+    console.log([c.id, "e2e/" + c.flow, c.needs || "", c.knownIssue ? 1 : 0].join("\t"));
   }' "$PLATFORM" "$SUITES" "${E2E_ONLY:-}")
 
 # bash 3.2 (macOS) has no associative arrays: results live in a small file.
@@ -116,21 +137,23 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
   LOG="$OUT/$ID.log"; DIR="$OUT/$ID"
   rm -rf "$DIR"; record "$ID" --status running
   START=$(date +%s)
-  [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
+  # (Every command in this loop reads from /dev/null: `adb shell` would
+  # otherwise swallow the rest of the case list on stdin.)
+  [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 </dev/null
   if maestro --device "$DEV" test "${ENVS[@]}" --test-output-dir "$DIR" "$FLOW" >"$LOG" 2>&1 </dev/null; then
     STATUS=passed; NOTE=""
     [[ "$KNOWN" == 1 ]] && NOTE="known issue looks fixed — update the catalog"
   else
-    if [[ "$KNOWN" == 1 ]]; then STATUS=xfail; NOTE="known issue"; else STATUS=failed; NOTE=$(grep -m1 -E "FAILED|Assertion|Error" "$LOG" | cut -c1-160); fi
+    if [[ "$KNOWN" == 1 ]]; then STATUS=xfail; NOTE="known issue"; else STATUS=failed; NOTE=$(grep -m1 -E "FAILED|Assertion|Error|does not exist" "$LOG" | cut -c1-160); fi
   fi
   DUR=$(( ($(date +%s) - START) * 1000 ))
-  SHOT=$(find "$DIR" -name '*.png' 2>/dev/null | sort | tail -1)
+  SHOT=$(find "$DIR" -name '*.png' 2>/dev/null </dev/null | sort | tail -1)
   record "$ID" --status "$STATUS" --duration "$DUR" --log "$LOG" ${SHOT:+--shot "$SHOT"} ${NOTE:+--note "$NOTE"}
   echo "$ID $STATUS" >>"$RESULTS"
   case $STATUS in passed) PASS=$((PASS + 1)); m="✓";; xfail) XFAIL=$((XFAIL + 1)); m="~";; *) FAIL=$((FAIL + 1)); m="✗";; esac
   echo "  $m [$PLATFORM] $ID $STATUS ($((DUR / 1000))s)"
   # Leave the network on whatever happened inside the flow.
-  [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell cmd connectivity airplane-mode disable >/dev/null 2>&1
+  [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell cmd connectivity airplane-mode disable >/dev/null 2>&1 </dev/null
 done <<< "$CASES"
 
 echo "▸ [$PLATFORM] $PASS passed, $FAIL failed, $XFAIL expected fail, $SKIP skipped"

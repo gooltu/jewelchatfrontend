@@ -11,8 +11,7 @@ appId: net.jewelchat.app
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: ${TEXT}
-- tapOn:
-    id: "chat-detail.composer.send"
+- runFlow: ../subflows/tap-send.yaml
 - extendedWaitUntil:
     visible:
       id: "chat-detail\\.message\\..*\\.text"

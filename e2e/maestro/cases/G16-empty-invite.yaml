@@ -16,6 +16,6 @@ tags: [group, known-issue]
     file: ../scripts/bot.js
     env: { ACTION: reset }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.rooms.quiet.node}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.quiet.node}" }

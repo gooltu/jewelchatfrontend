@@ -27,9 +27,9 @@ tags: [group]
     file: ../scripts/bot.js
     env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@late", TEXT: "After you joined ${output.runId}" }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.rooms.late.node}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.late.node}" }
 - tapOn: { id: "chat-list.row.${output.rooms.late.node}" }
 - extendedWaitUntil:
     visible: { text: "After you joined ${output.runId}" }

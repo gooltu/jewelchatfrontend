@@ -12,3 +12,6 @@ tags: [auth]
 - assertVisible:
     id: "profile-name.name"
     text: "(abcdefghij){5}"
+# Clear it now, while the cursor is still at the end: a later tap lands
+# mid-text and eraseText only deletes what's before the cursor.
+- eraseText: 60

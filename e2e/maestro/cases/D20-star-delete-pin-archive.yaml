@@ -28,8 +28,9 @@ tags: [direct]
     file: ../group/pin-archive.yaml
     env: { MATCH: "${BOT2_NAME}" }
 # Delete the whole conversation.
-- longPressOn: { id: "chat-list.row.${output.bots[BOT2].userId}" }
-- tapOn: { id: "conversation-actions.delete" }
+- runFlow:
+    file: ../subflows/long-press-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[BOT2].userId}", MATCH: "", ACTION: "conversation-actions.delete" }
 - tapOn:
     text: "(?i)delete"
     optional: true

@@ -9,9 +9,9 @@ tags: [unknown]
     file: ../scripts/bot.js
     env: { ACTION: reset }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.bots[S1].userId}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[S1].userId}" }
 - tapOn: { id: "chat-list.row.${output.bots[S1].userId}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail\\.composer\\.input|unknown-sender|blocked-banner" }
@@ -22,9 +22,9 @@ tags: [unknown]
     env: { BOT: "${S1}", TEXT: "Hello back ${output.runId}" }
 - launchApp: { stopApp: true }
 - runFlow: ../subflows/to-chat-list.yaml
-- extendedWaitUntil:
-    visible: { id: "chat-list.row.${output.bots[S1].userId}" }
-    timeout: 30000
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.bots[S1].userId}" }
 - tapOn: { id: "chat-list.row.${output.bots[S1].userId}" }
 - extendedWaitUntil:
     visible: { id: "chat-detail\\.composer\\.input|unknown-sender|blocked-banner" }

@@ -1,10 +1,18 @@
 # Gets back to the Chats tab from wherever a previous flow left the app.
 appId: net.jewelchat.app
 ---
+- runFlow: allow-contacts.yaml
 # Wait for a known screen first, and only navigate back while a root-stack
 # screen is positively showing — a blind Android `back` on the chat list exits
 # the app (and backgrounding currently breaks its XMPP handlers; README).
 - runFlow: dismiss-logbox.yaml
+# An alert left open by a failed step (e.g. a Block confirmation) blocks every
+# tap: cancel it. No screen this subflow walks through has a "Cancel" button.
+- runFlow:
+    when:
+      visible: "Cancel"
+    commands:
+      - tapOn: "Cancel"
 # A game sheet (jewel store) left open by a failed game case hides the tab bar:
 # close it by tapping its backdrop.
 - runFlow:

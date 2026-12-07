@@ -2,12 +2,33 @@
 appId: net.jewelchat.app
 ---
 - runFlow: to-chat-list.yaml
+# A tap right after the Chats tab settles is sometimes dropped on iOS: retry
+# while the chat list (its New Message button) is still the screen showing.
 - tapOn:
     id: "tabbar.tab.ProfileTab"
-- scrollUntilVisible:
-    element:
-      text: "Sign out"
-    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 2000
+- repeat:
+    while:
+      visible:
+        id: "chat-list.new-message"
+    times: 3
+    commands:
+      - tapOn:
+          id: "tabbar.tab.ProfileTab"
+      - waitForAnimationToEnd:
+          timeout: 2000
+# Plain scrolls with a retry, not scrollUntilVisible: on iOS the sections
+# below Appearance can render a moment late, and scrollUntilVisible gave up
+# at a blank bottom (e2e A08).
+- repeat:
+    while:
+      notVisible: "Sign out"
+    times: 12
+    commands:
+      - scroll
+      - waitForAnimationToEnd:
+          timeout: 1000
 - tapOn: "Sign out"
 - extendedWaitUntil:
     visible:

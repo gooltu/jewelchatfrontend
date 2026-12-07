@@ -27,10 +27,28 @@ appId: net.jewelchat.app
 - inputText: ${PHONE}
 - tapOn:
     id: "phone-entry.next"
-- extendedWaitUntil:
-    visible:
-      id: "otp.digit.0"
-    timeout: 20000
+# The Next tap is sometimes lost on iOS (B01 run 6): tap again while the
+# phone screen is still showing.
+- repeat:
+    while:
+      notVisible:
+        id: "otp.digit.0"
+    times: 3
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "otp.digit.0"
+          timeout: 10000
+          optional: true
+      - runFlow:
+          when:
+            visible:
+              id: "phone-entry.next"
+          commands:
+            - tapOn:
+                id: "phone-entry.next"
+- assertVisible:
+    id: "otp.digit.0"
 - tapOn:
     id: "otp.digit.0"
 # One digit at a time: the boxes auto-advance, and typing all six at once

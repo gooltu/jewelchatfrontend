@@ -10,8 +10,7 @@ appId: net.jewelchat.app
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: ${TEXT}
-- tapOn:
-    id: "chat-detail.composer.send"
+- runFlow: tap-send.yaml
 - runScript:
     file: ../scripts/bot.js
     env:

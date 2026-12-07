@@ -130,7 +130,9 @@ if (action === 'reset') {
   output.bots = {};
   for (var i = 0; i < info.bots.length; i++) output.bots[info.bots[i].name] = info.bots[i];
   output.rooms = info.rooms || {};
-  output.runId = String(Date.now());
+  // Stable for the whole flow: a second reset (e.g. after creating a room)
+  // must not change ids already used in names and texts.
+  output.runId = output.runId || String(Date.now());
   result = info;
 } else if (action === 'expect-no-message') {
   body.timeoutMs = Number(opt('TIMEOUT_MS') || 4000);
