@@ -1,6 +1,6 @@
-# D23 (known issue): a message sent while the app was force-stopped should
-# show after relaunch. Today it doesn't (catch-up only runs from the last
-# background time), so the runner reports a failure here as expected.
+# D23: a message sent while the app was force-stopped shows after relaunch
+# (cold launch catches up from the last "caught up" point,
+# services/catchUpCheckpoint.ts).
 appId: net.jewelchat.app
 name: D23
 tags: [direct, edge, known-issue]

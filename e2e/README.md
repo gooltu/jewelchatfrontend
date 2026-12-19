@@ -146,7 +146,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Suite | Cases | Covers |
 |---|---|---|
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
-| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue), long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
+| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
 | Groups (G) | G01–G17 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), multi-select forward out of a group in order + delete |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
@@ -349,6 +349,16 @@ Fixed:
   earlier than the recorded background time, so a catch-up starting exactly
   there misses it (`09-reconnect` hit this). The catch-up now starts 5 s
   before the background time (`HISTORY_START_OVERLAP_MS`).
+- **Messages missed while the app was killed could be skipped.** The catch-up
+  started from the last *background* time only. A kill or crash before the
+  first background after signing in left no start point, so nothing was
+  fetched; backgrounding during a catch-up recorded "now" and skipped the
+  rest of it; and the time survived logout. The start point is now "caught up
+  as of" (`services/catchUpCheckpoint.ts`): recorded only while live with no
+  catch-up pending or failed, every 30 s, after each catch-up and on
+  background; cleared on logout. D23 (kill after the open, so a background
+  time existed) already passed; the kill-before-first-background case isn't
+  in the suite yet.
 - **Reaction pills were always drawn at the left edge,** even under your own
   right-aligned messages. They now line up with their bubble.
 
@@ -362,10 +372,6 @@ Fixed:
 
 Not fixed:
 
-- **Messages missed while the app was killed (not backgrounded) are never
-  fetched.** `downloadHistorySinceBackground` only queries MAM from the last
-  *background* time. After a fresh login, a crash or a force-stop there is none,
-  so nothing is fetched.
 - **The reply quote shows the XMPP resource as the sender name.** For an
   incoming 1:1 message, `SENDER_NAME` is the sender's resource (here
   `e2e-alice-…`; on a real phone a random string), and the device's

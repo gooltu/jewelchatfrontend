@@ -297,6 +297,8 @@ reintroduce a once-per-Connection guard: that shipped once and made every reconn
 silently drop all incoming messages/receipts/typing/presence (caught by `e2e/` flow
 `09-reconnect`).
 
+**Catch-up starts from "caught up as of", not the background time.** `services/catchUpCheckpoint.ts` records it only while live with no catch-up pending or failed (after each catch-up, every 30 s, and on background), and logout clears it, so a kill, crash, or background mid-catch-up never skips messages.
+
 **Message order is enforced in three places; keep all three.** Outgoing sends go through one
 serial chain in `syncService` (`queueAttempt`), so a reconnect flush can't reorder them. Incoming
 message stanzas are handled one at a time per conversation (`stropheEvents` `messageQueues`). And
