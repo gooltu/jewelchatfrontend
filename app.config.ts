@@ -127,11 +127,26 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-image-picker',
       {
-        photosPermission: 'Allow $(PRODUCT_NAME) to access your photos to send them in chat.',
+        photosPermission:
+          'Allow $(PRODUCT_NAME) to access your photos to send them in chat and save received media to the JewelChat album.',
         cameraPermission: false,
       },
     ],
     'expo-video',
+    // "Media visibility" (services/mediaVisibilityService.ts): saves opened
+    // received photos/videos into a JewelChat album. Read access is needed
+    // to find that album. Audio isn't needed, so READ_MEDIA_AUDIO stays out.
+    // photosPermission repeats expo-image-picker's key (same Info.plist
+    // entry), worded to cover both uses.
+    [
+      'expo-media-library',
+      {
+        photosPermission:
+          'Allow $(PRODUCT_NAME) to access your photos to send them in chat and save received media to the JewelChat album.',
+        savePhotosPermission: 'Allow $(PRODUCT_NAME) to save received photos and videos to the JewelChat album.',
+        granularPermissions: ['photo', 'video'],
+      },
+    ],
     [
       'expo-audio',
       {
@@ -147,6 +162,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         icon: './assets/android-icon-monochrome.png',
         color: '#6D28D9',
         defaultChannel: 'messages',
+      },
+    ],
+    // Lists JewelChat in the Android share sheet for photos and videos
+    // (useIncomingShareRouting → ShareToChatScreen). Android only for now:
+    // iOS needs a share extension target plus an App Group on the Apple
+    // developer account, and there is no iOS release yet.
+    [
+      'expo-sharing',
+      {
+        android: {
+          enabled: true,
+          singleShareMimeTypes: ['image/*', 'video/*'],
+          multipleShareMimeTypes: ['image/*', 'video/*'],
+        },
       },
     ],
     // Real release signing config for local `./gradlew bundleRelease`. See

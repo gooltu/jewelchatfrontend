@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { ChevronRight, FileText, Gift, MoreVertical, Share2, ShieldCheck, Trash2, Trophy, Wallet } from 'lucide-react-native';
+import { ChevronRight, FileText, Gift, Images, MoreVertical, Share2, ShieldCheck, Trash2, Trophy, Wallet } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -27,6 +27,7 @@ import { useGamebarStats } from '@hooks/useGamebarStats';
 import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
+import * as mediaVisibilityService from '@services/mediaVisibilityService';
 import { initialsFor } from '../../../utils/initials';
 import { openLegalLink, type LegalLink } from '../../../utils/legalLinks';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
@@ -65,6 +66,7 @@ export function SettingsScreen({ navigation }: ProfileScreenProps) {
   const displayName = useAppSelector((state) => state.auth.displayName);
   const myJid = useAppSelector((state) => state.auth.jid);
   const connectionStatus = useAppSelector((state) => state.chat.connectionStatus);
+  const saveToGallery = useAppSelector((state) => state.mediaVisibility.saveToGallery);
   // ProfileTab stays mounted when EditProfilePicture is pushed over it
   // (bottom-tabs doesn't unmount on blur), so myJid never changes on the
   // way back — bumping this on every focus is what makes a just-uploaded
@@ -162,6 +164,22 @@ export function SettingsScreen({ navigation }: ProfileScreenProps) {
             ))}
           </View>
         </View>
+
+        <Text style={styles.sectionTitle}>Chats</Text>
+        <View style={styles.linkRow}>
+          <Images size={20} color={colors.onSurface} strokeWidth={2} />
+          <Text style={[styles.linkLabel, { color: colors.onSurface }]}>Media visibility</Text>
+          <Switch
+            testID="settings.media-visibility"
+            value={saveToGallery}
+            onValueChange={(enabled) => void mediaVisibilityService.setSaveToGallery(enabled)}
+            trackColor={{ true: colors.primary, false: colors.outlineVariant }}
+            accessibilityLabel="Media visibility"
+          />
+        </View>
+        <Text style={styles.linkCaption}>
+          Save received photos and videos to the JewelChat album in your gallery when you open them.
+        </Text>
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Chat connection</Text>

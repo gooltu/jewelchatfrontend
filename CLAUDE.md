@@ -25,6 +25,8 @@ access to the database, the chat server, and the game server — screens never i
 | Local pool of server-issued, unattached jewels + batch verification code + fetch cooldown | `store/slices/jewelPoolSlice.ts`, drawn from only via `services/jewelPoolService.ts` |
 | Firebase App Check attestation setup + token fetching (enabled client-side; server enforcement is a flag, see below) | `services/appCheckService.ts` |
 | Photo/video/voice-note upload, download+disk-cache, cap-checking | `media/mediaUploadService.ts` + `media/s3Upload.ts`, orchestrated only via `services/chatService.ts` |
+| Download-on-open for received photos/videos + "Media visibility" save to the phone's JewelChat album | `services/mediaVisibilityService.ts` (OS calls: `media/gallerySave.ts`); setting persisted in `store/slices/mediaVisibilitySlice.ts` |
+| Photos/videos shared into JewelChat from other apps (Android share sheet) | `hooks/useIncomingShareRouting.ts` (mounted in `TabNavigator`) → `ShareToChatScreen`, sent via `services/incomingShareService.ts` |
 | Own profile-pic upload + any user's resolved/cached avatar source | `services/profilePicService.ts`, consumed via `hooks/useAvatarSource.ts` |
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
 | XMPP roster + presence-subscription protocol (add/subscribe/accept/reject) | `chatserver/roster.ts`, orchestrated only via `services/chatService.ts` |
@@ -54,7 +56,14 @@ key, not bytes. `chatService.resumePendingMediaUploads` retries anything still s
 Receiving device resolves a message's `MEDIA_CLOUD`/`MEDIA_CLOUD_THUMBNAIL` S3 key to a usable,
 locally-disk-cached file via `hooks/useResolvedMediaUri.ts` — never hands the raw presigned
 download URL straight to an `<Image>`, since that URL is freshly re-signed (and different) every
-time it's fetched. Full-screen viewing: `MediaViewerScreen.tsx` (photo pinch-zoom / video
+time it's fetched. **Received photos and full videos are never downloaded automatically**: photo bubbles and
+reply quotes read the cache only (`hooks/useCachedMediaUri.ts`, showing a `.media-download` badge
+until downloaded), and the file is fetched when the user opens it in `MediaViewerScreen`
+(`hooks/useViewedMediaUri.ts` → `mediaVisibilityService.openMediaForViewing`). Video poster frames
+and voice notes still resolve automatically. With "Media visibility" on (Settings, off by default,
+asks for photo-library access when turned on), that first download is also copied into a
+`JewelChat` album via `expo-media-library`. Own sends are pre-seeded into the cache at upload, so
+they're never re-downloaded or saved. Full-screen viewing: `MediaViewerScreen.tsx` (photo pinch-zoom / video
 playback); voice-note playback is inline in the bubble via `hooks/useVoicePlayback.ts`, which
 enforces single-active-playback across every voice bubble on screen (starting one pauses whichever
 other one was playing), backed by `expo-audio`.
@@ -64,6 +73,26 @@ other one was playing), backed by `expo-audio`.
 `DURATION_MS`/`SIZE_BYTES`/`MIME` (no thumbnail/width/height). On the wire, the bare `<media/>` element
 carries `duration` (whole ms) for VIDEO and VOICE only, so the receiver's bubble can show the length;
 width/height/size/mime never leave the sending device.
+
+## Receiving shares from other apps
+
+`expo-sharing`'s share-into support (experimental in SDK 57) lists JewelChat in the Android share
+sheet for `image/*` and `video/*`, single and multiple (`app.config.ts`). Android only: iOS would
+need the plugin's share-extension target and an App Group on the Apple developer account.
+
+- `useIncomingShareRouting` (in `TabNavigator`, so only while signed in) watches
+  `useIncomingShare`. A share that arrives before sign-in waits until then.
+- `incomingShareService.stageIncomingShare` copies each photo/video into `cache/incomingShares`
+  **before** `clearSharedPayloads()`, which deletes expo-sharing's own copies. Max 10 items;
+  text, links and other files are refused with an Alert.
+- `ShareToChatScreen` picks chats (`ConversationPickerList`, shared with `ForwardMessageScreen`).
+  `sendSharedMedia` probes dimensions/duration (`media/sharedMedia.toPickedMedia`), then runs the
+  gallery picker's path: `checkMediaCaps`, `prepare*ForUpload`, `chatService.send*Message`. A
+  video gets a fresh copy per target, because `prepareVideoForUpload` moves its source.
+- Android hands back `file:/…` (one slash) URIs; `normalizeSharedUri` fixes them.
+- The share opens the app with `net.jewelchat.app://expo-sharing` (no `scheme` set, so the
+  package name). `NavigationContainer` has no `linking`, so that URL is ignored; don't add a
+  `linking` config without routing it.
 
 ## Profile pictures
 
@@ -309,7 +338,9 @@ silently drop all incoming messages/receipts/typing/presence (caught by `e2e/` f
 serial chain in `syncService` (`queueAttempt`), so a reconnect flush can't reorder them. Incoming
 message stanzas are handled one at a time per conversation (`stropheEvents` `messageQueues`). And
 `SEQUENCE` is computed inside the INSERT itself (`messageRepository` `NEXT_SEQUENCE_SQL`), so two
-writers can't share a value. Without them, offline messages went out as 3, 1, 2 and fast bursts
+writers can't share a value. (Photos/videos add a fourth: `chatService.queueMediaUpload` uploads one
+message at a time per chat, since the stanza only enqueues after its upload; in parallel, a photo
+shared after a video overtook it.) Without them, offline messages went out as 3, 1, 2 and fast bursts
 displayed out of order (e2e D18, D10).
 
 `stropheEvents` ignores `type="error"` stanzas and anything from a `muclight.` room that isn't
@@ -356,6 +387,8 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   is `<row>.selected` / `<row>.unselected`; the labelled header button keeps the header-action id
   (`forward-message.header.action.forward` "Forward", `select-group-members.header.action.next`
   "Add" in add mode / "Next" when creating a group).
+- Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
+  `share-to-chat.header.action.send`.
 - Settings: `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
