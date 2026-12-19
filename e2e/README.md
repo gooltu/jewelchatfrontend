@@ -231,7 +231,7 @@ only its start is on screen. `(\D.*)?` keeps `Pick 1-1` from matching
 | `multiline` | 2–8 lines with newlines (some blank) | bots |
 | `long` | 900–1600 characters in paragraphs; collapses behind "Show more" (device: one 780–900 character paragraph) | bots, device (rarely: slow to type) |
 | `emoji` | marker + 1–6 emoji (skin tones, ZWJ families, flags) | bots |
-| `sticker` / `gif` | the same stanza the app sends: `msgtype` 1/2, body "Sticker"/"GIF", `<media link thumbnail/>` with a Klipy URL | bots, 1:1 only, when the case allows (`MEDIA: "true"`) |
+| `sticker` / `gif` | the same stanza the app sends: `msgtype` 1/2, body "Sticker"/"GIF", `<media link thumbnail/>` with a Klipy URL | bots, when the case allows (`MEDIA: "true"`) |
 
 30% of bot `line`/`lines`/`multiline`/`long` texts also get 1–3 emoji mixed in.
 `SIZES` narrows the buckets: a list (`word,line`) or a profile, `all`, `fit`
@@ -252,10 +252,9 @@ takes `E2E_STICKER_URLS` / `E2E_GIF_URLS` (comma lists), or loads Klipy's
 trending feed with the app's own key (`EXPO_PUBLIC_KLIPY_API_KEY`, from the
 environment or the repo's `.env.local`). Without either, messages are text
 only, and `bot.log` says so. They're only mixed into cases that find bubbles
-by message id (a sticker has no `.text` element), and never into group
-messages: the group server strips `msgtype` when it routes a message (see
-"Known gaps"), so a sticker would arrive as a text bubble reading "Sticker".
-The device doesn't pick stickers or GIFs in any flow yet.
+by message id (a sticker has no `.text` element). The group routes take
+`MEDIA` too (see "Message kind in groups" below), but no group case uses it
+yet. The device doesn't pick stickers or GIFs in any flow yet.
 
 **Seed and replay.** `npm run e2e:emu` picks one seed for the whole run,
 prints it (`▸ message content seed: …`) and passes it to every bot server. A
@@ -383,19 +382,20 @@ Not fixed:
   callback), so there's no device→bot typing flow.
 - The app can't send reactions, so reactions are only tested in the
   bot → device direction (1:1 and group).
-- The group server strips custom attributes when it reflects a message: a
-  bot's `msgtype="0"` came back without it (seen while building the bot's
-  group support). `forwarded="1"` is very likely dropped the same way, so
-  G15 checks that a message forwarded *into* a group arrives, not its flag.
+- **Message kind in groups.** MongooseIM's group module (`mod_muc_light`,
+  6.6.0 `mod_muc_light_codec_modern`) keeps only a group message's `id` and
+  child elements, and rebuilds every copy it delivers or archives with just
+  `id`, `type`, `from` and `to`. Custom attributes such as `msgtype` and
+  `forwarded` are dropped, so every group sticker, GIF, photo, video and voice
+  note used to arrive as text, and nothing forwarded into a group was marked.
+  The app now repeats both in a `<meta xmlns="urn:jewelchat:msg:0" type
+  forwarded/>` child and reads `<meta/>`, then the attributes, then `<media
+  number/>` (`xmlHelpers.readMessageKind`), live and in catch-up. The bots do
+  the same, and G15 now checks the forwarded flag on a message forwarded into
+  a group. Not run on a device yet.
 - Media (photo/video/voice) isn't covered: the bots can't upload to S3.
-  Stickers and GIFs are covered bot → device in 1:1 chats only (random
-  content, above); the device never picks one in a flow.
-- Group stickers/GIFs probably arrive as text. The group server dropped a
-  bot's `msgtype` attribute when it reflected the message, and the app reads
-  the message kind only from `msgtype` (`stropheEvents`), so a sticker sent in
-  a group would likely show as a text bubble reading "Sticker" on the other
-  members' devices. Not verified on a device; random group content stays text
-  only until it is.
+  Stickers and GIFs are covered bot → device (random content, above); the
+  device never picks one in a flow.
 - Multi-select Copy is only checked for being offered (D25): Maestro can't
   read the device clipboard.
 - Dev builds show React Native's LogBox (the warning toast and the full-screen

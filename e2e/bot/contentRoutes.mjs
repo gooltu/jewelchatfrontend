@@ -24,15 +24,15 @@
  *   content            { runId, label, index?, count?, sizes?, typed?, media? } -> { seed, msg, msgs }
  *   send-random        { bot, to?, runId, label, index?, sizes?, media?, forwarded? } -> { id, msg }
  *   burst-random       { bot, to?, runId, label, count, sizes?, media?, tailCount?, tailSizes? } -> { ids, msgs }
- *   group-send-random  { bot, room, runId, label, index?, sizes? } -> { id, msg }
- *   group-burst-random { bot, room, runId, label, count, sizes?, tailCount?, tailSizes? } -> { ids, msgs }
+ *   group-send-random  { bot, room, runId, label, index?, sizes?, media? } -> { id, msg }
+ *   group-burst-random { bot, room, runId, label, count, sizes?, media?, tailCount?, tailSizes? } -> { ids, msgs }
  *   wait-marker        { bot, marker, sender?, room? } -> the inbox entry (message, or group message if room)
  *   inbox-order        { bot, runId, label, room?, forwarded? } -> { order: "1,2,3", indexes }
  *   GET content-log    ?since=<ms> -> { seed, entries }
  *
- * Group messages are text only: the group server strips custom attributes
- * such as `msgtype` when it routes a message (README "Known gaps"), so a
- * sticker would reach the device as a text bubble reading "Sticker".
+ * Group messages take MEDIA too. The group server drops the `msgtype`
+ * attribute, but the app reads the kind from its <meta/> child (or <media
+ * number/>), which the room keeps: see src/chatserver/xmlHelpers.ts.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,8 +147,8 @@ export function contentRoutes({ getBot, resolveTo, roomOf, getDevice, HttpError,
 
     'POST /group-send-random': async (b) => {
       const bot = getBot(b.bot);
-      const msg = generate({ ...genOpts(b), index: startIndex(b) });
-      const id = await bot.sendGroupMessage(roomOf(b.room), { text: msg.text });
+      const msg = generate({ ...genOpts(b), index: startIndex(b), media: await mediaFor(b) });
+      const id = await bot.sendGroupMessage(roomOf(b.room), { text: msg.text, media: msg.media ?? null });
       record(msg, { via: 'group-send', bot: bot.name, id });
       return { seed, id, msg };
     },
@@ -157,6 +157,7 @@ export function contentRoutes({ getBot, resolveTo, roomOf, getDevice, HttpError,
       const bot = getBot(b.bot);
       const msgs = generateMany({
         ...genOpts(b),
+        media: await mediaFor(b),
         count: Math.min(Number(b.count ?? 5), 100),
         start: startIndex(b) ?? 1,
         tailCount: b.tailCount,
@@ -164,7 +165,7 @@ export function contentRoutes({ getBot, resolveTo, roomOf, getDevice, HttpError,
       });
       const ids = [];
       for (const msg of msgs) {
-        const id = await bot.sendGroupMessage(roomOf(b.room), { text: msg.text });
+        const id = await bot.sendGroupMessage(roomOf(b.room), { text: msg.text, media: msg.media ?? null });
         ids.push(id);
         record(msg, { via: 'group-burst', bot: bot.name, id });
       }

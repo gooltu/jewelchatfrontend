@@ -1,5 +1,6 @@
 # G15: a group message forwards into a 1:1 chat (the bot gets it marked as
-# forwarded); a 1:1 message forwarded into the group reaches its members.
+# forwarded); a 1:1 message forwarded into the group reaches its members,
+# marked as forwarded (<meta/>: the room drops the forwarded attribute).
 appId: net.jewelchat.app
 name: G15
 tags: [group]
@@ -39,8 +40,6 @@ tags: [group]
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: wait-marker, BOT: "${BOT3}", MARKER: "${output.share.marker}", EXPECT_FORWARDED: "true" }
-# Text only: a sticker would reach the group as a text bubble (msgtype is
-# stripped there, see e2e/bot/contentRoutes.mjs).
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: send-random, BOT: "${BOT3}", LABEL: "Into the group" }
@@ -56,4 +55,4 @@ tags: [group]
     env: { TEXT: "${output.into.pattern}", TARGET: "Renamed" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-marker, BOT: "${BOT1}", ROOM: "@main", MARKER: "${output.into.marker}" }
+    env: { ACTION: wait-marker, BOT: "${BOT1}", ROOM: "@main", MARKER: "${output.into.marker}", EXPECT_FORWARDED: "true" }

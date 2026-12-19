@@ -1,4 +1,5 @@
 import { $msg, type StropheBuilder } from 'react-native-strophe';
+import { MESSAGE_META_NS } from './xmlHelpers';
 
 /** XEP-0184 Message Delivery Receipts — parsing incoming `<received/>` only.
  * This server/its clients send receipts unconditionally, so outgoing
@@ -35,6 +36,22 @@ export function withMediaElement(
   if (args.thumbnail) attrs.thumbnail = args.thumbnail;
   if (args.duration != null) attrs.duration = Math.round(args.duration);
   return builder.up().c('media', attrs);
+}
+
+/**
+ * Appends `<meta xmlns=MESSAGE_META_NS type="<MSG_TYPE>" [forwarded="1"]/>`:
+ * the message kind and forwarded flag again, as a child element, because the
+ * group server drops the top-level `msgtype`/`forwarded` attributes (see
+ * MESSAGE_META_NS). Sent on every message, 1:1 included, so receivers need
+ * one rule; the attributes stay for older app versions.
+ */
+export function withMetaElement(
+  builder: StropheBuilder,
+  args: { msgType: number; isForwarded: boolean },
+): StropheBuilder {
+  const attrs: Record<string, string | number> = { xmlns: MESSAGE_META_NS, type: args.msgType };
+  if (args.isForwarded) attrs.forwarded = '1';
+  return builder.up().c('meta', attrs);
 }
 
 /**

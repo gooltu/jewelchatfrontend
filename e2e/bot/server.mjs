@@ -55,7 +55,34 @@ const NS = {
   mlAffiliations: 'urn:xmpp:muclight:0#affiliations',
   mlConfiguration: 'urn:xmpp:muclight:0#configuration',
   discoItems: 'http://jabber.org/protocol/disco#items',
+  // The app's <meta type forwarded/> child: the message kind and forwarded
+  // flag, repeated because the group server drops the top-level msgtype /
+  // forwarded attributes. Must match src/chatserver/xmlHelpers.ts.
+  meta: 'urn:jewelchat:msg:0',
 };
+
+/** Kind and forwarded flag the way the app reads them (xmlHelpers.readMessageKind):
+ * <meta/> child, else the attributes, else <media number/>. */
+function readKind(stanza) {
+  const meta = stanza.getChild('meta', NS.meta);
+  const media = stanza.getChild('media');
+  return {
+    msgtype: meta?.attrs.type ?? stanza.attrs.msgtype ?? media?.attrs.number ?? null,
+    forwarded: meta?.attrs.forwarded === '1' || stanza.attrs.forwarded === '1',
+  };
+}
+
+/** The children every message carries, like syncService: body, <meta/>, then <media/>. */
+function messageChildren(text, msgtype, forwarded, media) {
+  const children = [xml('body', {}, text), xml('meta', { xmlns: NS.meta, type: msgtype, ...(forwarded ? { forwarded: '1' } : {}) })];
+  if (media) {
+    const attrs = { number: String(media.msgtype), link: media.link };
+    if (media.thumbnail) attrs.thumbnail = media.thumbnail;
+    if (media.duration != null) attrs.duration = String(media.duration);
+    children.push(xml('media', attrs));
+  }
+  return children;
+}
 
 /** @type {Map<string, Bot>} */
 const bots = new Map();
@@ -221,8 +248,7 @@ class Bot {
         from,
         id,
         type: stanza.attrs.type,
-        msgtype: stanza.attrs.msgtype ?? null,
-        forwarded: stanza.attrs.forwarded === '1',
+        ...readKind(stanza),
         body,
         reply: reply ? { id: reply.attrs.id, creator: reply.attrs.creator } : null,
         media: media ? { ...media.attrs } : null,
@@ -286,16 +312,10 @@ class Bot {
    * <media number link thumbnail duration/> element. `link` must be an S3 key
    * that already exists (e.g. one the device uploaded). */
   async sendMessage(to, { text, id = `e2e-${randomUUID()}`, replyTo = null, forwarded = false, media = null }) {
-    const children = [xml('body', {}, text)];
-    if (media) {
-      const attrs = { number: String(media.msgtype), link: media.link };
-      if (media.thumbnail) attrs.thumbnail = media.thumbnail;
-      if (media.duration != null) attrs.duration = String(media.duration);
-      children.push(xml('media', attrs));
-    }
+    const msgtype = media ? String(media.msgtype) : '0'; /* MSG_TYPE.TEXT (src/types/chat.ts) */
+    const children = messageChildren(text, msgtype, forwarded, media);
     if (replyTo) children.push(xml('reply', { id: replyTo.id, creator: replyTo.creator }));
     children.push(xml('active', { xmlns: NS.chatStates }));
-    const msgtype = media ? String(media.msgtype) : '0'; /* MSG_TYPE.TEXT (src/types/chat.ts) */
     await this.xmpp.send(
       xml('message', { to, type: 'chat', id, msgtype, ...(forwarded ? { forwarded: '1' } : {}) }, ...children),
     );
@@ -354,8 +374,8 @@ class Bot {
       room,
       sender,
       id: stanza.attrs.id ?? null,
-      msgtype: stanza.attrs.msgtype ?? null,
-      forwarded: stanza.attrs.forwarded === '1',
+      // The room drops msgtype/forwarded attributes; an app message repeats them in <meta/>.
+      ...readKind(stanza),
       body,
       reply: reply ? { id: reply.attrs.id, creator: reply.attrs.creator } : null,
       at: now,
@@ -412,11 +432,13 @@ class Bot {
     );
   }
 
-  /** Same shape the app sends (syncService.attemptSend), with type=groupchat. */
-  async sendGroupMessage(room, { text, id = `e2e-${randomUUID()}`, replyTo = null }) {
-    const children = [xml('body', {}, text)];
+  /** Same shape the app sends (syncService.attemptSend), with type=groupchat.
+   * `media` as in sendMessage (a sticker/GIF URL works; the room keeps children). */
+  async sendGroupMessage(room, { text, id = `e2e-${randomUUID()}`, replyTo = null, media = null }) {
+    const msgtype = media ? String(media.msgtype) : '0';
+    const children = messageChildren(text, msgtype, false, media);
     if (replyTo) children.push(xml('reply', { id: replyTo.id, creator: replyTo.creator }));
-    await this.xmpp.send(xml('message', { to: room, type: 'groupchat', id, msgtype: '0' }, ...children));
+    await this.xmpp.send(xml('message', { to: room, type: 'groupchat', id, msgtype }, ...children));
     return id;
   }
 

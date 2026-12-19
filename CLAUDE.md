@@ -309,6 +309,13 @@ displayed out of order (e2e D18, D10).
 shares one run per JID, because ChatList and ChatDetail both call it when a chat opens and the
 loser of that race wiped the phonebook name the winner had just merged in.
 
+**Group messages lose custom attributes; put new wire data in child elements.** MongooseIM's
+`mod_muc_light` keeps only a groupchat message's `id` and children, and rebuilds each delivered
+and archived copy with `id`/`type`/`from`/`to`. So `msgtype`/`forwarded` never reach group
+members. `syncService` repeats them in a `<meta xmlns="urn:jewelchat:msg:0" type forwarded/>`
+child, and `xmlHelpers.readMessageKind` (live + MAM) reads `<meta/>`, then the attributes, then
+`<media number/>`.
+
 **SASL is PLAIN-only over `wss:`/`https:`** (`stropheClient.resolveSaslMechanisms`). Strophe's
 default SCRAM-SHA-1 runs 10,000 PBKDF2 rounds in pure JS; on a slow device that took 8–27s and the
 server closed the stream mid-auth. TLS already protects the credential (the refresh token). An

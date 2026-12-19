@@ -749,7 +749,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_CLOUD_THUMBNAIL: message.mediaThumbnail,
     IS_REPLY: 0,
     REPLY_PARENT: null,
-    IS_FORWARD: 0,
+    IS_FORWARD: message.isForwarded ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,
     MEDIA_DURATION_MS: message.mediaDurationMs,

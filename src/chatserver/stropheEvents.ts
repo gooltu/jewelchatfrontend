@@ -43,9 +43,8 @@ import {
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
-import { firstChildByTagName, firstChildByTagNameNs, readMediaElement } from './xmlHelpers';
+import { firstChildByTagName, firstChildByTagNameNs, readMediaElement, readMessageKind } from './xmlHelpers';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
-import { MSG_TYPE } from '../types/chat';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
 
@@ -299,13 +298,11 @@ async function handleMessageStanza(
   const existing = await getMessageBySenderMsgId(chatRoomJid, creatorJid, senderMsgId);
   if (existing) return;
 
-  // `msgtype` — a top-level attribute this app sends explicitly on every
-  // message (see syncService.ts), not inferred from whether a <media/>
-  // element happens to be present. Falls back to TEXT only defensively
-  // (a stanza from something other than this app's own send path).
-  const msgTypeAttr = stanza.getAttribute('msgtype');
-  const msgType = msgTypeAttr !== null ? Number(msgTypeAttr) : MSG_TYPE.TEXT;
-  const isForwarded = stanza.getAttribute('forwarded') === '1';
+  // Kind and forwarded flag: the <meta/> child, else the top-level
+  // `msgtype`/`forwarded` attributes, else <media number/>. A group message
+  // arrives without the attributes (the group server drops them), see
+  // xmlHelpers.readMessageKind.
+  const { msgType, isForwarded } = readMessageKind(stanza);
 
   // Bare (non-namespaced) <media/> — confirmed wire format from a real
   // prior-working implementation, not a registered XEP. Absent on plain

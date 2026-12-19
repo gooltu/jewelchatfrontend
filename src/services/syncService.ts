@@ -1,6 +1,11 @@
 import { $msg } from 'react-native-strophe';
 import { getConnection, isConnected, onConnectionStatusChange } from '../chatserver/stropheClient';
-import { withMediaElement, withReplyElement, withActiveChatState } from '../chatserver/receiptStanzas';
+import {
+  withMediaElement,
+  withMetaElement,
+  withReplyElement,
+  withActiveChatState,
+} from '../chatserver/receiptStanzas';
 import {
   getPendingOutgoingMessages,
   getMessageById,
@@ -138,6 +143,9 @@ async function sendNow(message: ChatMessage): Promise<void> {
     // <media/> element below. Without `forwarded` making the trip, only the
     // sender's own local copy would ever render the "Forwarded" label — the
     // recipient's insertIncomingMessage has no other way to know.
+    // The group server drops both attributes (it keeps only a groupchat
+    // message's id and children), so withMetaElement repeats them in a child
+    // element below.
     let stanza = $msg({
       to: message.CHAT_ROOM_JID,
       type: message.IS_GROUP_MSG ? 'groupchat' : 'chat',
@@ -145,6 +153,11 @@ async function sendNow(message: ChatMessage): Promise<void> {
       msgtype: String(message.MSG_TYPE ?? MSG_TYPE.TEXT),
       ...(message.IS_FORWARD ? { forwarded: '1' } : {}),
     }).c('body', {}).t(message.MSG_TEXT ?? '');
+
+    stanza = withMetaElement(stanza, {
+      msgType: message.MSG_TYPE ?? MSG_TYPE.TEXT,
+      isForwarded: !!message.IS_FORWARD,
+    });
 
     if (
       message.MSG_TYPE === MSG_TYPE.STICKER ||
