@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Check } from 'lucide-react-native';
+import { Circle, CircleDot } from 'lucide-react-native';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -9,6 +9,7 @@ import {
   typography,
   states,
   IconButton,
+  ButtonGhost,
   EmptyState,
   SkeletonRow,
   subTestID,
@@ -52,15 +53,16 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
     const options: AppStackOptions = {
       title: `Forward${selected.size > 0 ? ` (${selected.size})` : ''}`,
       headerProps: {
-        actions: [
-          {
-            key: 'forward',
-            label: 'Forward',
-            icon: Check,
-            disabled: selected.size === 0 || submitting,
-            onPress: () => void handleForward(),
-          },
-        ],
+        // Labelled text action (not an icon) so the commit step reads as a
+        // button; keeps the old `.header.action.forward` id for E2E.
+        rightSlot: (
+          <ButtonGhost
+            testID={subTestID('forward-message.header', 'action', 'forward')}
+            label="Forward"
+            disabled={selected.size === 0 || submitting}
+            onPress={() => void handleForward()}
+          />
+        ),
       },
     };
     navigation.setOptions(options);
@@ -105,8 +107,9 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
                 </View>
                 <IconButton
                   testID={subTestID(rowTestID, isSelected ? 'selected' : 'unselected')}
-                  icon={Check}
+                  icon={isSelected ? CircleDot : Circle}
                   active={isSelected}
+                  label={isSelected ? `Deselect ${name}` : `Select ${name}`}
                   onPress={() => toggle(jid)}
                 />
               </Pressable>
