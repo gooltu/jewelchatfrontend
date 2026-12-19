@@ -56,15 +56,21 @@ appId: net.jewelchat.app
     visible:
       id: "tabbar\\.tab\\.ChatsTab|chat-detail\\.composer\\.input|select-contact\\.list"
     timeout: 15000
-- runFlow:
-    when:
+# The header's back button, not Android `back` (Maestro's hideKeyboard is a
+# `back` too) — with no keyboard up, an extra back exits the app. A tap made
+# while a message is arriving can be lost (e2e G15 on iOS): tap until the
+# chat has closed.
+- repeat:
+    while:
       visible:
         id: "chat-detail.composer.input"
+    times: 3
     commands:
-      # The header's back button, not Android `back` (Maestro's hideKeyboard
-      # is a `back` too) — with no keyboard up, an extra back exits the app.
       - tapOn:
           id: "chat-detail.header.back"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 1500
 - runFlow:
     when:
       visible:

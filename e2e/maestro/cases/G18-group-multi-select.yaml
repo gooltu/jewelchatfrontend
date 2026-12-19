@@ -1,8 +1,8 @@
-# G17: in a group, three bot messages picked out of order are forwarded to a
+# G18: in a group, three bot messages picked out of order are forwarded to a
 # 1:1 chat in the order they were written; then two are deleted for this
 # device with multi-select and the third stays.
 appId: net.jewelchat.app
-name: G17
+name: G18
 tags: [group]
 ---
 - launchApp: { stopApp: false }

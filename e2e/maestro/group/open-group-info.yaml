@@ -1,0 +1,22 @@
+# Step helper: from the open group chat, open Group Info (answering the
+# contacts disclosure it can trigger) and wait for ${COUNT} members.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- tapOn:
+    id: "chat-detail.header.identity"
+# Group Info loads the contact picker list, which runs a phonebook sync and
+# so shows the contacts disclosure on a device that hasn't answered it yet.
+- waitForAnimationToEnd:
+    timeout: 2000
+- runFlow:
+    when:
+      visible: "Find friends on Jewel Chat"
+    commands:
+      - tapOn: "(?i)not now"
+- extendedWaitUntil:
+    visible:
+      id: "group-info.member-count"
+      text: "${COUNT} members"
+    timeout: 30000

@@ -46,10 +46,11 @@ tags: [direct]
 - runFlow: ../subflows/to-chat-list.yaml
 - tapOn: { id: "chat-list.header.action.more" }
 - tapOn: { id: "chat-list.options.starred" }
+# A Starred row's iOS label is "<chat>, <text>": allow text around it.
 - extendedWaitUntil:
-    visible: { text: "(?i)Shine one ${output.runId}" }
+    visible: { text: "(?is).*Shine one ${output.runId}.*" }
     timeout: 10000
-- assertVisible: { text: "(?i)Shine two ${output.runId}" }
+- assertVisible: { text: "(?is).*Shine two ${output.runId}.*" }
 - tapOn: { id: "starred-messages.header.back" }
 # Both starred now, so the bar offers Unstar.
 - runFlow:

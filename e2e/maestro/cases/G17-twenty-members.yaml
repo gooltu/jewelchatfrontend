@@ -1,0 +1,130 @@
+# G17: a 20-member group. 19 crowd bots (none in the phonebook) make a room,
+# then the device is added as the 20th member. Ten members post one message
+# each; the device's reply reaches all 19; Group Info shows 20 members. One
+# member leaves and a phonebook contact takes their place, so the flow ends on
+# Group Info with 20 members again. Six members are in the phonebook (crowd
+# contacts 1-5 and the contact who joins) and show by name; the rest by number.
+# Crowd envs come from run-platform.sh (E2E_<PLATFORM>_CROWD_BOTS).
+appId: net.jewelchat.app
+name: G17
+tags: [group, edge]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# The runner seeded crowd contacts 1-5 into the phonebook; make the app import them.
+- runFlow:
+    file: ../subflows/import-phonebook.yaml
+    env: { BOT: "${CROWD_C1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-create, BOT: "${CROWD_OWNER}", KEY: crowd, NAME: "Crowd ${output.runId}", MEMBERS: "${CROWD_MEMBERS}" }
+# Added to a room that already has 19 members.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-add, BOT: "${CROWD_OWNER}", ROOM: "@crowd", MEMBER: device }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-affiliation, BOT: "${CROWD_OWNER}", ROOM: "@crowd", MEMBER: device, AFFILIATION: member }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# "Crowd <run> 1" .. "Crowd <run> 10", one from each of ten members.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-send-each, BOTS: "${CROWD_SENDERS}", ROOM: "@crowd", TEXT: "Crowd ${output.runId}" }
+- evalScript: ${output.lastCrowd = output.bot.id}
+- evalScript: ${output.firstCrowd = output.bot.ids[0]}
+
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.crowd.node}" }
+- tapOn: { id: "chat-list.row.${output.rooms.crowd.node}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 15000
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.lastCrowd}.text" }
+    timeout: 30000
+# A member outside the phonebook is labelled with their number.
+- assertVisible: { id: "chat-detail.message.${output.lastCrowd}.sender", text: ".*${output.bots[CROWD_LAST_SENDER].phone}.*" }
+- assertNotVisible: { text: "Crowd ${output.runId} 10", index: 1 }
+- scrollUntilVisible:
+    element: { text: "Crowd ${output.runId} 1" }
+    direction: UP
+    timeout: 20000
+- assertNotVisible: { text: "Crowd ${output.runId} 1", index: 1 }
+# Message 1 is from crowd contact 1, who is in the phonebook: labelled by name.
+- assertVisible: { id: "chat-detail.message.${output.firstCrowd}.sender", text: "(?i).*${CROWD_C1_NAME}.*" }
+
+# The device's message reaches all 19 other members. Back to the newest
+# message first: the send step looks for the new bubble on screen.
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.lastCrowd}.text" }
+    direction: DOWN
+    timeout: 20000
+- runFlow:
+    file: ../group/send.yaml
+    env: { TEXT: "Hello crowd ${output.runId}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-group-message-all, BOTS: "${CROWD_ALL}", ROOM: "@crowd", CONTAINS: "Hello crowd ${output.runId}", TIMEOUT_MS: "45000" }
+- runFlow:
+    file: ../group/expect-members.yaml
+    env: { COUNT: "20" }
+
+# One member leaves; the owner adds a phonebook contact in their place.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-leave, BOT: "${CROWD_LEAVER}", ROOM: "@crowd" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-affiliation, BOT: "${CROWD_OWNER}", ROOM: "@crowd", MEMBER: "${CROWD_LEAVER}", AFFILIATION: none }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-add, BOT: "${CROWD_OWNER}", ROOM: "@crowd", MEMBER: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-affiliation, BOT: "${CROWD_OWNER}", ROOM: "@crowd", MEMBER: "${BOT1}", AFFILIATION: member }
+
+# Ends on Group Info (no back): 20 members, the contact listed by name.
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- tapOn:
+    id: "chat-detail.header.identity"
+- waitForAnimationToEnd:
+    timeout: 2000
+- runFlow:
+    when:
+      visible: "Find friends on Jewel Chat"
+    commands:
+      - tapOn: "(?i)not now"
+- extendedWaitUntil:
+    visible:
+      id: "group-info.member-count"
+      text: "20 members"
+    timeout: 30000
+- scrollUntilVisible:
+    element: { id: "group-info.member.${output.bots[BOT1].userId}" }
+    direction: DOWN
+    timeout: 30000
+- assertVisible: { id: "group-info.member.${output.bots[BOT1].userId}.name", text: "(?i).*${BOT1_NAME}.*" }
+# The five crowd contacts are listed by their phonebook names (scrolling up
+# from the bottom, so the flow ends at the top of the list).
+- runFlow:
+    file: ../group/expect-member-name.yaml
+    env: { MEMBER: "${CROWD_C5}", NAME: "${CROWD_C5_NAME}" }
+- runFlow:
+    file: ../group/expect-member-name.yaml
+    env: { MEMBER: "${CROWD_C4}", NAME: "${CROWD_C4_NAME}" }
+- runFlow:
+    file: ../group/expect-member-name.yaml
+    env: { MEMBER: "${CROWD_C3}", NAME: "${CROWD_C3_NAME}" }
+- runFlow:
+    file: ../group/expect-member-name.yaml
+    env: { MEMBER: "${CROWD_C2}", NAME: "${CROWD_C2_NAME}" }
+- runFlow:
+    file: ../group/expect-member-name.yaml
+    env: { MEMBER: "${CROWD_C1}", NAME: "${CROWD_C1_NAME}" }

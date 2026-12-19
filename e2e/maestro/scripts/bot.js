@@ -107,6 +107,7 @@ var body = {
   affiliation: opt('AFFILIATION'),
   sender: opt('SENDER'),
   key: opt('KEY'),
+  bots: opt('BOTS'),
   // Game control (gameAdmin.mjs)
   jewels: opt('JEWELS'),
   tasks: opt('TASKS'),

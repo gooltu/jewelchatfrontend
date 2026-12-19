@@ -8,7 +8,7 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "message-actions.star"
+        id: "chat-detail.selection.star"
     times: 3
     commands:
       - longPressOn:
@@ -17,15 +17,17 @@ appId: net.jewelchat.app
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.star"
+    id: "chat-detail.selection.star"
 - runFlow: ../subflows/to-chat-list.yaml
 - tapOn:
     id: "chat-list.header.action.more"
 - tapOn:
     id: "chat-list.options.starred"
+# On iOS the row is one accessibility element ("<chat>, <text>"), and the
+# text match is against the whole label, so allow text around it.
 - extendedWaitUntil:
     visible:
-      text: "(?i)${TEXT}"
+      text: "(?is).*${TEXT}.*"
     timeout: 10000
 - assertVisible:
     id: "starred\\.message\\..*"

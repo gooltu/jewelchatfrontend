@@ -129,7 +129,9 @@ with the typing indicator taking priority when both are true:
 
 A 1:1 chat from someone not in the phonebook (no `CONTACT_NAME`/`PHONEBOOK_CONTACT_NAME`; never a
 group or the Team Jewel Chat welcome contact) is resolved by `chatService.resolveUnknownSender`
-from both `ChatListScreen` and `ChatDetailScreen`, since push deep links skip the list. It looks the
+as soon as their message is stored (`resolveSenderIfBare`, live and MAM), so a phonebook contact's
+first message lists under their name, not "Unknown User". `ChatListScreen` and `ChatDetailScreen`
+also call it when a chat opens, since push deep links skip the list. It looks the
 JID's userId up via `/downloadContact`. A stranger's number goes onto the JID row with
 `contactRepository.setContactNumberIfUnset`, which is UNIQUE-safe. The re-upsert keeps the row's
 existing `IS_BLOCKED` and names. Until the user answers, `ChatDetailScreen` shows
@@ -165,12 +167,13 @@ wire/retraction protocol) are both per-message, both scoped to "this device's co
 there is no edit and no delete-for-everyone (neither was built — explicit scope decisions, not
 gaps). `StarredMessagesScreen`/`ForwardMessageScreen` are the two new reachable screens
 (`ForwardMessage` takes `{ messages: ChatMessage[] }`, one or many);
-`MessageActionSheet`/`ConversationActionSheet` (`components/shared/`) are the long-press menus —
-both app-local `Modal`-based components, since the design system has no generic action-sheet
+`ConversationActionSheet` (`components/shared/`) is the chat-list long-press menu, an app-local
+`Modal`-based component, since the design system has no generic action-sheet
 primitive (per [[feedback_design_system_edits]], this app doesn't add one there itself).
 
-**Multi-select** (`ChatDetailScreen`): the long-press sheet's "Select" row enters it with that
-message selected; taps (and long-presses) then toggle rows, and deselecting the last one, the X, or
+**Selection** (`ChatDetailScreen`): there is no per-message menu. Long-press on a message enters
+selection mode with it selected (radio on the left); Reply shows in the bar only while exactly one
+message is selected, Star/Copy/Forward/Delete for one or many. Taps (and long-presses) then toggle rows, and deselecting the last one, the X, or
 back leaves it. Selection is screen-local state (local `_ID`s), never Redux/SQLite. While selecting,
 `MessageSelectionBar` (`components/shared/`) replaces the navigator header (`headerShown: false`),
 and a transparent `Pressable` over each row takes every touch, so swipe-to-reply, media opening and
@@ -178,14 +181,19 @@ in-bubble buttons are off. Bulk actions: `chatService.forwardMessages` (sorts in
 `utils/messageSelection.sortInChatOrder`, then inserts + enqueues one by one per target, so
 `syncService`'s serial queue delivers them in written order; `forwardMessage` is its one-message
 case), `deleteMessagesForMe` (one `DELETE … IN`, preview recomputed and room notified once),
-`setMessagesStarred` (Unstar when every selected message is starred). Copy is offered only when
+`setMessagesStarred` (Unstar when every selected message is starred). After a forward, `ForwardMessageScreen` pops back to the source chat with `forwardedCount`/`forwardedAt` route params, and that chat shows a "Forwarded to N chats" success toast (`chat-detail.toast.forwarded`). Copy is offered only when
 every selected message is text, joined one per line in chat order. `MessageBubble` has no
 selected state, so the tint + check live on the app-side row.
+
+The chat list (`contactRepository.getAllContacts`) shows every row with a message **and every
+group**, even one with no messages yet: `chatService.syncGroupRooms` inserts all joined rooms on
+each `connected`, and a fresh login backfills no history, so a quiet group would otherwise stay
+hidden. Message-less groups sort last. Contact pickers (`getAllContactsForPicker`) never show groups.
 
 Archive/pin (`Contact.IS_ARCHIVED`/`IS_PINNED`/`PINNED_TIME`, migration 005) and delete-conversation
 (`deleteConversation` — clears local `ChatMessage` rows + the `Contact` row's preview fields; does
 **not** touch group membership, deliberately distinct from `GroupInfoScreen`'s existing "Leave
-group," which is server-side) are surfaced via `ConversationActionSheet` on a long-press in
+group," which is server-side, so a deleted group stays listed as an empty row) are surfaced via `ConversationActionSheet` on a long-press in
 `ChatListScreen`, which now also renders a "Pinned" section divider and an "Archived (N)" row
 linking to `ArchivedChatsScreen`. No swipe-to-reveal gestures — long-press only, in both cases.
 
@@ -334,14 +342,16 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `chat-detail.header.subtitle`, `chat-list.header.action.more`). Tab bar: `tabbar.tab.<TabName>`.
 - Chat detail: `chat-detail.composer` (ChatInputBar), `chat-detail.messages`, `chat-detail.typing`,
   `chat-detail.message.<SENDER_MSG_ID>` (+ `.row`, `.jewel`, `.forwarded`, `.reactions`,
-  `.reaction.<i>`, `.failed`, `.media-spinner`, and in multi-select `.selected`/`.unselected`
-  + `.select-toggle`), action sheets `message-actions.*` (incl. `.select`) /
+  `.reaction.<i>`, `.failed`, `.media-spinner`, and in selection mode `.selected`/`.unselected`
+  + `.select-toggle`), the chat-list action sheet
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
-  `.pin`/`.unpin`, `.archive`/`.unarchive`), the multi-select bar `chat-detail.selection`
-  (`.count`, `.cancel`, `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the unknown-sender prompt `unknown-sender` (`.phone`,
+  `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
+  (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`) and `blocked-banner.unblock`.
 - Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
+- Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
+  `group-info.member-sheet` (`.name`, `.phone`, `.remove`, `.make-owner`/`.remove-owner`, `.backdrop`).
 - Multi-pick screens (`ForwardMessageScreen`, `SelectGroupMembersScreen`): each row's round radio
   is `<row>.selected` / `<row>.unselected`; the labelled header button keeps the header-action id
   (`forward-message.header.action.forward` "Forward", `select-group-members.header.action.next`

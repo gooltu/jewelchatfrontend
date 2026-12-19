@@ -2,6 +2,7 @@ import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import {
   allStarred,
   canCopySelection,
+  forwardedToastTitle,
   selectionCopyText,
   sortInChatOrder,
 } from './messageSelection';
@@ -50,5 +51,12 @@ describe('messageSelection', () => {
     expect(allStarred([msg({ IS_STARRED: 1 }), msg({ IS_STARRED: 1 })])).toBe(true);
     expect(allStarred([msg({ IS_STARRED: 1 }), msg({ IS_STARRED: 0 })])).toBe(false);
     expect(allStarred([])).toBe(false);
+  });
+});
+
+describe('forwardedToastTitle', () => {
+  it('uses "chat" for one and "chats" for several', () => {
+    expect(forwardedToastTitle(1)).toBe('Forwarded to 1 chat');
+    expect(forwardedToastTitle(3)).toBe('Forwarded to 3 chats');
   });
 });

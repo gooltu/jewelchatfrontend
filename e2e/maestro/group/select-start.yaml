@@ -1,5 +1,5 @@
-# Step: in the open chat, long-press ${TEXT} and choose "Select" from the
-# action sheet: multi-select starts with that message selected.
+# Step: in the open chat, long-press ${TEXT}: selection mode starts with
+# that message selected (its actions are in the selection bar).
 appId: net.jewelchat.app
 ---
 # Foreground the app (keeps its screen): a phone may have slept since.
@@ -8,7 +8,7 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "message-actions.select"
+        id: "chat-detail.selection"
     times: 3
     commands:
       - longPressOn:
@@ -16,8 +16,6 @@ appId: net.jewelchat.app
           text: "(?i)${TEXT}"
       - waitForAnimationToEnd:
           timeout: 2000
-- tapOn:
-    id: "message-actions.select"
 - extendedWaitUntil:
     visible:
       id: "chat-detail.selection.count"

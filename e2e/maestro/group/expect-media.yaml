@@ -1,0 +1,50 @@
+# Step: in the open chat, a ${PART} bubble (`sticker` for a sticker, `media`
+# for a GIF) shows up below the marker text ${FENCE}. With FORWARDED=1 it
+# also carries the Forwarded label.
+#
+# iOS folds the sticker/GIF image into its bubble's accessibility element, so
+# there the `.sticker`/`.media` child id never shows up: match the bubble by
+# its label instead, ${LABEL} ("Sticker from …" / "GIF, 10:45 AM").
+appId: net.jewelchat.app
+---
+# Foreground the app (keeps its screen): a phone may have slept since.
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail\\.message\\..*\\.text"
+      text: "(?i)${FENCE}"
+    timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail\\.message\\..*\\.${PART}"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          timeout: 30000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail\\.message\\.[^.]+"
+            text: "(?is)${LABEL}\\b.*"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${FORWARDED == '1'}
+    commands:
+      - assertVisible:
+          id: "chat-detail\\.message\\..*\\.forwarded"
+          below:
+            id: "chat-detail\\.message\\..*\\.text"
+            text: "(?i)${FENCE}"
+- takeScreenshot: ${PART}-received

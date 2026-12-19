@@ -581,6 +581,24 @@ const routes = {
     }
     return { ids, id: ids[ids.length - 1] };
   },
+  /** { bots: "a,b,c", room, text } -> { ids } — one message from each bot, in
+   * order, each "<text> <n>" (n from 1). Every bot must be in the room.
+   * Each bot sends on its own connection, so without a pause they reach the
+   * server in whatever order the sockets win (seen: 9 6 10 8 1 ...). Waiting
+   * for the room to echo each message back fixes the server-side order. */
+  'POST /group-send-each': async (b) => {
+    const room = roomOf(b.room);
+    const ids = [];
+    for (const [i, name] of listOf(b.bots).entries()) {
+      const bot = getBot(name);
+      await bot.ensureOnline();
+      const since = Date.now();
+      const id = await bot.sendGroupMessage(room, { text: `${b.text ?? 'each'} ${i + 1}` });
+      await bot.waitFor((e) => e.kind === 'groupmessage' && e.room === room && e.id === id, { since, timeoutMs: 10000 });
+      ids.push(id);
+    }
+    return { ids, id: ids[ids.length - 1] };
+  },
   /** { bot, room, msgId, emojis } */
   'POST /group-react': async (b) => {
     const emojis = Array.isArray(b.emojis) ? b.emojis : String(b.emojis ?? '').split(',').filter(Boolean);
@@ -601,12 +619,39 @@ const routes = {
       opts(b),
     );
   },
-  /** { bot, room, member, affiliation } — wait until the room reports it. */
+  /** { bots: "a,b,c", room?, contains?, sender? } — like wait-group-message,
+   * but every listed bot must get it. 408 names the bots still waiting. */
+  'POST /wait-group-message-all': async (b) => {
+    const sender = resolveTo(b.sender ?? 'device');
+    const needle = b.contains ? String(b.contains).toLowerCase() : null;
+    const names = listOf(b.bots);
+    const results = await Promise.allSettled(
+      names.map(async (name) => {
+        const bot = getBot(name);
+        await bot.ensureOnline();
+        return bot.waitFor(
+          (e) =>
+            e.kind === 'groupmessage' &&
+            (!b.room || e.room === roomOf(b.room)) &&
+            e.sender === sender &&
+            (!needle || e.body.toLowerCase().includes(needle)),
+          opts(b),
+        );
+      }),
+    );
+    const missing = names.filter((_, i) => results[i].status === 'rejected');
+    if (missing.length) throw new HttpError(408, `still waiting: ${missing.join(', ')}`);
+    return { count: names.length, id: results[0].value.id };
+  },
+  /** { bot, room?, member, affiliation } — wait until the room reports it.
+   * Without `room`, any room matches (for a room the device created, whose
+   * JID the test learns from this answer's `room`). */
   'POST /wait-affiliation': async (b) => {
     const jid = resolveTo(b.member);
     const want = b.affiliation ?? 'member';
+    const room = b.room ? roomOf(b.room) : null;
     return getBot(b.bot).waitFor(
-      (e) => e.kind === 'affiliations' && e.room === roomOf(b.room) && e.users.some((u) => u.jid === jid && u.affiliation === want),
+      (e) => e.kind === 'affiliations' && (!room || e.room === room) && e.users.some((u) => u.jid === jid && u.affiliation === want),
       opts(b),
     );
   },
@@ -795,11 +840,14 @@ async function main() {
   device = { userId: ident.userId, jid: `${ident.userId}@${ident.domain}`, phone: cfg.devicePhone };
   log('setup', `device under test: ${device.jid} (phone ${device.phone})`);
 
-  for (const { name, phone } of cfg.bots) {
-    const bot = new Bot(name, phone);
-    bots.set(name, bot);
-    await bot.start();
-  }
+  // Sign in a few at a time: with G17's crowd there are ~25 bots, and one by
+  // one that adds a minute to every run. Map order still follows cfg.bots.
+  for (const { name, phone } of cfg.bots) bots.set(name, new Bot(name, phone));
+  const queue = [...bots.values()];
+  const worker = async () => {
+    for (let bot = queue.shift(); bot; bot = queue.shift()) await bot.start();
+  };
+  await Promise.all(Array.from({ length: Math.min(5, queue.length) }, worker));
   const server = startHttp();
 
   const shutdown = async () => {

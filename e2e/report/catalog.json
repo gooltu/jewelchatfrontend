@@ -722,7 +722,7 @@
    "needs": "G06"
   },
   {
-   "id": "G17",
+   "id": "G18",
    "suite": "group",
    "tier": "emulator",
    "platforms": [
@@ -732,7 +732,7 @@
    "title": "Group multi-select forward and delete",
    "description": "Three group messages selected out of order are forwarded to a 1:1 bot in written order; two are then deleted for this device and the third stays.",
    "edge": false,
-   "flow": "maestro/cases/G17-group-multi-select.yaml",
+   "flow": "maestro/cases/G18-group-multi-select.yaml",
    "needs": "G01"
   },
   {
@@ -819,6 +819,20 @@
    "flow": "maestro/cases/G16-empty-invite.yaml",
    "needs": "B01",
    "knownIssue": "Hidden until the first message: the chat list requires a last message (README \"Not fixed\")."
+  },
+  {
+   "id": "G17",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Group with 20 members",
+   "description": "Added as the 20th member of a crowd bots' room (5 of them in the phonebook): ten members' messages arrive once, labelled by name or number; the device's message reaches all 19; Group Info shows 20 members with the phonebook ones by name. After a member leaves and a contact joins, it still shows 20.",
+   "edge": true,
+   "flow": "maestro/cases/G17-twenty-members.yaml",
+   "needs": "B01"
   },
   {
    "id": "G08",
@@ -1070,6 +1084,89 @@
    "description": "The simulator forwards a group message to the emulator (Forwarded label) and to one of its own bots.",
    "edge": false,
    "needs": "X01"
+  },
+  {
+   "id": "X08",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Owner adds a member: the simulator sees it",
+   "description": "The emulator creates a group with the simulator and a bot, so the simulator sees the emulator as owner; it then adds a second bot, and the simulator's Group Info shows 4 members with the new one listed.",
+   "edge": false,
+   "needs": "X01"
+  },
+  {
+   "id": "X09",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Owner adds a member and makes them owner",
+   "description": "The emulator adds a third bot and promotes it; the bot gets owner rights and the simulator's Group Info shows it with the Owner badge.",
+   "edge": false,
+   "needs": "X08"
+  },
+  {
+   "id": "X10",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Owner removes a member",
+   "description": "The emulator removes a bot; the bot sees itself removed, the simulator's Group Info drops to 4 members without it, and its later message reaches neither app.",
+   "edge": false,
+   "needs": "X09"
+  },
+  {
+   "id": "X11",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Sticker and GIF from the emulator",
+   "description": "In the 1:1 chat, the emulator sends a sticker and a GIF from the composer's emoji panel; both show up on the simulator.",
+   "edge": false
+  },
+  {
+   "id": "X12",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Simulator forwards a received sticker",
+   "description": "The simulator forwards the emulator's sticker back into their 1:1 chat; both apps show it with the Forwarded label.",
+   "edge": false,
+   "needs": "X11"
+  },
+  {
+   "id": "X13",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Sticker and GIF from the simulator",
+   "description": "In the 1:1 chat, the simulator sends a sticker and a GIF from the composer's emoji panel; both show up on the emulator.",
+   "edge": false,
+   "needs": "X11"
+  },
+  {
+   "id": "X14",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Emulator forwards a received GIF",
+   "description": "The emulator forwards the simulator's GIF back into their 1:1 chat; both apps show it with the Forwarded label.",
+   "edge": false,
+   "needs": "X13"
   },
   {
    "id": "P01",

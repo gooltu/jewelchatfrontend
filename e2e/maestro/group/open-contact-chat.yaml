@@ -14,10 +14,16 @@ appId: net.jewelchat.app
       visible: "Find friends on Jewel Chat"
     commands:
       - tapOn: "Continue"
+# The list has loaded (the row itself may be below the fold).
 - extendedWaitUntil:
     visible:
-      id: "select-contact.row.${PHONE}"
+      id: "select-contact\\.row\\..*"
     timeout: 20000
+# Fully on screen first: more phonebook contacts can push the row below
+# the fold, where iOS still reports it and a tap lands off-screen.
+- scrollUntilVisible:
+    element: { id: "select-contact.row.${PHONE}" }
+    timeout: 15000
 - tapOn:
     id: "select-contact.row.${PHONE}"
 - extendedWaitUntil:

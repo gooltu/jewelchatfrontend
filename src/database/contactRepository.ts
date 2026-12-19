@@ -3,11 +3,20 @@ import type { Contact } from '../types/chat';
 
 /** CRUD for the Contact table — also the source of the conversation list. */
 
-/** Chat list — only contacts with an actual conversation, most recent first. Archived conversations drop out automatically. */
+/**
+ * A row is a listed conversation once it has a message, and a group always
+ * is: chatService.syncGroupRooms inserts every joined room with no preview,
+ * and a fresh login backfills no history, so a quiet group would otherwise
+ * never show up. Message-less groups sort after everything with a message.
+ */
+const LISTED_CONVERSATION = `(LAST_MSG_CREATED_TIME IS NOT NULL OR IS_GROUP = 1)`;
+const CONVERSATION_ORDER = `ORDER BY LAST_MSG_CREATED_TIME IS NULL, LAST_MSG_CREATED_TIME DESC`;
+
+/** Chat list — most recent first. Archived conversations drop out automatically. */
 export async function getAllContacts(): Promise<Contact[]> {
   const db = await getDatabase();
   return db.getAllAsync<Contact>(
-    `SELECT * FROM Contact WHERE LAST_MSG_CREATED_TIME IS NOT NULL AND IS_ARCHIVED = 0 ORDER BY LAST_MSG_CREATED_TIME DESC;`,
+    `SELECT * FROM Contact WHERE ${LISTED_CONVERSATION} AND IS_ARCHIVED = 0 ${CONVERSATION_ORDER};`,
   );
 }
 
@@ -15,7 +24,7 @@ export async function getAllContacts(): Promise<Contact[]> {
 export async function getArchivedContacts(): Promise<Contact[]> {
   const db = await getDatabase();
   return db.getAllAsync<Contact>(
-    `SELECT * FROM Contact WHERE LAST_MSG_CREATED_TIME IS NOT NULL AND IS_ARCHIVED = 1 ORDER BY LAST_MSG_CREATED_TIME DESC;`,
+    `SELECT * FROM Contact WHERE ${LISTED_CONVERSATION} AND IS_ARCHIVED = 1 ${CONVERSATION_ORDER};`,
   );
 }
 

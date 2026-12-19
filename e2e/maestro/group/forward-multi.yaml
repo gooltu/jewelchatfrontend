@@ -7,7 +7,7 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "message-actions.forward"
+        id: "chat-detail.selection.forward"
     times: 3
     commands:
       - longPressOn:
@@ -16,7 +16,7 @@ appId: net.jewelchat.app
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.forward"
+    id: "chat-detail.selection.forward"
 - extendedWaitUntil:
     visible:
       id: "forward-message\\.row\\..*"
@@ -38,3 +38,15 @@ appId: net.jewelchat.app
     notVisible:
       id: "forward-message.list"
     timeout: 15000
+# Back on the source chat: the confirmation toast, then close it so it
+# doesn't sit over the header for the next steps.
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail.toast.forwarded"
+    timeout: 4000
+- assertVisible:
+    text: "(?is).*Forwarded to 2 chats.*"
+- takeScreenshot: forwarded-toast
+- tapOn:
+    id: "chat-detail.toast.forwarded.dismiss"
+    optional: true

@@ -9,12 +9,29 @@ appId: net.jewelchat.app
     id: "chat-list.new-message"
 - tapOn:
     id: "select-contact.create-group"
+# The list has loaded (the row itself may be below the fold).
 - extendedWaitUntil:
     visible:
-      id: "select-members.row.${M1}"
+      id: "select-members\\.row\\..*"
     timeout: 20000
+# Fully on screen first: more phonebook contacts can push the row below
+# the fold, where iOS still reports it and a tap lands off-screen.
+- scrollUntilVisible:
+    element: { id: "select-members.row.${M1}" }
+    timeout: 15000
 - tapOn:
     id: "select-members.row.${M1}"
+# Fully on screen first: more phonebook contacts can push the row below
+# the fold, where iOS still reports it and a tap lands off-screen.
+# (Scrolling down for M1 can leave M2 above the fold: look both ways.)
+- scrollUntilVisible:
+    element: { id: "select-members.row.${M2}" }
+    timeout: 15000
+    optional: true
+- scrollUntilVisible:
+    element: { id: "select-members.row.${M2}" }
+    direction: UP
+    timeout: 15000
 - tapOn:
     id: "select-members.row.${M2}"
 - assertVisible:

@@ -8,7 +8,7 @@ import {
   type ConnectionStatus,
 } from '../chatserver/stropheClient';
 import type { PickerMediaItem } from '@components/design-system';
-import { registerStanzaHandlers } from '../chatserver/stropheEvents';
+import { registerStanzaHandlers, resolveReplyParentLocalId } from '../chatserver/stropheEvents';
 import { buildDisplayedStanza, buildReceivedStanza } from '../chatserver/receiptStanzas';
 import * as roster from '../chatserver/roster';
 import {
@@ -286,6 +286,26 @@ export function resolveUnknownSender(jid: string): Promise<void> {
   return run;
 }
 
+/**
+ * Resolves a 1:1 sender as soon as their message is stored, while their
+ * Contact row is still the bare one the message handler inserted (no name, no
+ * JEWELCHAT_ID). Without this the row stayed "Unknown User" in the chat list
+ * until it was tapped, even for someone in the phonebook, because only
+ * opening a chat ran resolveUnknownSender (e2e X01: the simulator listed the
+ * emulator, a phonebook contact, as "Unknown User"). Still per contact and
+ * only once: a resolved row has a JEWELCHAT_ID, and concurrent calls share
+ * one run.
+ */
+export async function resolveSenderIfBare(jid: string): Promise<void> {
+  try {
+    const row = await getContactByJid(jid);
+    if (!row || row.IS_GROUP || row.JEWELCHAT_ID || row.CONTACT_NAME || row.PHONEBOOK_CONTACT_NAME) return;
+    await resolveUnknownSender(jid);
+  } catch (error) {
+    if (__DEV__) console.log('[chatService] resolveSenderIfBare failed:', error);
+  }
+}
+
 async function resolveUnknownSenderOnce(jid: string): Promise<void> {
   const userId = Number(Strophe.getNodeFromJid(jid));
   if (!Number.isFinite(userId)) return;
@@ -390,6 +410,7 @@ async function resolveMissingGroupName(groupJid: string): Promise<void> {
 async function handleIncomingMessageStored(message: ChatMessage): Promise<void> {
   if (!message.CHAT_ROOM_JID) return;
   notifyRoom(message.CHAT_ROOM_JID);
+  if (!message.IS_GROUP_MSG) void resolveSenderIfBare(message.CHAT_ROOM_JID);
 
   // Auto-mark-read + send a <displayed/> receipt if the conversation is
   // currently open on screen — without this, a message arriving while the
@@ -558,6 +579,11 @@ async function syncGroupRooms(): Promise<void> {
           SMALL_IMAGE: null,
           IMAGE_PATH: null,
         });
+        // A message from this room can be stored before its row exists (it
+        // arrived during the reconnect, before this list came back), and then
+        // its preview update had no row to write to. Without a preview the
+        // chat list hides the row (e2e G01 run on a reconnecting app).
+        await recomputeLastMessagePreview(room.jid);
       } else {
         const existing = localGroups.find((contact) => contact.JID === room.jid);
         if (room.name && existing && existing.CONTACT_NAME !== room.name) {
@@ -721,9 +747,20 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     // blocked peer's backfilled messages.
     if (!isOwnSentMessage && (await isBlockedJid(message.chatRoomJid))) return false;
     await insertBareContactIfMissing(message.chatRoomJid);
+    void resolveSenderIfBare(message.chatRoomJid);
   }
 
   const jewel = isOwnSentMessage ? null : takeJewel();
+  // A reply fetched from history keeps its quote, resolved exactly like a
+  // live one. History is stored oldest-first per chat, so the quoted message
+  // is normally already here.
+  const replyParentLocalId = await resolveReplyParentLocalId({
+    chatRoomJid: message.chatRoomJid,
+    isGroupMsg: message.isGroupMsg,
+    myJid,
+    parentSenderMsgId: message.replyTo?.senderMsgId ?? null,
+    parentCreatorJid: message.replyTo?.creatorJid ?? null,
+  });
 
   await insertIncomingMessage({
     IS_GROUP_MSG: message.isGroupMsg ? 1 : 0,
@@ -747,9 +784,9 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_UPLOADED: 0,
     MEDIA_CLOUD: message.mediaLink,
     MEDIA_CLOUD_THUMBNAIL: message.mediaThumbnail,
-    IS_REPLY: 0,
-    REPLY_PARENT: null,
-    IS_FORWARD: 0,
+    IS_REPLY: replyParentLocalId ? 1 : 0,
+    REPLY_PARENT: replyParentLocalId,
+    IS_FORWARD: message.isForwarded ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,
     MEDIA_DURATION_MS: message.mediaDurationMs,

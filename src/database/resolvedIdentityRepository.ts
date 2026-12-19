@@ -28,6 +28,9 @@ export async function upsertResolvedIdentity(entry: {
        PHONE = excluded.PHONE,
        NAME = excluded.NAME,
        RESOLVED_TIME = excluded.RESOLVED_TIME;`,
-    [entry.jid, entry.jewelchatId, entry.phone, entry.name, entry.resolvedTime],
+    // The game server sends `phone` as a JSON number. Bound as one, iOS's
+    // SQLite stores it in this TEXT column as a real ("919000000011.0"), so
+    // bind its digits as a string.
+    [entry.jid, entry.jewelchatId, entry.phone == null ? null : String(entry.phone), entry.name, entry.resolvedTime],
   );
 }

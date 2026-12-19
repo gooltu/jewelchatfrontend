@@ -2,8 +2,22 @@
 # typing was sometimes lost (the text stayed in the box, e2e G09); the button
 # only turns back into the mic once the input is empty, so while `.send` is
 # still there the tap didn't land: tap again.
+#
+# Android: ChatInputBar lifts itself above the keyboard with a Reanimated
+# translateY, and the accessibility tree keeps the untransformed bounds (under
+# the keyboard), so the whole composer drops out of Maestro's view while the
+# keyboard is open (since 2c58d4c). Closing the keyboard keeps the typed text
+# and brings the ids back.
 appId: net.jewelchat.app
 ---
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.send"
+    commands:
+      - hideKeyboard
+      - waitForAnimationToEnd:
+          timeout: 1500
 - tapOn:
     id: "chat-detail.composer.send"
 - repeat:

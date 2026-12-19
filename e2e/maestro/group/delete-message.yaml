@@ -7,7 +7,7 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "message-actions.delete"
+        id: "chat-detail.selection.delete"
     times: 3
     commands:
       - longPressOn:
@@ -16,9 +16,8 @@ appId: net.jewelchat.app
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.delete"
-# Wait for the confirmation alert, then tap its Delete button (not the action
-# sheet's own "Delete" row, which can still be on screen while it closes).
+    id: "chat-detail.selection.delete"
+# Wait for the confirmation alert, then tap its Delete button.
 - extendedWaitUntil:
     visible: "Delete message?"
     timeout: 10000
@@ -28,14 +27,27 @@ appId: net.jewelchat.app
     commands:
       - tapOn:
           id: "android:id/button1"
+# iOS drops a tap made while the alert is still animating in: wait, and tap
+# again while it's showing.
 - runFlow:
     when:
       platform: iOS
     commands:
-      - tapOn:
-          text: "Delete"
-          rightOf:
-            text: "Cancel"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - repeat:
+          while:
+            visible: "Delete message\\?"
+          times: 3
+          commands:
+            # Below the alert's message: the selection bar's trash button is
+            # also labelled "Delete" and is right of "Cancel" too.
+            - tapOn:
+                text: "Delete"
+                below:
+                  text: "(?i).*only deletes it.*"
+            - waitForAnimationToEnd:
+                timeout: 1500
 - extendedWaitUntil:
     notVisible:
       id: "chat-detail\\.message\\..*\\.text"

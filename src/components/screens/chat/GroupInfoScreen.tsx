@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Crown, ShieldMinus, ShieldPlus, UserMinus, UserPlus } from 'lucide-react-native';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight, Crown, UserPlus } from 'lucide-react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   useStyles,
@@ -14,6 +14,7 @@ import {
   Toast,
 } from '@components/design-system';
 import { ContactAvatar } from '@components/shared/ContactAvatar';
+import { GroupMemberSheet, type GroupMemberSheetMember } from '@components/shared/GroupMemberSheet';
 import { groupMemberTestID } from '@components/shared/testIDs';
 import { useGroupMembers } from '@hooks/useGroupMembers';
 import { useSelectableContacts } from '@hooks/useSelectableContacts';
@@ -34,15 +35,19 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
   const [nameDraft, setNameDraft] = useState(title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<GroupMemberSheetMember | null>(null);
 
-  const nameByJid = useMemo(() => {
-    const map = new Map<string, string>();
+  const { nameByJid, phoneByJid } = useMemo(() => {
+    const names = new Map<string, string>();
+    const phones = new Map<string, number>();
     for (const contact of contacts) {
-      if (contact.JID && (contact.CONTACT_NAME || contact.PHONEBOOK_CONTACT_NAME)) {
-        map.set(contact.JID, contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? '');
+      if (!contact.JID) continue;
+      if (contact.CONTACT_NAME || contact.PHONEBOOK_CONTACT_NAME) {
+        names.set(contact.JID, contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? '');
       }
+      if (contact.CONTACT_NUMBER != null) phones.set(contact.JID, Number(contact.CONTACT_NUMBER));
     }
-    return map;
+    return { nameByJid: names, phoneByJid: phones };
   }, [contacts]);
 
   // Members with no local Contact match (never 1-1 contacted) resolve via
@@ -138,7 +143,14 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
     const rowTestID = groupMemberTestID(item.MEMBER_JID, item._ID);
 
     return (
-      <View testID={rowTestID} style={styles.memberRow}>
+      <Pressable
+        testID={rowTestID}
+        style={({ pressed }) => [styles.memberRow, pressed && styles.memberRowPressed]}
+        accessibilityRole="button"
+        onPress={() =>
+          setSelectedMember({ jid, name, phone: phoneByJid.get(jid) ?? null, isOwner: isMemberOwner })
+        }
+      >
         <ContactAvatar jid={jid} name={name} />
         <View style={styles.memberBody}>
           <Text testID={`${rowTestID}.name`} style={[typography.headlineMd, styles.memberName]} numberOfLines={1}>
@@ -151,18 +163,8 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
             </View>
           )}
         </View>
-        {isOwner && !isSelf && (
-          <View style={styles.memberActions}>
-            <IconButton
-              testID={`${rowTestID}.${isMemberOwner ? 'demote' : 'promote'}`}
-              icon={isMemberOwner ? ShieldMinus : ShieldPlus}
-              onPress={() => (isMemberOwner ? handleDemote(jid) : handlePromote(jid))}
-              disabled={busy}
-            />
-            <IconButton testID={`${rowTestID}.remove`} icon={UserMinus} onPress={() => handleRemove(jid)} disabled={busy} />
-          </View>
-        )}
-      </View>
+        {isOwner && !isSelf && <ChevronRight size={18} color={styles.ownerBadgeText.color} />}
+      </Pressable>
     );
   };
 
@@ -207,6 +209,17 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
         {isOwner && <ButtonGhost testID="group-info.delete" label="Delete group" onPress={handleDestroy} disabled={busy} />}
       </View>
 
+      <GroupMemberSheet
+        testID="group-info.member-sheet"
+        member={selectedMember}
+        canManage={isOwner && !!selectedMember && selectedMember.jid !== myJid}
+        busy={busy}
+        onClose={() => setSelectedMember(null)}
+        onRemove={handleRemove}
+        onMakeOwner={handlePromote}
+        onRemoveOwner={handleDemote}
+      />
+
       {error ? (
         <View style={styles.toastWrap}>
           <Toast testID="group-info.error" variant="error" title="Something went wrong" description={error} persist />
@@ -237,7 +250,7 @@ const makeStyles = (colors: ThemeColors) =>
     memberName: { color: colors.onSurface },
     ownerBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     ownerBadgeText: { ...typography.labelSm, color: colors.onSurfaceVariant },
-    memberActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    memberRowPressed: { opacity: 0.6 },
     footer: {
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,

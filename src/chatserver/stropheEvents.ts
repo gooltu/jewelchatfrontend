@@ -21,6 +21,7 @@ import {
   markRead,
   markOwnMessagesReadUpTo,
   getOwnUnreadMessagesUpTo,
+  recomputeLastMessagePreview,
 } from '../database/messageRepository';
 import { upsertReceipt, getReceipts } from '../database/messageReceiptRepository';
 import { replaceReactorReactions } from '../database/reactionRepository';
@@ -209,7 +210,11 @@ async function handleMessageStanza(
   // group message, sender = the bare room JID (e2e cases G01/G09).
   if (type === 'error' || (!isGroupMsg && isMucLightJid(chatRoomJid))) {
     if (__DEV__) {
-      console.log('[handleMessageStanza] dropped non-message stanza from %s: %s', from, Strophe.serialize(stanza));
+      console.log(
+        '[handleMessageStanza] dropped non-message stanza from %s: %s',
+        from,
+        Strophe.serialize(stanza),
+      );
     }
     return;
   }
@@ -218,7 +223,13 @@ async function handleMessageStanza(
     const stanzaId = stanza.getAttribute('id');
     const affiliationsX = firstChildByTagNameNs(stanza, 'x', MUCLIGHT_AFFILIATIONS_NS);
     if (affiliationsX) {
-      await handleGroupAffiliationsNotification(chatRoomJid, affiliationsX, myJid, stanzaId, callbacks);
+      await handleGroupAffiliationsNotification(
+        chatRoomJid,
+        affiliationsX,
+        myJid,
+        stanzaId,
+        callbacks,
+      );
       return;
     }
     const configurationX = firstChildByTagNameNs(stanza, 'x', MUCLIGHT_CONFIGURATION_NS);
@@ -241,7 +252,14 @@ async function handleMessageStanza(
 
   const reactionsElem = firstChildByTagNameNs(stanza, 'reactions', REACTIONS_NS);
   if (reactionsElem) {
-    await handleReactionStanza(chatRoomJid, isGroupMsg, creatorJid, senderName, reactionsElem, callbacks);
+    await handleReactionStanza(
+      chatRoomJid,
+      isGroupMsg,
+      creatorJid,
+      senderName,
+      reactionsElem,
+      callbacks,
+    );
     return;
   }
 
@@ -324,26 +342,13 @@ async function handleMessageStanza(
   // hasn't arrived/was deleted locally, the message still stores fine, just
   // without a reply reference (toQuotedContent's fallback handles this).
   const replyElem = firstChildByTagName(stanza, 'reply');
-  const replyParentSenderMsgId = replyElem?.getAttribute('id') || null;
-  const replyParentCreatorJid = replyElem?.getAttribute('creator') || null;
-  let replyParentLocalId: number | null = null;
-  if (replyParentSenderMsgId && replyParentCreatorJid) {
-    // A group message is stored under the occupant JID `room/<member bare
-    // JID>` on every device except its author's, which stored it as an
-    // outgoing row under its own bare JID. The sender puts whichever form
-    // *it* stored in `creator`, so normalise to this device's form: our own
-    // message -> our bare JID; anyone else's -> the occupant JID. Otherwise
-    // the quote is lost on the quoted author's device (they quoted us) or on
-    // everyone else's (the sender quoted themselves).
-    let parentCreatorJid = replyParentCreatorJid;
-    if (isGroupMsg) {
-      const quotedMember = Strophe.getResourceFromJid(replyParentCreatorJid) ?? replyParentCreatorJid;
-      parentCreatorJid =
-        quotedMember.toLowerCase() === myJid.toLowerCase() ? myJid : `${chatRoomJid}/${quotedMember}`;
-    }
-    const parent = await getMessageBySenderMsgId(chatRoomJid, parentCreatorJid, replyParentSenderMsgId);
-    replyParentLocalId = parent?._ID ?? null;
-  }
+  const replyParentLocalId = await resolveReplyParentLocalId({
+    chatRoomJid,
+    isGroupMsg,
+    myJid,
+    parentSenderMsgId: replyElem?.getAttribute('id') || null,
+    parentCreatorJid: replyElem?.getAttribute('creator') || null,
+  });
 
   // A 1:1 message from a JID with no Contact row yet would otherwise insert
   // fine (ChatMessage has no FK/existence check against Contact) while the
@@ -476,13 +481,16 @@ async function handleReceiptAck(
   const now = Date.now();
   if (!row.IS_GROUP_MSG) {
     if (kind === 'delivered') await markDelivered(row._ID, now);
-    else if (row.CHAT_ROOM_JID) await markOwnMessagesReadUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE, now);
+    else if (row.CHAT_ROOM_JID)
+      await markOwnMessagesReadUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE, now);
     else await markRead(row._ID, now);
   } else if (row.CHAT_ROOM_JID && row.SENDER_MSG_ID) {
     const ackerJid = Strophe.getBareJidFromJid(from);
     if (ackerJid) {
       const covered =
-        kind === 'read' ? await getOwnUnreadMessagesUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE) : [row];
+        kind === 'read'
+          ? await getOwnUnreadMessagesUpTo(row.CHAT_ROOM_JID, myJid, row.SEQUENCE)
+          : [row];
       for (const message of covered) {
         if (!message.SENDER_MSG_ID) continue;
         await upsertReceipt(row.CHAT_ROOM_JID, message.SENDER_MSG_ID, ackerJid, kind, now);
@@ -515,7 +523,9 @@ async function reconcileGroupReceiptAggregate(
 
   const receipts = await getReceipts(message.CHAT_ROOM_JID, message.SENDER_MSG_ID);
   const ackedBy = new Set(
-    receipts.filter((r) => (kind === 'delivered' ? r.IS_DELIVERED : r.IS_READ)).map((r) => r.MEMBER_JID),
+    receipts
+      .filter((r) => (kind === 'delivered' ? r.IS_DELIVERED : r.IS_READ))
+      .map((r) => r.MEMBER_JID),
   );
   const allAcked = otherMemberJids.every((jid) => ackedBy.has(jid));
   if (!allAcked) return;
@@ -592,6 +602,10 @@ async function handleGroupAffiliationsNotification(
       SMALL_IMAGE: null,
       IMAGE_PATH: null,
     });
+    // A message from this room may already be stored (it can arrive before
+    // the "you were added" notification); its preview update found no row
+    // then, and a row with no preview is hidden from the chat list.
+    await recomputeLastMessagePreview(groupJid);
   } else if (myEntry) {
     // Contact already existed: this notification is a live promote/demote of
     // us within a room we're already in, not a first-seen upsert — keep the
@@ -599,7 +613,13 @@ async function handleGroupAffiliationsNotification(
     await updateGroupAdminFlag(groupJid, myEntry.affiliation === 'owner');
   }
 
-  await recordAffiliationSystemMessages(groupJid, users, oldAffiliations, isFirstSeenRoom, stanzaId);
+  await recordAffiliationSystemMessages(
+    groupJid,
+    users,
+    oldAffiliations,
+    isFirstSeenRoom,
+    stanzaId,
+  );
 
   callbacks.onGroupRosterChanged?.(groupJid);
 }
@@ -748,3 +768,36 @@ function firstChatStateTagName(stanza: Element): string | null {
 }
 
 export { firstChildByTagName, firstChildByTagNameNs } from './xmlHelpers';
+
+/**
+ * This device's own local `_ID` for a quoted message, from the wire-stable
+ * `<reply id creator/>` a reply carries. Null when the parent isn't stored
+ * here (not arrived yet, or deleted): the reply then stores without a quote.
+ * Shared by live messages and history catch-up (chatService
+ * persistArchivedMessage), so both resolve a quote the same way.
+ */
+export async function resolveReplyParentLocalId(args: {
+  chatRoomJid: string;
+  isGroupMsg: boolean;
+  myJid: string;
+  parentSenderMsgId: string | null;
+  parentCreatorJid: string | null;
+}): Promise<number | null> {
+  const { chatRoomJid, isGroupMsg, myJid, parentSenderMsgId, parentCreatorJid } = args;
+  if (!parentSenderMsgId || !parentCreatorJid) return null;
+  // A group message is stored under the occupant JID `room/<member bare
+  // JID>` on every device except its author's, which stored it as an
+  // outgoing row under its own bare JID. The sender puts whichever form
+  // *it* stored in `creator`, so normalise to this device's form: our own
+  // message -> our bare JID; anyone else's -> the occupant JID. Otherwise
+  // the quote is lost on the quoted author's device (they quoted us) or on
+  // everyone else's (the sender quoted themselves).
+  let creatorJid = parentCreatorJid;
+  if (isGroupMsg) {
+    const quotedMember = Strophe.getResourceFromJid(parentCreatorJid) ?? parentCreatorJid;
+    creatorJid =
+      quotedMember.toLowerCase() === myJid.toLowerCase() ? myJid : `${chatRoomJid}/${quotedMember}`;
+  }
+  const parent = await getMessageBySenderMsgId(chatRoomJid, creatorJid, parentSenderMsgId);
+  return parent?._ID ?? null;
+}

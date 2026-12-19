@@ -24,7 +24,7 @@ interface ConversationActionSheetProps {
 /**
  * Long-press menu for a single conversation row (ChatListScreen), or the
  * currently-open conversation's header "more" action (ChatDetailScreen) —
- * same Modal pattern as MessageActionSheet/JewelStoreSheet. Pin/Unpin,
+ * same Modal pattern as JewelStoreSheet. Pin/Unpin,
  * Archive/Unarchive, Delete conversation.
  */
 export function ConversationActionSheet({

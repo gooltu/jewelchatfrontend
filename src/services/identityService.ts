@@ -46,14 +46,32 @@ function memberJidOf(jid: string): string {
 }
 
 async function resolveGroupMemberDisplayNameUncached(jid: string): Promise<string> {
+  const phone = await resolvePhoneForJid(jid);
+  return phone ? formatFromPhone(phone) : jid;
+}
+
+/**
+ * A group member's phone number (country code + digits, no plus), from the
+ * same ResolvedIdentity cache / game-server lookup the display name uses.
+ * Null when it can't be resolved. Group Info's member sheet shows it.
+ */
+export async function resolveGroupMemberPhone(jid: string): Promise<number | null> {
+  const phone = await resolvePhoneForJid(memberJidOf(jid)).catch(() => null);
+  const asNumber = Number(phone);
+  return phone != null && Number.isFinite(asNumber) ? asNumber : null;
+}
+
+async function resolvePhoneForJid(jid: string): Promise<string | null> {
   const cached = await getResolvedIdentity(jid);
-  if (cached?.PHONE) return formatFromPhone(cached.PHONE);
+  // Rows cached by an iOS build before the fix in upsertResolvedIdentity hold
+  // the number as "919000000011.0".
+  if (cached?.PHONE) return String(cached.PHONE).replace(/\.0+$/, '');
 
   const userId = Number(Strophe.getNodeFromJid(jid));
-  if (!Number.isFinite(userId)) return jid; // defensive — shouldn't happen, JIDs are always `${userId}@${domain}`
+  if (!Number.isFinite(userId)) return null; // defensive — shouldn't happen, JIDs are always `${userId}@${domain}`
 
   const result = await downloadContactById(userId).catch(() => null);
-  if (!result) return jid;
+  if (!result) return null;
 
   await upsertResolvedIdentity({
     jid,
@@ -62,10 +80,15 @@ async function resolveGroupMemberDisplayNameUncached(jid: string): Promise<strin
     name: result.name,
     resolvedTime: Date.now(),
   });
-  return formatFromPhone(result.phone);
+  return result.phone == null ? null : String(result.phone);
 }
 
-async function formatFromPhone(phone: string): Promise<string> {
+// The game server sends `phone` as a JSON number, despite ContactLookupResult
+// typing it as a string. Coerce here: callers render this as a name, and
+// Group Info's avatar initials call .split on it (crashed on the first
+// open of a group with members outside the phonebook, e2e G17).
+async function formatFromPhone(rawPhone: string | number): Promise<string> {
+  const phone = String(rawPhone);
   const phoneNumber = Number(phone);
   const match = Number.isFinite(phoneNumber) ? await getContactByNumber(phoneNumber) : null;
   return match?.PHONEBOOK_CONTACT_NAME ? `${match.PHONEBOOK_CONTACT_NAME}(${phone})` : phone;

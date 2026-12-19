@@ -1,4 +1,5 @@
 import { downloadContactById } from '../gameserver/contactLookupApi';
+import { getResolvedIdentity } from '../database/resolvedIdentityRepository';
 import { resolveGroupMemberDisplayName } from './identityService';
 
 // jest.mock calls are hoisted above these imports by babel-jest.
@@ -34,6 +35,30 @@ describe('resolveGroupMemberDisplayName', () => {
     );
     expect(downloadContactById).toHaveBeenCalledWith(5);
     expect(name).toBe('9000000001');
+  });
+
+  it('returns a string when the server sends the phone as a number', async () => {
+    jest.mocked(downloadContactById).mockResolvedValueOnce({
+      jewelchatId: 9,
+      phone: 919000000020 as unknown as string,
+      name: null,
+      status: '',
+    });
+    const name = await resolveGroupMemberDisplayName('9@jewelchat.net');
+    expect(name).toBe('919000000020');
+    expect(typeof name).toBe('string');
+  });
+
+  it('drops the ".0" an iOS build cached on the phone', async () => {
+    jest.mocked(getResolvedIdentity).mockResolvedValueOnce({
+      JID: '19@jewelchat.net',
+      JEWELCHAT_ID: 19,
+      PHONE: '919000000011.0',
+      NAME: null,
+      RESOLVED_TIME: 0,
+    } as never);
+    expect(await resolveGroupMemberDisplayName('19@jewelchat.net')).toBe('919000000011');
+    expect(downloadContactById).not.toHaveBeenCalled();
   });
 
   it('still resolves a bare member JID', async () => {

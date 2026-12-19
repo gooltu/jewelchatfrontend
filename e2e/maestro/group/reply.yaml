@@ -7,7 +7,7 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "message-actions.reply"
+        id: "chat-detail.selection.reply"
     times: 3
     commands:
       - longPressOn:
@@ -16,7 +16,20 @@ appId: net.jewelchat.app
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.reply"
+    id: "chat-detail.selection.reply"
+# Reply focuses the input, and with the keyboard open Android drops the whole
+# composer from the accessibility tree (see subflows/tap-send.yaml). Close the
+# keyboard to check the reply bar; the reply stays attached.
+- waitForAnimationToEnd:
+    timeout: 1500
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.input"
+    commands:
+      - hideKeyboard
+      - waitForAnimationToEnd:
+          timeout: 1500
 - assertVisible:
     id: "chat-detail.composer.reply"
 - tapOn:

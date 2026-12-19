@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Copy, Forward, Star, StarOff, Trash2, X } from 'lucide-react-native';
+import { Copy, Forward, Reply, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import {
   IconButton,
   useStyles,
@@ -21,14 +21,19 @@ interface MessageSelectionBarProps {
   onToggleStar: () => void;
   onCopy: () => void;
   onDelete: () => void;
-  /** Root id; children `.count`, `.cancel`, `.forward`, `.star`/`.unstar`,
-   * `.copy`, `.delete`. */
+  /** Set only while exactly one message is selected: Reply shows then. */
+  onReply?: () => void;
+  /** Root id; children `.count`, `.cancel`, `.reply`, `.forward`,
+   * `.star`/`.unstar`, `.copy`, `.delete`. */
   testID?: string;
 }
 
 /**
  * Stands in for the conversation header while ChatDetailScreen is in
- * multi-select mode (the screen hides the navigator's header meanwhile).
+ * selection mode, which a long-press on any message starts (there is no
+ * separate per-message menu): Reply with one message selected, plus Star,
+ * Copy, Forward and Delete for one or many. The screen hides the
+ * navigator's header meanwhile.
  * App-local, composed from the design system's IconButton: `Header` has no
  * leading-icon override (its leading control is always the back arrow) and
  * `HeaderAction` takes no per-action testID, so it can't name these the way
@@ -43,6 +48,7 @@ export function MessageSelectionBar({
   onToggleStar,
   onCopy,
   onDelete,
+  onReply,
   testID,
 }: MessageSelectionBarProps) {
   const styles = useStyles(makeStyles);
@@ -60,6 +66,14 @@ export function MessageSelectionBar({
           {count}
         </Text>
         <View style={styles.actions}>
+          {onReply ? (
+            <IconButton
+              testID={subTestID(testID, 'reply')}
+              icon={Reply}
+              label="Reply"
+              onPress={onReply}
+            />
+          ) : null}
           <IconButton
             testID={subTestID(testID, allStarred ? 'unstar' : 'star')}
             icon={allStarred ? StarOff : Star}

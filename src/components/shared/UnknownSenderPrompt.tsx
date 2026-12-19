@@ -30,7 +30,7 @@ interface UnknownSenderPromptProps {
  * Shown in ChatDetailScreen in place of the composer for a 1:1 chat from
  * someone not in the phonebook, until the user picks Add to contacts, Block
  * or Continue (see services/unknownSenderService.ts). App-local, built only
- * from design-system primitives, like MessageActionSheet.
+ * from design-system primitives, like ConversationActionSheet.
  */
 export function UnknownSenderPrompt({
   contact,

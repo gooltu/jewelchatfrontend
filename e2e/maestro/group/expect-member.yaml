@@ -1,0 +1,34 @@
+# Group suite step: in the open group chat, Group Info shows ${COUNT} members
+# and member ${MEMBER} (JID node) is ${STATE}: member | owner | absent.
+# Membership changes arrive as live notices, so each check waits for them.
+appId: net.jewelchat.app
+---
+- runFlow: open-group-info.yaml
+- runFlow:
+    when:
+      true: ${STATE != 'absent'}
+    commands:
+      - scrollUntilVisible:
+          element: { id: "group-info.member.${MEMBER}" }
+          timeout: 20000
+- runFlow:
+    when:
+      true: ${STATE == 'owner'}
+    commands:
+      - extendedWaitUntil:
+          visible: { id: "group-info.member.${MEMBER}.owner" }
+          timeout: 20000
+- runFlow:
+    when:
+      true: ${STATE == 'member'}
+    commands:
+      - assertNotVisible: { id: "group-info.member.${MEMBER}.owner" }
+- runFlow:
+    when:
+      true: ${STATE == 'absent'}
+    commands:
+      - extendedWaitUntil:
+          notVisible: { id: "group-info.member.${MEMBER}" }
+          timeout: 20000
+- tapOn:
+    id: "group-info.header.back"

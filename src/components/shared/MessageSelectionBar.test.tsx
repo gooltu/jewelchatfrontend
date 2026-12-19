@@ -61,6 +61,18 @@ describe('MessageSelectionBar', () => {
     expect(screen.queryByTestId(`${ID}.star`)).toBeNull();
   });
 
+  it('offers Reply only when given a handler (one message selected)', async () => {
+    const onReply = jest.fn();
+    await renderBar({ count: 1, onReply });
+    await fireEvent.press(screen.getByTestId(`${ID}.reply`));
+    expect(onReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no Reply with several messages selected', async () => {
+    await renderBar();
+    expect(screen.queryByTestId(`${ID}.reply`)).toBeNull();
+  });
+
   it('hides copy when a non-text message is selected', async () => {
     await renderBar({ canCopy: false });
     expect(screen.queryByTestId(`${ID}.copy`)).toBeNull();

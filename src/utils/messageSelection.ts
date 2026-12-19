@@ -36,6 +36,11 @@ export function selectionCopyText(messages: readonly ChatMessage[]): string {
 
 /** True when the bulk star action should unstar: every selected message is
  * already starred. A mixed selection stars the rest. */
+/** Toast title shown on the source chat after forwarding. */
+export function forwardedToastTitle(chatCount: number): string {
+  return `Forwarded to ${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}`;
+}
+
 export function allStarred(messages: readonly Pick<ChatMessage, 'IS_STARRED'>[]): boolean {
   return messages.length > 0 && messages.every((m) => !!m.IS_STARRED);
 }

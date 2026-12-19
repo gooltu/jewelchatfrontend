@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Circle, CircleCheck, MoreVertical, Phone } from 'lucide-react-native';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
   runOnJS,
@@ -64,7 +64,6 @@ import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
-import { MessageActionSheet } from '@components/shared/MessageActionSheet';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import { BlockedBanner, UnknownSenderPrompt } from '@components/shared/UnknownSenderPrompt';
@@ -77,6 +76,7 @@ import {
 import {
   allStarred,
   canCopySelection,
+  forwardedToastTitle,
   selectionCopyText,
   sortInChatOrder,
 } from '../../../utils/messageSelection';
@@ -182,13 +182,22 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const [jewelboxFullVisible, setJewelboxFullVisible] = useState(false);
   const handleJewelboxFull = useCallback(() => setJewelboxFullVisible(true), []);
   const dismissJewelboxFull = useCallback(() => setJewelboxFullVisible(false), []);
+
+  // "Forwarded to N chats", set when ForwardMessageScreen returns here.
+  const { forwardedCount, forwardedAt } = route.params;
+  const [forwardedToast, setForwardedToast] = useState<string | null>(null);
+  const [shownForwardAt, setShownForwardAt] = useState(forwardedAt);
+  if (forwardedAt !== shownForwardAt) {
+    // A new forward came back: show its toast (state set during render, so no extra effect pass).
+    setShownForwardAt(forwardedAt);
+    if (forwardedAt && forwardedCount) setForwardedToast(forwardedToastTitle(forwardedCount));
+  }
+  const dismissForwardedToast = useCallback(() => setForwardedToast(null), []);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const dismissMediaError = useCallback(() => setMediaError(null), []);
   // The message currently being composed as a reply (swipe-to-reply or the
   // long-press menu's "Reply" action) — cleared once sent or cancelled.
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
-  // The message currently showing MessageActionSheet (long-press menu).
-  const [actionSheetMessage, setActionSheetMessage] = useState<ChatMessage | null>(null);
   // Backs ConversationActionSheet (Pin/Archive/Delete) via the header's
   // "more" action — needs IS_PINNED/IS_ARCHIVED, not just the route's
   // chatRoomJid/title/isGroup params.
@@ -206,6 +215,11 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     [messages, selectedIds],
   );
   const selecting = selectedMessages.length > 0;
+  // Close the keyboard on entering selection mode: while it's open the first
+  // tap on a message only dismisses it instead of selecting (e2e D26).
+  useEffect(() => {
+    if (selecting) Keyboard.dismiss();
+  }, [selecting]);
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
   const toggleSelected = useCallback((message: ChatMessage) => {
     setSelectedIds((prev) => {
@@ -223,6 +237,10 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     contact && !isGroup && conversationDisplayName(contact) !== UNKNOWN_SENDER_LABEL
       ? conversationDisplayName(contact)
       : route.params.title;
+  // Rows read the selection and the chat title (a 1:1 incoming bubble's
+  // sender name) through props, which FlatList only re-renders for when
+  // something it watches changes.
+  const listExtraData = useMemo(() => ({ selectedIds, title }), [selectedIds, title]);
   const showUnknownSenderPrompt = !isGroup && !!contact && needsUnknownSenderPrompt(contact);
   const isBlocked = !isGroup && contact?.IS_BLOCKED === 1;
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
@@ -587,6 +605,14 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           onToggleStar={() => void handleToggleStarSelected()}
           onCopy={() => void handleCopySelected()}
           onDelete={handleDeleteSelected}
+          onReply={
+            selectedMessages.length === 1
+              ? () => {
+                  setReplyingTo(selectedMessages[0]);
+                  clearSelection();
+                }
+              : undefined
+          }
         />
       ) : null}
       <Animated.FlatList
@@ -594,9 +620,14 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         style={[styles.list, listAnimatedStyle]}
         contentContainerStyle={styles.listContent}
         data={listItems}
-        // Rows read the selection through props, which FlatList only
-        // re-renders for when something it watches changes.
-        extraData={selectedIds}
+        extraData={listExtraData}
+        // Stickers and GIFs are animated .gifs, and Android keeps animating
+        // (and redrawing) every one that is still attached, on screen or
+        // not: an idle chat with a few of them kept the emulator at 24 fps
+        // and ~600% host CPU. Detaching off-screen rows stops theirs, and a
+        // smaller window (default 21 screens) mounts fewer of them at all.
+        removeClippedSubviews={Platform.OS === 'android'}
+        windowSize={7}
         inverted
         keyExtractor={(item) => (item.kind === 'divider' ? item.key : String(item.message._ID))}
         ItemSeparatorComponent={ItemSeparator}
@@ -632,10 +663,10 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               chatRoomJid={chatRoomJid}
               myJid={myJid}
               isGroup={isGroup}
+              peerName={title}
               onJewelCapped={handleJewelboxFull}
               navigation={navigation}
               onReply={setReplyingTo}
-              onLongPressMessage={setActionSheetMessage}
               expandedMessageIds={expandedMessageIds}
               selectionMode={selecting}
               selected={selectedIds.has(item.message._ID)}
@@ -660,6 +691,17 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             title="Jewelbox full"
             description="You can't pick any more jewels right now."
             onDismiss={dismissJewelboxFull}
+          />
+        </View>
+      ) : null}
+
+      {forwardedToast ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.forwarded"
+            variant="success"
+            title={forwardedToast}
+            onDismiss={dismissForwardedToast}
           />
         </View>
       ) : null}
@@ -746,25 +788,6 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         />
       )}
 
-      <MessageActionSheet
-        testID="message-actions"
-        visible={!!actionSheetMessage}
-        message={actionSheetMessage}
-        onClose={() => setActionSheetMessage(null)}
-        onReply={(message) => {
-          setReplyingTo(message);
-          setActionSheetMessage(null);
-        }}
-        onForward={(message) => {
-          setActionSheetMessage(null);
-          navigation.navigate('ForwardMessage', { messages: [message] });
-        }}
-        onSelect={(message) => {
-          setActionSheetMessage(null);
-          toggleSelected(message);
-        }}
-      />
-
       <ConversationActionSheet
         testID="conversation-actions"
         visible={conversationSheetVisible}
@@ -780,10 +803,10 @@ function MessageBubbleRow({
   chatRoomJid,
   myJid,
   isGroup,
+  peerName,
   onJewelCapped,
   navigation,
   onReply,
-  onLongPressMessage,
   expandedMessageIds,
   selectionMode,
   selected,
@@ -794,9 +817,10 @@ function MessageBubbleRow({
   chatRoomJid: string;
   myJid: string | null;
   isGroup: boolean;
+  /** The 1:1 chat's display name (the header title); unused in groups. */
+  peerName: string;
   onJewelCapped: () => void;
   onReply: (message: ChatMessage) => void;
-  onLongPressMessage: (message: ChatMessage) => void;
   expandedMessageIds: Set<number>;
   /** Multi-select is on: a tap (or long-press) anywhere on the row toggles
    * it, and swipe-to-reply / opening media are off. */
@@ -808,11 +832,19 @@ function MessageBubbleRow({
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
   const status = deriveMessageStatus(message);
   // Group sender names resolve via the game server, never a raw JID (see
-  // useDisplayName/identityService.ts) — 1-1 doesn't need this, so it's
-  // skipped there and SENDER_NAME (already resolved for 1-1) is used as-is.
-  // Falls back to the stored SENDER_NAME while the resolved name is in
-  // flight, rather than a blank flash on first appearance.
+  // useDisplayName/identityService.ts), falling back to the stored
+  // SENDER_NAME while the resolved name is in flight, rather than a blank
+  // flash on first appearance. 1:1 never uses SENDER_NAME: there it is the
+  // peer's XMPP resource (a session id like "1797-657658-…", see
+  // stropheEvents), which a sticker's accessibility label read out as
+  // "Sticker from 1797-…". Incoming 1:1 messages are from the chat's peer,
+  // so they take its display name; our own pass none.
   const resolvedSenderName = useDisplayName(isGroup ? message.CREATOR_JID : null);
+  const bubbleSenderName = isGroup
+    ? (resolvedSenderName ?? message.SENDER_NAME ?? undefined)
+    : direction === 'incoming'
+      ? peerName
+      : undefined;
   const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID);
   // MessageBubble's status prop models pending/sent/delivered/seen
   // (outgoing-only) — 'pending' (not yet submitted to the server) draws a
@@ -919,6 +951,9 @@ function MessageBubbleRow({
     <View
       testID={subTestID(testID, 'row')}
       style={[
+        // A sticker has no bubble fill, so its timestamp would otherwise sit
+        // 4px (ItemSeparator) from the next bubble and read as that one's.
+        message.MSG_TYPE === MSG_TYPE.STICKER ? styles.stickerRow : undefined,
         selectionMode ? styles.selectableRow : undefined,
         selected ? styles.selectedRow : undefined,
       ]}
@@ -926,20 +961,22 @@ function MessageBubbleRow({
       {/* MessageBubble has no selected state of its own, so the selected
           look (row tint + check) lives on this app-side row instead. */}
       {selectionMode ? (
-        <View style={styles.selectionIndicator} pointerEvents="none">
+        // The testID sits on this View, not the icon: lucide's SVG never shows
+        // up in the UI tree that Maestro/UiAutomator/XCUITest read.
+        <View
+          testID={subTestID(testID, selected ? 'selected' : 'unselected')}
+          collapsable={false}
+          style={styles.selectionIndicator}
+          pointerEvents="none"
+        >
           {selected ? (
             <CircleCheck
-              testID={subTestID(testID, 'selected')}
               size={20}
               color={styles.selectionCheck.color}
               fill={styles.selectionCheck.backgroundColor}
             />
           ) : (
-            <Circle
-              testID={subTestID(testID, 'unselected')}
-              size={20}
-              color={styles.selectionCircle.color}
-            />
+            <Circle size={20} color={styles.selectionCircle.color} />
           )}
         </View>
       ) : null}
@@ -983,10 +1020,10 @@ function MessageBubbleRow({
             testID={testID}
             direction={direction}
             context={isGroup ? 'group' : 'direct'}
-            senderName={resolvedSenderName ?? message.SENDER_NAME ?? undefined}
-            onLongPress={() =>
-              selectionMode ? onToggleSelected(message) : onLongPressMessage(message)
-            }
+            senderName={bubbleSenderName}
+            // Long-press selects the message (radio on the left, actions in
+            // the selection bar), for one message as for several.
+            onLongPress={() => onToggleSelected(message)}
             onSwipeReply={selectionMode ? undefined : () => onReply(message)}
             replyTo={
               message.IS_REPLY && message.REPLY_PARENT
@@ -1202,6 +1239,7 @@ const makeStyles = (colors: ThemeColors) =>
     emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant },
     dividerRow: { paddingVertical: spacing.sm },
     jewelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+    stickerRow: { marginVertical: spacing.sm },
     jewelColumn: { flex: 1 },
     reactionsRow: {
       flexDirection: 'row',

@@ -17,10 +17,28 @@ appId: net.jewelchat.app
     commands:
       - tapOn: "Continue"
 - runFlow: ../subflows/allow-contacts.yaml
+# allow-contacts may have restarted the app (iOS kills it when contacts
+# access is granted): if Select Contact isn't showing, open it again.
+- runFlow:
+    when:
+      notVisible:
+        id: "select-contact.list"
+    commands:
+      - runFlow: ../subflows/to-chat-list.yaml
+      - tapOn:
+          id: "chat-list.new-message"
+      - waitForAnimationToEnd:
+          timeout: 3000
+# The list has loaded (the row itself may be below the fold).
 - extendedWaitUntil:
     visible:
-      id: "select-contact.row.${PHONE}"
+      id: "select-contact\\.row\\..*"
     timeout: 20000
+# Fully on screen first: more phonebook contacts can push the row below
+# the fold, where iOS still reports it and a tap lands off-screen.
+- scrollUntilVisible:
+    element: { id: "select-contact.row.${PHONE}" }
+    timeout: 15000
 - tapOn:
     id: "select-contact.row.${PHONE}"
 - extendedWaitUntil:

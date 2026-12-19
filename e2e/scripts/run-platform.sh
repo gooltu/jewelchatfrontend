@@ -35,6 +35,23 @@ IFS=',' read -ra BOT_PAIRS <<< "$BOTS"
 IFS=',' read -ra STRANGER_NUMS <<< "$STRANGERS"
 [[ ${#BOT_PAIRS[@]} -ge 3 && ${#STRANGER_NUMS[@]} -ge 3 ]] || { echo "$BOTS_VAR needs 3 bots and $STRANGERS_VAR 3 numbers"; exit 1; }
 name_of() { printf '%s' "${1%%:*}"; }
+# Optional: G17's crowd (19 bots outside the phonebook), signed in on the same
+# bot server. Without it G17 is skipped.
+CROWD_VAR="E2E_${P}_CROWD_BOTS"; CROWD="${!CROWD_VAR:-}"
+CROWD_NAMES=()
+if [[ -n "$CROWD" ]]; then
+  IFS=',' read -ra CROWD_PAIRS <<< "$CROWD"
+  for pair in "${CROWD_PAIRS[@]}"; do CROWD_NAMES+=("$(name_of "$pair")"); done
+fi
+# The first CROWD_CONTACTS crowd bots go in the phonebook (G17 checks their
+# names in Group Info); the rest must stay out of it (shown by number).
+CROWD_CONTACTS=5
+CROWD_SEED=""; CROWD_OUT_NUMS=()
+if [[ ${#CROWD_NAMES[@]} -ge 19 ]]; then
+  CROWD_SEED=",$(IFS=,; printf '%s' "${CROWD_PAIRS[*]:0:$CROWD_CONTACTS}")"
+  for pair in "${CROWD_PAIRS[@]:$CROWD_CONTACTS}"; do CROWD_OUT_NUMS+=("${pair##*:}"); done
+fi
+join() { local IFS=,; printf '%s' "$*"; }
 display_of() { local n; n=$(name_of "$1"); printf 'E2E %s%s' "$(upper "${n:0:1}")" "${n:1}"; }
 
 REPORT=(node e2e/report/report.mjs)
@@ -43,10 +60,10 @@ record() { "${REPORT[@]}" case "$@" --platform "$PLATFORM" >/dev/null 2>&1 </dev
 
 # ---- bot server: three phonebook bots + three strangers ---------------------
 STRANGER_SPEC="s1:${STRANGER_NUMS[0]},s2:${STRANGER_NUMS[1]},s3:${STRANGER_NUMS[2]}"
-echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers)"
+echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers${CROWD:+ + ${#CROWD_NAMES[@]} crowd bots})"
 # E2E_IOS_SIM lets the grant-contacts route give the app full contacts access
 # on the simulator (subflows/allow-contacts.yaml).
-E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC" \
+E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC${CROWD:+,$CROWD}" \
   E2E_IOS_SIM="$([[ "$PLATFORM" == ios ]] && echo "$DEV")" \
   node e2e/bot/server.mjs >"$OUT/bot.log" 2>&1 &
 BOT_PID=$!
@@ -63,12 +80,12 @@ curl -sf "http://127.0.0.1:$PORT/health" >/dev/null || { echo "bot server not he
 
 # ---- phonebook: the three bots + the other virtual device (never strangers) --
 echo "▸ [$PLATFORM] seeding phonebook"
-SEED="$BOTS,$OTHER:$(phone_of "$OTHER")"
+SEED="$BOTS,$OTHER:$(phone_of "$OTHER")$CROWD_SEED"
 if [[ "$PLATFORM" == emu ]]; then
   adb -s "$DEV" reverse tcp:8081 tcp:8081 >/dev/null
   # Strangers must never be in the phonebook: drop any contact holding one of
   # their numbers (U04 adds one every run; older suites left others behind).
-  for n in "${STRANGER_NUMS[@]}"; do
+  for n in "${STRANGER_NUMS[@]}" ${CROWD_OUT_NUMS[@]+"${CROWD_OUT_NUMS[@]}"}; do
     ids=$(adb -s "$DEV" shell "content query --uri content://com.android.contacts/data --projection raw_contact_id \
       --where \"mimetype='vnd.android.cursor.item/phone_v2' AND data1 LIKE '%${n}'\"" </dev/null \
       | tr -d '\r' | sed -nE 's/.*raw_contact_id=([0-9]+).*/\1/p' | sort -u)
@@ -80,11 +97,16 @@ if [[ "$PLATFORM" == emu ]]; then
   ANDROID_SERIAL="$DEV" E2E_BOT_PHONES="$SEED" e2e/scripts/seed-contacts.sh >"$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
 else
   VCF="$OUT/contacts.vcf"; : >"$VCF"
+  # addmedia always adds a new contact, so only send numbers the simulator's
+  # address book doesn't have yet (re-adding every run piled up duplicates).
+  AB="$(xcrun simctl getenv "$DEV" HOME 2>/dev/null)/Library/AddressBook/AddressBook.sqlitedb"
+  HAVE=$( [[ -f "$AB" ]] && sqlite3 "$AB" "select value from ABMultiValue where value like '+%';" 2>/dev/null || true)
   IFS=',' read -ra SEED_PAIRS <<< "$SEED"
   for pair in "${SEED_PAIRS[@]}"; do
+    grep -qxF "+$CC${pair##*:}" <<< "$HAVE" && continue
     printf 'BEGIN:VCARD\nVERSION:3.0\nFN:%s\nTEL;TYPE=CELL:+%s%s\nEND:VCARD\n' "$(display_of "$pair")" "$CC" "${pair##*:}" >>"$VCF"
   done
-  xcrun simctl addmedia "$DEV" "$VCF"
+  [[ -s "$VCF" ]] && xcrun simctl addmedia "$DEV" "$VCF"
 fi
 
 ENVS=(
@@ -96,6 +118,17 @@ for i in 0 1 2; do
   n=$((i + 1)); pair="${BOT_PAIRS[$i]}"
   ENVS+=(-e "BOT$n=$(name_of "$pair")" -e "BOT${n}_NAME=$(display_of "$pair")" -e "BOT${n}_PHONE=${pair##*:}")
 done
+# G17: crowd01 owns the room; the other 18 join at creation; the first ten
+# each post once; the last one leaves.
+if [[ ${#CROWD_NAMES[@]} -ge 19 ]]; then
+  ENVS+=(-e "CROWD_OWNER=${CROWD_NAMES[0]}" -e "CROWD_MEMBERS=$(join "${CROWD_NAMES[@]:1:18}")"
+    -e "CROWD_ALL=$(join "${CROWD_NAMES[@]:0:19}")" -e "CROWD_SENDERS=$(join "${CROWD_NAMES[@]:0:10}")"
+    -e "CROWD_LEAVER=${CROWD_NAMES[18]}" -e "CROWD_LAST_SENDER=${CROWD_NAMES[9]}")
+  for i in $(seq 1 $CROWD_CONTACTS); do
+    pair="${CROWD_PAIRS[$((i - 1))]}"
+    ENVS+=(-e "CROWD_C$i=$(name_of "$pair")" -e "CROWD_C${i}_NAME=$(display_of "$pair")")
+  done
+fi
 
 # iOS keeps the Keychain across clearState, so a previous account would be
 # restored on launch. Reset it before the flows that must start signed out.
@@ -131,6 +164,11 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
     echo "$ID skipped" >>"$RESULTS"; SKIP=$((SKIP + 1))
     record "$ID" --status skipped --note "needs $NEEDS, which didn't pass"
     echo "  - [$PLATFORM] $ID skipped (needs $NEEDS)"; continue
+  fi
+  if [[ "$ID" == G17 && ${#CROWD_NAMES[@]} -lt 19 ]]; then
+    echo "$ID skipped" >>"$RESULTS"; SKIP=$((SKIP + 1))
+    record "$ID" --status skipped --note "needs 19 bots in $CROWD_VAR"
+    echo "  - [$PLATFORM] $ID skipped (set $CROWD_VAR)"; continue
   fi
   # Anything after login needs B01's session; the sign-up cases need a signed-out start.
   [[ "$ID" == A10 || "$ID" == B01 ]] && wipe_session

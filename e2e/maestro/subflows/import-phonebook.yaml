@@ -18,7 +18,8 @@ appId: net.jewelchat.app
       - tapOn: "Continue"
 - runFlow: allow-contacts.yaml
 # If the contacts prompt was answered on this screen (iOS), it may have read the
-# phonebook before full access was granted: reopen it once to sync again.
+# phonebook before full access was granted, or the grant restarted the app:
+# reopen Select Contact once to sync again.
 - extendedWaitUntil:
     visible:
       id: "select-contact.row.91${output.bots[BOT].phone}"
@@ -29,17 +30,15 @@ appId: net.jewelchat.app
       notVisible:
         id: "select-contact.row.91${output.bots[BOT].phone}"
     commands:
-      - tapOn:
-          id: "select-contact.header.back"
-      - waitForAnimationToEnd:
-          timeout: 2000
+      # to-chat-list, not Select Contact's back button: if allow-contacts
+      # restarted the app it's no longer on Select Contact.
+      - runFlow: to-chat-list.yaml
       - tapOn:
           id: "chat-list.new-message"
       - waitForAnimationToEnd:
           timeout: 3000
-- extendedWaitUntil:
-    visible:
-      id: "select-contact.row.91${output.bots[BOT].phone}"
+- scrollUntilVisible:
+    element: { id: "select-contact.row.91${output.bots[BOT].phone}" }
     timeout: 15000
 - tapOn:
     id: "select-contact.header.back"

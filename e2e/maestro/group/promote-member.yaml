@@ -1,0 +1,22 @@
+# Group suite step: in the open group chat (as owner), make member ${MEMBER}
+# (JID node, i.e. user id) an owner from Group Info; the group has ${COUNT}
+# members. Tapping the row opens the member sheet; "Make owner" closes it.
+# Returns to the chat.
+appId: net.jewelchat.app
+---
+- runFlow: open-group-info.yaml
+- scrollUntilVisible:
+    element: { id: "group-info.member.${MEMBER}" }
+    timeout: 20000
+- tapOn:
+    id: "group-info.member.${MEMBER}"
+- tapOn:
+    id: "group-info.member-sheet.make-owner"
+- extendedWaitUntil:
+    visible:
+      id: "group-info.member.${MEMBER}.owner"
+    timeout: 15000
+- assertNotVisible:
+    id: "group-info.error"
+- tapOn:
+    id: "group-info.header.back"

@@ -26,6 +26,10 @@ export interface ArchivedMessage {
   mediaLink: string | null;
   mediaThumbnail: string | null;
   mediaDurationMs: number | null;
+  /** The sender forwarded it (`forwarded="1"` on the stanza, see syncService). */
+  isForwarded: boolean;
+  /** The quoted message's wire-stable id/creator (`<reply/>`), if a reply. */
+  replyTo: { senderMsgId: string; creatorJid: string } | null;
   timestampMs: number;
   isGroupMsg: boolean;
 }
@@ -148,7 +152,8 @@ function sendQueryPage(
   });
 }
 
-function handleResultStanza(
+/** Exported for tests. */
+export function handleResultStanza(
   stanza: Element,
   queryId: string,
   myJid: string,
@@ -184,7 +189,7 @@ function handleResultStanza(
   const isOwnSentMessage = !isGroupMsg && fromBare === myJid;
   const chatRoomJid = isOwnSentMessage
     ? to
-      ? Strophe.getBareJidFromJid(to) ?? to
+      ? (Strophe.getBareJidFromJid(to) ?? to)
       : null
     : fromBare;
   const creatorJid = isOwnSentMessage ? myJid : isGroupMsg ? from : fromBare;
@@ -209,7 +214,19 @@ function handleResultStanza(
     mediaLink: media.link,
     mediaThumbnail: media.thumbnail,
     mediaDurationMs: media.durationMs,
+    // Not the MAM <forwarded/> wrapper above: the app's own attribute on the
+    // original stanza. Without it a forward fetched from history (anything
+    // that arrived while the app was in the background) lost its label.
+    isForwarded: original.getAttribute('forwarded') === '1',
+    replyTo: readReply(firstChildByTagName(original, 'reply')),
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
   });
+}
+
+/** The app's bare `<reply id creator/>` (see receiptStanzas.withReplyElement). */
+function readReply(elem: Element | null): ArchivedMessage['replyTo'] {
+  const senderMsgId = elem?.getAttribute('id');
+  const creatorJid = elem?.getAttribute('creator');
+  return senderMsgId && creatorJid ? { senderMsgId, creatorJid } : null;
 }

@@ -19,5 +19,11 @@ appId: net.jewelchat.app
       - runScript:
           file: ../scripts/bot.js
           env: { ACTION: grant-contacts }
+      # iOS terminates a running app whose contacts access changes, so the
+      # grant just killed it: start it again. It reopens on its first screen,
+      # so callers must not assume Select Contact is still showing.
       - waitForAnimationToEnd:
           timeout: 2000
+      - launchApp: { stopApp: false }
+      - waitForAnimationToEnd:
+          timeout: 3000

@@ -31,9 +31,10 @@ tags: [chat]
       id: "chat-detail.message.${output.bot.id}.quote"
     timeout: 15000
 
-# Device replies to the bot's message via the long-press menu.
+# Device replies to the bot's message: long-press selects it, then Reply in
+# the selection bar.
 - evalScript: ${output.botMsgId = output.bot.id}
-# Retry until the menu opens: right after the bot's reply arrives the
+# Retry until the selection bar shows: right after the bot's reply arrives the
 # inverted list is still settling its auto-scroll, and React Native gives
 # the first touch during a scroll to the ScrollView (to stop it), so the
 # bubble's Pressable never sees that long-press. Press the text, not the
@@ -41,7 +42,7 @@ tags: [chat]
 - repeat:
     while:
       notVisible:
-        id: "message-actions.reply"
+        id: "chat-detail.selection.reply"
     times: 3
     commands:
       - longPressOn:
@@ -49,7 +50,7 @@ tags: [chat]
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.reply"
+    id: "chat-detail.selection.reply"
 - assertVisible:
     id: "chat-detail.composer.reply"
 - tapOn:
@@ -59,8 +60,7 @@ tags: [chat]
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: "Device reply ${output.runId}"
-- tapOn:
-    id: "chat-detail.composer.send"
+- runFlow: ../subflows/tap-send.yaml
 - runScript:
     file: ../scripts/bot.js
     env:

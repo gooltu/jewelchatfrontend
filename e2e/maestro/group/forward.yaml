@@ -5,10 +5,28 @@ appId: net.jewelchat.app
 # Foreground the app (keeps its screen): a phone may have slept since.
 - launchApp: { stopApp: false }
 - runFlow: ../subflows/dismiss-logbox.yaml
+# The message may be above the fold (iOS still calls it visible there, so the
+# long-press lands off-screen), and an open keyboard hides more of the list.
+# Only when it's open: on Android hideKeyboard is a Back press, which with no
+# keyboard up leaves the chat (e2e G15). An open keyboard hides the composer
+# from Maestro on Android, so that's the sign.
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.input"
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "chat-detail\\.message\\..*\\.text"
+      text: "(?i)${TEXT}"
+    direction: UP
+    centerElement: true
+    timeout: 15000
 - repeat:
     while:
       notVisible:
-        id: "message-actions.forward"
+        id: "chat-detail.selection.forward"
     times: 3
     commands:
       - longPressOn:
@@ -17,7 +35,7 @@ appId: net.jewelchat.app
       - waitForAnimationToEnd:
           timeout: 2000
 - tapOn:
-    id: "message-actions.forward"
+    id: "chat-detail.selection.forward"
 - extendedWaitUntil:
     visible:
       id: "forward-message\\.row\\..*"
@@ -32,3 +50,15 @@ appId: net.jewelchat.app
     notVisible:
       id: "forward-message.list"
     timeout: 15000
+# Back on the source chat: the confirmation toast, then close it so it
+# doesn't sit over the header for the next steps.
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail.toast.forwarded"
+    timeout: 4000
+- assertVisible:
+    text: "(?is).*Forwarded to 1 chat.*"
+- takeScreenshot: forwarded-toast
+- tapOn:
+    id: "chat-detail.toast.forwarded.dismiss"
+    optional: true

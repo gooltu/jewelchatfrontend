@@ -18,10 +18,10 @@ import { ContactAvatar } from '@components/shared/ContactAvatar';
 import { conversationRowTestID } from '@components/shared/testIDs';
 import { useConversations } from '@hooks/useConversations';
 import * as chatService from '@services/chatService';
-import type { RootScreenProps, AppStackOptions } from '@navigation/types';
+import type { RootScreenProps, AppStackOptions, RootStackParamList } from '@navigation/types';
 import { conversationDisplayName } from '../../../utils/contactDisplay';
 
-/** Pushed from MessageActionSheet's "Forward" action and from ChatDetailScreen's multi-select bar. Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
+/** Pushed from ChatDetailScreen's selection bar (one message or several). Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
 export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'ForwardMessage'>) {
   const { messages } = route.params;
   const styles = useStyles(makeStyles);
@@ -43,7 +43,23 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
     setSubmitting(true);
     try {
       await chatService.forwardMessages(messages, Array.from(selected));
-      navigation.goBack();
+      // Back to the chat this was opened from, telling it how many chats the
+      // messages went to so it can show the "Forwarded to N chats" toast.
+      const { routes } = navigation.getState();
+      const source = routes[routes.length - 2];
+      if (source?.name === 'ChatDetail') {
+        navigation.popTo(
+          'ChatDetail',
+          {
+            ...(source.params as RootStackParamList['ChatDetail']),
+            forwardedCount: selected.size,
+            forwardedAt: Date.now(),
+          },
+          { merge: true },
+        );
+      } else {
+        navigation.goBack();
+      }
     } finally {
       setSubmitting(false);
     }

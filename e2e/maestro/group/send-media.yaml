@@ -1,0 +1,67 @@
+# Step: in the open chat, send the first ${KIND} (sticker | gif) from the
+# composer's emoji panel, then wait for our own bubble below the marker text
+# ${FENCE}. Its part is ${PART}: `sticker` for a sticker, `media` for a GIF;
+# on iOS its label ${LABEL} (see expect-media.yaml).
+appId: net.jewelchat.app
+---
+# Foreground the app (keeps its screen): a phone may have slept since.
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+# The emoji button sits in the composer row, which an open Android keyboard
+# hides from Maestro (see tap-send.yaml).
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.emoji"
+    commands:
+      - hideKeyboard
+      - waitForAnimationToEnd:
+          timeout: 1500
+# The panel may still be open from the previous send (it closes on send,
+# but don't rely on it).
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.panel"
+    commands:
+      - tapOn:
+          id: "chat-detail.composer.emoji"
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail.composer.panel"
+    timeout: 5000
+- tapOn:
+    id: "chat-detail.composer.panel.tab.${KIND}"
+# Trending items come from Klipy over the network.
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail.composer.panel.item.0"
+    timeout: 20000
+- takeScreenshot: ${KIND}-panel
+- tapOn:
+    id: "chat-detail.composer.panel.item.0"
+# Our own bubble below the marker (by label on iOS, see expect-media.yaml).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail\\.message\\..*\\.${PART}"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail\\.message\\.[^.]+"
+            text: "(?is)${LABEL}\\b.*"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          timeout: 15000
+- takeScreenshot: ${KIND}-sent

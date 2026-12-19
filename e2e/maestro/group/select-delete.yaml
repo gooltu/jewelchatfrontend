@@ -14,14 +14,27 @@ appId: net.jewelchat.app
     commands:
       - tapOn:
           id: "android:id/button1"
+# iOS drops a tap made while the alert is still animating in: wait, and tap
+# again while it's showing.
 - runFlow:
     when:
       platform: iOS
     commands:
-      - tapOn:
-          text: "Delete"
-          rightOf:
-            text: "Cancel"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - repeat:
+          while:
+            visible: "Delete ${COUNT} messages\\?"
+          times: 3
+          commands:
+            # Below the alert's message: the selection bar's trash button is
+            # also labelled "Delete" and is right of "Cancel" too.
+            - tapOn:
+                text: "Delete"
+                below:
+                  text: "(?i).*only deletes them from this device.*"
+            - waitForAnimationToEnd:
+                timeout: 1500
 - extendedWaitUntil:
     notVisible:
       id: "chat-detail.selection"

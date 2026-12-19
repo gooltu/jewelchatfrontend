@@ -35,7 +35,18 @@ export type TabParamList = {
 export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   App: NavigatorScreenParams<TabParamList>;
-  ChatDetail: { chatRoomJid: string; title: string; isGroup: boolean };
+  ChatDetail: {
+    chatRoomJid: string;
+    title: string;
+    isGroup: boolean;
+    /**
+     * Set by ForwardMessageScreen when it returns here after forwarding:
+     * how many chats the messages went to. `forwardedAt` makes each forward
+     * a new value, so forwarding to the same count twice shows the toast again.
+     */
+    forwardedCount?: number;
+    forwardedAt?: number;
+  };
   SelectContact: undefined;
   ContactProfile: { name: string | null; phone: number | null };
   /**

@@ -1,0 +1,26 @@
+# Group suite step: in the open group chat (as owner), remove member ${MEMBER}
+# (JID node) from Group Info; ${COUNT} members remain. Tapping the row opens
+# the member sheet; "Remove member" closes it. Returns to the chat.
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: open-group-info.yaml
+    env: { COUNT: "${BEFORE}" }
+- scrollUntilVisible:
+    element: { id: "group-info.member.${MEMBER}" }
+    timeout: 20000
+- tapOn:
+    id: "group-info.member.${MEMBER}"
+- tapOn:
+    id: "group-info.member-sheet.remove"
+- extendedWaitUntil:
+    visible:
+      id: "group-info.member-count"
+      text: "${COUNT} members"
+    timeout: 15000
+- assertNotVisible:
+    id: "group-info.member.${MEMBER}"
+- assertNotVisible:
+    id: "group-info.error"
+- tapOn:
+    id: "group-info.header.back"

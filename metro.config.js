@@ -41,4 +41,15 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolveContext.resolveRequest(resolveContext, moduleName, platform);
 };
 
+// Claude Code worktrees live under .claude/worktrees inside this folder. Each is
+// a full copy of the app (its own package.json and src/), and a change in one
+// made Metro reload the running app mid-E2E. Keep Metro out of them.
+const worktreesDir = path.join(projectRoot, '.claude', 'worktrees');
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const existingBlockList = config.resolver.blockList;
+config.resolver.blockList = [
+  ...(Array.isArray(existingBlockList) ? existingBlockList : existingBlockList ? [existingBlockList] : []),
+  new RegExp(`^${escapeRegExp(worktreesDir)}(/.*)?$`),
+];
+
 module.exports = config;

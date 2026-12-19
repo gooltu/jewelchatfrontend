@@ -63,6 +63,7 @@ All numbers are reserved test numbers (`90000000NN`); the server accepts OTP
 | Emulator bots alice, bob, cara (in the emulator's phonebook) | 05–07 |
 | Simulator bots dan, eve, finn (in the simulator's phonebook) | 11–13 |
 | Strangers (never in a phonebook): emu / ios | 08–10 / 14–16 |
+| Crowd bots for G17 (first five in the phonebook as "E2E Crowd01"–"05", the rest never): emu / ios | 17–35 / 36–54 |
 | Sign-up accounts (go through Name + Referral every run): emu / ios | 98, 96 / 99, 97 |
 | Unknown referrer (must stay unregistered) | 89 |
 
@@ -128,6 +129,9 @@ bot server and its own bots and strangers), then `scripts/run-cross-app.sh`
 (the two apps together, plus bots). Each case is one Maestro flow; logs,
 screenshots and the hierarchy dumps go to `e2e/.out/emu-suite/<platform>/<case>/`.
 
+With both devices already signed in, `E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh`
+runs only X08–X10 (they set up their own group; X01–X07 build on each other).
+
 Platform notes:
 - iOS simulator: airplane mode and the system Contacts form don't exist, so
   `android-only` cases (B07, D18, U04 and G12's offline half) are not run there.
@@ -148,9 +152,9 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
 | 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue), long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
-| Groups (G) | G01–G17 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), multi-select forward out of a group in order + delete |
+| Groups (G) | G01–G18 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18) |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
-| Cross-app (X) | X01–X07 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot |
+| Cross-app (X) | X01–X10 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot. X08–X10: the emulator owns a group and adds a member, makes one an owner, and removes one; the simulator's Group Info shows each change, and the removed member's messages no longer arrive |
 | Weekly (P) | P01–P05 | Real push notification opens the chat, Samsung network drop, real keyboard, four-device group smoke, Pixel ↔ simulator 1:1 with offline |
 
 ## Writing a flow

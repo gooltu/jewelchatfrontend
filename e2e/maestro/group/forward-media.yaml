@@ -1,0 +1,85 @@
+# Step: in the open chat, forward the ${PART} bubble (`sticker` | `media`)
+# that sits below the marker text ${FENCE} to the conversation whose row
+# matches ${TARGET} (on iOS the bubble labelled ${LABEL}). The caller makes
+# sure only one bubble of that kind is below it.
+appId: net.jewelchat.app
+---
+# Foreground the app (keeps its screen): a phone may have slept since.
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+# Only when it's open: on Android hideKeyboard is a Back press, which with
+# no keyboard up leaves the chat (see forward.yaml).
+- runFlow:
+    when:
+      notVisible:
+        id: "chat-detail.composer.input"
+    commands:
+      - hideKeyboard
+# iOS: the composer stays visible with the keyboard up, so the check above
+# never fires there, but the keyboard still shrinks the list and the bubble
+# under the marker ends up behind it (Maestro still calls it visible, and the
+# long-press lands on the composer). hideKeyboard is safe on iOS.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - hideKeyboard
+      - waitForAnimationToEnd:
+          timeout: 1500
+# Newer messages may have pushed the marker above the fold: bring it to the
+# middle so the bubble under it is on screen too.
+- scrollUntilVisible:
+    element:
+      id: "chat-detail\\.message\\..*\\.text"
+      text: "(?i)${FENCE}"
+    direction: UP
+    centerElement: true
+    timeout: 15000
+- repeat:
+    while:
+      notVisible:
+        id: "chat-detail.selection.forward"
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - longPressOn:
+                id: "chat-detail\\.message\\..*\\.${PART}"
+                below:
+                  id: "chat-detail\\.message\\..*\\.text"
+                  text: "(?i)${FENCE}"
+      # iOS: by the bubble's label (see expect-media.yaml).
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - longPressOn:
+                id: "chat-detail\\.message\\.[^.]+"
+                text: "(?is)${LABEL}\\b.*"
+                below:
+                  id: "chat-detail\\.message\\..*\\.text"
+                  text: "(?i)${FENCE}"
+      - waitForAnimationToEnd:
+          timeout: 2000
+# Exactly one selected, and it's a media bubble: no Copy.
+- assertVisible:
+    id: "chat-detail.selection.count"
+    text: "1"
+- assertNotVisible:
+    id: "chat-detail.selection.copy"
+- tapOn:
+    id: "chat-detail.selection.forward"
+- runFlow:
+    file: forward-pick.yaml
+    env:
+      TARGET: ${TARGET}
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail.toast.forwarded"
+    timeout: 4000
+- takeScreenshot: forwarded-toast
+- tapOn:
+    id: "chat-detail.toast.forwarded.dismiss"
+    optional: true

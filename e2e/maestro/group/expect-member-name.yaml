@@ -1,0 +1,9 @@
+# Group suite step: on Group Info, scroll up to bot ${MEMBER}'s row and check it
+# shows ${NAME} (a phonebook name, possibly followed by the number).
+appId: net.jewelchat.app
+---
+- scrollUntilVisible:
+    element: { id: "group-info.member.${output.bots[MEMBER].userId}.name" }
+    direction: UP
+    timeout: 20000
+- assertVisible: { id: "group-info.member.${output.bots[MEMBER].userId}.name", text: "(?i).*${NAME}.*" }
