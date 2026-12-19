@@ -747,7 +747,7 @@ function opts(b) {
 function startHttp() {
   // Game control (admin API) for the game suite: see gameAdmin.mjs.
   Object.assign(routes, gameRoutes({ cfg, getDevice: () => device, HttpError, log }));
-  // Random message content (sizes, emoji, stickers/GIFs): see content.mjs.
+  // Random message content (sizes): see content.mjs.
   Object.assign(routes, contentRoutes({ getBot, resolveTo, roomOf, getDevice: () => device, HttpError, log }));
   // iOS 27 records "Continue" on the contacts prompt as limited access, with
   // no contacts shared, so the seeded phonebook stays invisible to the app.

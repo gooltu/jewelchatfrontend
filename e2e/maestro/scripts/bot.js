@@ -29,7 +29,7 @@
 //
 // Random content (e2e/bot/content.mjs, routes in e2e/bot/contentRoutes.mjs):
 // `content`, `send-random`, `burst-random`, `group-send-random`,
-// `group-burst-random` take LABEL (+ INDEX / COUNT, SIZES, TYPED, MEDIA,
+// `group-burst-random` take LABEL (+ INDEX / COUNT, SIZES, TYPED,
 // TAIL_COUNT, TAIL_SIZES); the run id is added from output.runId. The
 // generated message lands on output.content (a list: output.contents), each
 // { marker, pattern, anywhere, text, bucket, kind }. Match bubbles on
@@ -134,7 +134,6 @@ var body = {
   index: opt('INDEX'),
   sizes: opt('SIZES'),
   typed: opt('TYPED'),
-  media: opt('MEDIA'),
   marker: opt('MARKER'),
   tailCount: opt('TAIL_COUNT'),
   tailSizes: opt('TAIL_SIZES'),

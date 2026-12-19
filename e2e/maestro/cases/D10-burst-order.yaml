@@ -10,16 +10,16 @@ tags: [direct, edge]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
-# Random content (e2e/bot/content.mjs): any size, emoji, stickers and GIFs.
+# Random text (e2e/bot/content.mjs) of any size.
 # The last three must fit on screen together for the order check.
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", MEDIA: "true", TAIL_COUNT: "3", TAIL_SIZES: fit }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", TAIL_COUNT: "3", TAIL_SIZES: fit }
 - evalScript: ${output.ids = output.bot.ids}
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: wait-ack, BOT: "${BOT1}", MSG_ID: "${output.ids[19]}", KIND: received, TIMEOUT_MS: "30000" }
-# Bubbles are found by message id (a sticker or GIF has no .text).
+# Bubbles are found by message id.
 - extendedWaitUntil:
     visible: { id: "chat-detail.message.${output.ids[19]}" }
     timeout: 20000

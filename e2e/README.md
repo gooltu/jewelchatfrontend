@@ -205,7 +205,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 ## Random message content
 
 Most cases used to send one short line ("Hello <runId>"). Cases whose point
-isn't a particular text now send random messages of every size and kind, so
+isn't a particular text now send random messages of every size, so
 bubbles of all shapes get exercised. One generator does it:
 `bot/content.mjs` (unit tests: `bot/content.test.mjs`, run by
 `npm run e2e:test-tools`). The bot server uses it for what the bots send, and
@@ -230,47 +230,31 @@ only its start is on screen. `(\D.*)?` keeps `Pick 1-1` from matching
 | `lines` | 2–4 sentences, 120–300 characters, wraps | bots, device |
 | `multiline` | 2–8 lines with newlines (some blank) | bots |
 | `long` | 900–1600 characters in paragraphs; collapses behind "Show more" (device: one 780–900 character paragraph) | bots, device (rarely: slow to type) |
-| `emoji` | marker + 1–6 emoji (skin tones, ZWJ families, flags) | bots |
-| `sticker` / `gif` | the same stanza the app sends: `msgtype` 1/2, body "Sticker"/"GIF", `<media link thumbnail/>` with a Klipy URL | bots, when the case allows (`MEDIA: "true"`) |
 
-30% of bot `line`/`lines`/`multiline`/`long` texts also get 1–3 emoji mixed in.
-`SIZES` narrows the buckets: a list (`word,line`) or a profile, `all`, `fit`
-(`word,line,lines,emoji`: three fit on one screen, for cases that select,
-compare or tap several bubbles) or `compact` (`word,line,emoji`).
+Random content is plain text only: no emoji, stickers or GIFs, only the
+length varies. `SIZES` narrows the buckets: a list (`word,line`) or a profile,
+`all`, `fit` (`word,line,lines`: three fit on one screen, for cases that
+select, compare or tap several bubbles) or `compact` (`word,line`).
 
-**Device-typed text is ASCII on one line.** Maestro's `inputText` can't type
-emoji on Android (it goes through adb input), and a newline isn't a reliable
-way to get a line break into the composer on either platform. iOS's simulator
-can type emoji through XCTest, but one rule for both keeps the platforms
-comparable, so emoji, multi-line text, stickers and GIFs come from the bots.
-The text also avoids what the iOS keyboard rewrites (apostrophes, quotes,
-double spaces, lowercase sentence starts).
-
-**Stickers and GIFs.** The app renders a sticker/GIF straight from the URL in
-`<media link>`, so a bot can send one with any public image URL. The bot server
-takes `E2E_STICKER_URLS` / `E2E_GIF_URLS` (comma lists), or loads Klipy's
-trending feed with the app's own key (`EXPO_PUBLIC_KLIPY_API_KEY`, from the
-environment or the repo's `.env.local`). Without either, messages are text
-only, and `bot.log` says so. They're only mixed into cases that find bubbles
-by message id (a sticker has no `.text` element). The group routes take
-`MEDIA` too (see "Message kind in groups" below), but no group case uses it
-yet. The device doesn't pick stickers or GIFs in any flow yet.
+**Device-typed text is on one line.** A newline isn't a reliable way to get a
+line break into the composer on either platform, so multi-line text comes from
+the bots. The text also avoids what the iOS keyboard rewrites (apostrophes,
+quotes, double spaces, lowercase sentence starts).
 
 **Seed and replay.** `npm run e2e:emu` picks one seed for the whole run,
 prints it (`▸ message content seed: …`) and passes it to every bot server. A
 message depends only on (seed, label, index, options), not on the run id or on
 what ran before it, so
 `E2E_CONTENT_SEED=<seed> E2E_ONLY=<case> npm run e2e:emu` gets the failed
-case's messages back exactly. (Sticker/GIF URLs come from Klipy's live
-trending list, so the picked index replays, the URL may not.) A standalone bot
-server picks its own seed and logs it.
+case's messages back exactly. A standalone bot server picks its own seed and
+logs it.
 
 **Logs.** Each generated message is logged in `bot.log` (`[content] Burst
-1734-4 long 1183ch/7l collapses emoji (burst alice)`), appended with its text to
+1734-4 long 1183ch/7l collapses (burst alice)`), appended with its text to
 `e2e/.out/emu-suite/<platform>/content.jsonl`, and saved per case to
 `<case>/content.json`. When a case fails, the runner prints a one-line summary
-(`content seed 123: 20 messages: 6 line, 4 lines, 3 long (2 collapsed), 1
-sticker; 5 with emoji`) and adds it to the report note.
+(`content seed 123: 20 messages: 6 line, 4 lines, 3 long (2 collapsed), 7
+word`) and adds it to the report note.
 
 **In a flow** (`maestro/scripts/bot.js` adds the run id itself):
 
@@ -282,7 +266,7 @@ sticker; 5 with emoji`) and adds it to the report note.
     visible: { id: "chat-detail\\.message\\..*\\.text", text: "${output.content.pattern}" }
 - runScript:   # 20 back to back; output.contents[i]; the last 3 short enough to compare on screen
     file: ../scripts/bot.js
-    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", MEDIA: "true", TAIL_COUNT: "3", TAIL_SIZES: fit }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", TAIL_COUNT: "3", TAIL_SIZES: fit }
 - runFlow:     # the device types one (ASCII, one line); waits until the bot has it
     file: ../subflows/send-random-from-device.yaml
     env: { BOT: "${BOT1}", LABEL: "Mine", SIZES: fit }
@@ -299,8 +283,8 @@ device), `send-random`, `burst-random`, `group-send-random`,
 as `TEXT` to the `group/` step flows (`select-start`, `forward`, `star`, …):
 they already treat `TEXT` as a regex.
 
-Cases on random content: D10 (burst, all sizes + stickers/GIFs), D18 (offline
-queue, typed), D21 (forward to two, typed), D22 (background catch-up, + media),
+Cases on random content: D10 (burst, all sizes), D18 (offline
+queue, typed), D21 (forward to two, typed), D22 (background catch-up),
 D25–D27 (multi-select, `fit`), G12 (group catch-up), G14 (interleaved burst),
 G15 (forward in/out of a group) and cross-app X02, X03's quote, X05, X06
 (typed, `fit`: `group/send.yaml` checks the sender's bubble by its whole text).
@@ -400,8 +384,7 @@ Not fixed:
   the same, and G15 now checks the forwarded flag on a message forwarded into
   a group. Not run on a device yet.
 - Media (photo/video/voice) isn't covered: the bots can't upload to S3.
-  Stickers and GIFs are covered bot → device (random content, above); the
-  device never picks one in a flow.
+  Stickers and GIFs aren't covered either: random content is text only.
 - Multi-select Copy is only checked for being offered (D25): Maestro can't
   read the device clipboard.
 - Dev builds show React Native's LogBox (the warning toast and the full-screen

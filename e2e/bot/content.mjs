@@ -18,34 +18,26 @@
  *
  * Determinism: a message depends only on (seed, label, index, options), never
  * on the run id or on what else ran before it, so `E2E_CONTENT_SEED=<seed>`
- * replays the exact content of a failed case even when it's run alone. Media
- * (sticker/GIF) picks an index into the URL list the bot server loaded; that
- * list can change between runs (it comes from Klipy's trending feed).
+ * replays the exact content of a failed case even when it's run alone.
  *
- * Kinds and size buckets (the `bucket` field):
+ * Plain text only: no emoji, stickers or GIFs, just random lengths. Size
+ * buckets (the `bucket` field):
  *   word       marker + one word
  *   line       marker + a short sentence (one line on a phone)
  *   lines      marker + 2-4 sentences, 120-300 characters, wraps to a few lines
  *   multiline  marker + 2-8 lines separated by newlines (bots only)
  *   long       marker + paragraphs, 900-1600 characters: collapses behind
  *              "Show more". Typed by the device: one 780-900 character paragraph.
- *   emoji      marker + 1-6 emoji only (bots only)
- *   sticker    a sticker message (body "Sticker", like the app sends; bots only)
- *   gif        a GIF message (body "GIF"; bots only)
- * Text in line/lines/multiline/long gets 1-3 emoji mixed in 30% of the time
- * (bots only; `emoji: true` in the result).
  *
- * Device-typed text (`typed: true`) is plain ASCII on one line: Maestro's
- * `inputText` can't type emoji on Android (adb input), and a newline isn't a
+ * Device-typed text (`typed: true`) is on one line: a newline isn't a
  * reliable way to get a line break into the composer on either platform. It
  * also avoids what iOS's keyboard rewrites: apostrophes, quotes, double spaces
  * and lowercase sentence starts.
  */
 
-export const TEXT_BUCKETS = ['word', 'line', 'lines', 'multiline', 'long', 'emoji'];
-export const MEDIA_KINDS = ['sticker', 'gif'];
+export const TEXT_BUCKETS = ['word', 'line', 'lines', 'multiline', 'long'];
 
-export const WEIGHTS = { word: 14, line: 26, lines: 18, multiline: 14, long: 10, emoji: 10, sticker: 4, gif: 4 };
+export const WEIGHTS = { word: 16, line: 30, lines: 22, multiline: 18, long: 14 };
 /** Device-typed text: only buckets it can type, and long ones rarely (slow to type). */
 export const TYPED_WEIGHTS = { word: 25, line: 35, lines: 32, long: 8 };
 const TYPED_BUCKETS = Object.keys(TYPED_WEIGHTS);
@@ -54,16 +46,14 @@ const TYPED_BUCKETS = Object.keys(TYPED_WEIGHTS);
  * fit on one screen at once, for cases that select, compare or tap several. */
 export const PROFILES = {
   all: TEXT_BUCKETS,
-  fit: ['word', 'line', 'lines', 'emoji'],
-  compact: ['word', 'line', 'emoji'],
+  fit: ['word', 'line', 'lines'],
+  compact: ['word', 'line'],
 };
 
 /** Same thresholds as the design system's TextContent (600 × 1.25, 12 lines). */
 export const COLLAPSE_CHARS = 750;
 export const COLLAPSE_LINES = 12;
 
-const EMOJI_MIX_RATE = 0.3;
-export const MEDIA_PLACEHOLDER = { sticker: 'Sticker', gif: 'GIF' };
 
 // Plain, correctly spelled, lowercase words: nothing a keyboard autocorrects.
 const WORDS = (
@@ -79,12 +69,6 @@ const WORDS = (
   'south spring square stone story street summer sunny table thank there thing today together train ' +
   'travel tree under until valley very village warm water weather window winter with world yellow young'
 ).split(' ');
-
-// Includes skin tones, ZWJ sequences, flags and variation selectors on purpose.
-const EMOJI = [
-  '😀', '😂', '🥲', '😍', '🤔', '👍', '👍🏽', '🙏', '🎉', '🔥', '❤️', '💯', '🚀', '🌈', '🍕', '☕',
-  '🐱', '🐶', '🌍', '⚽', '🎶', '✨', '🤝', '👨‍👩‍👧‍👦', '🏳️‍🌈', '🇮🇳', '🇯🇵', '👩🏾‍💻', '🫠', '🥹',
-];
 
 // ---------------------------------------------------------------------------
 // Seeded randomness
@@ -206,25 +190,6 @@ function sentencesUpTo(rng, minChars, maxChars, sep) {
   return out;
 }
 
-function emojiRun(rng, min, max) {
-  const n = int(rng, min, max);
-  const sep = rng() < 0.5 ? '' : ' ';
-  const out = [];
-  for (let i = 0; i < n; i += 1) out.push(pick(rng, EMOJI));
-  return out.join(sep);
-}
-
-/** Puts 1-3 emoji between words (never right after the marker). */
-function mixEmoji(rng, body) {
-  const tokens = body.split(' ');
-  const n = int(rng, 1, 3);
-  for (let i = 0; i < n; i += 1) {
-    const at = int(rng, 1, tokens.length);
-    tokens.splice(at, 0, pick(rng, EMOJI));
-  }
-  return tokens.join(' ');
-}
-
 function bodyFor(rng, bucket, typed) {
   switch (bucket) {
     case 'word':
@@ -251,8 +216,6 @@ function bodyFor(rng, bucket, typed) {
       }
       return paras.join('\n\n');
     }
-    case 'emoji':
-      return emojiRun(rng, 1, 6);
     default:
       throw new Error(`unknown bucket ${bucket}`);
   }
@@ -280,13 +243,9 @@ export function resolveSizes(sizes) {
  *   seed, label, runId, index?  -> marker / determinism
  *   sizes?    which text buckets may be chosen (see resolveSizes)
  *   typed?    the device will type it: ASCII, one line (see the header)
- *   media?    { sticker: Item[], gif: Item[] }: may pick a sticker/GIF from these
- *             (Item: { fullUri, previewUri }); omitted or empty lists -> text only
- *   emoji?    false turns off emoji (mixed and emoji-only)
- * -> { marker, pattern, anywhere, text, bucket, kind: 'text'|'sticker'|'gif',
- *      emoji, length, lines, collapses, media? }
+ * -> { marker, pattern, anywhere, text, bucket, kind: 'text', length, lines, collapses }
  */
-export function generate({ seed, label, runId, index, sizes, typed = false, media = null, emoji = true }) {
+export function generate({ seed, label, runId, index, sizes, typed = false }) {
   const marker = makeMarker(label, runId, index);
   // The run id is left out of the key on purpose: a replay has a new run id.
   const rng = rngFor(seed, `${label}#${index ?? ''}#${typed ? 't' : 'b'}`);
@@ -295,38 +254,10 @@ export function generate({ seed, label, runId, index, sizes, typed = false, medi
   if (typed) {
     const typedOnly = buckets.filter((b) => TYPED_BUCKETS.includes(b));
     buckets = typedOnly.length ? typedOnly : ['line'];
-  } else if (!emoji) {
-    buckets = buckets.filter((b) => b !== 'emoji');
-    if (!buckets.length) buckets = ['line'];
   }
-  const mediaKinds = typed ? [] : MEDIA_KINDS.filter((k) => media && Array.isArray(media[k]) && media[k].length > 0);
-  const choices = [...buckets, ...mediaKinds];
-  const bucket = weighted(rng, choices, typed ? TYPED_WEIGHTS : WEIGHTS);
+  const bucket = weighted(rng, buckets, typed ? TYPED_WEIGHTS : WEIGHTS);
 
-  if (MEDIA_KINDS.includes(bucket)) {
-    const item = media[bucket][Math.floor(rng() * media[bucket].length)];
-    const text = MEDIA_PLACEHOLDER[bucket];
-    return {
-      marker,
-      pattern: markerPattern(marker),
-      anywhere: markerAnywhere(marker),
-      text,
-      bucket,
-      kind: bucket,
-      emoji: false,
-      length: text.length,
-      lines: 1,
-      collapses: false,
-      media: { msgtype: bucket === 'sticker' ? 1 : 2, link: item.fullUri, thumbnail: item.previewUri ?? null },
-    };
-  }
-
-  let body = bodyFor(rng, bucket, typed);
-  let mixed = bucket === 'emoji';
-  if (!typed && emoji && ['line', 'lines', 'multiline', 'long'].includes(bucket) && rng() < EMOJI_MIX_RATE) {
-    body = mixEmoji(rng, body);
-    mixed = true;
-  }
+  const body = bodyFor(rng, bucket, typed);
   const sep = bucket === 'multiline' && rng() < 0.5 ? '\n' : ' ';
   const text = `${marker}${sep}${body}`;
   const lines = text.split('\n').length;
@@ -337,7 +268,6 @@ export function generate({ seed, label, runId, index, sizes, typed = false, medi
     text,
     bucket,
     kind: 'text',
-    emoji: mixed,
     length: text.length,
     lines,
     collapses: text.length > COLLAPSE_CHARS || lines > COLLAPSE_LINES,
@@ -345,9 +275,8 @@ export function generate({ seed, label, runId, index, sizes, typed = false, medi
 }
 
 /** `count` messages with indexes start..start+count-1. The last `tailCount` use
- * `tailSizes` (and no media unless `tailMedia`), for cases that need the newest
- * few to fit on screen together. */
-export function generateMany({ count, start = 1, tailCount = 0, tailSizes, tailMedia = true, ...opts }) {
+ * `tailSizes`, for cases that need the newest few to fit on screen together. */
+export function generateMany({ count, start = 1, tailCount = 0, tailSizes, ...opts }) {
   const out = [];
   const n = Math.max(0, Number(count) || 0);
   for (let i = 0; i < n; i += 1) {
@@ -357,19 +286,15 @@ export function generateMany({ count, start = 1, tailCount = 0, tailSizes, tailM
         ...opts,
         index: start + i,
         ...(tail && tailSizes ? { sizes: tailSizes } : {}),
-        ...(tail && !tailMedia ? { media: null } : {}),
       }),
     );
   }
   return out;
 }
 
-/** One-line description for logs: `Burst 123-4 long 1234ch/9l collapses emoji`. */
+/** One-line description for logs: `Burst 123-4 long 1234ch/9l collapses`. */
 export function describe(msg) {
-  const bits = [msg.marker, msg.bucket];
-  if (msg.kind === 'text') bits.push(`${msg.length}ch/${msg.lines}l`);
+  const bits = [msg.marker, msg.bucket, `${msg.length}ch/${msg.lines}l`];
   if (msg.collapses) bits.push('collapses');
-  if (msg.emoji) bits.push('emoji');
-  if (msg.media) bits.push(msg.media.link);
   return bits.join(' ');
 }

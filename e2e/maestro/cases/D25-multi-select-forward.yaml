@@ -16,8 +16,7 @@ tags: [direct]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
-# Random text short enough that all three fit on screen. No stickers/GIFs:
-# Copy is only offered for an all-text selection.
+# Random text short enough that all three fit on screen.
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "3", LABEL: "Pick", SIZES: fit }

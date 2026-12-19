@@ -1,8 +1,7 @@
 # Types a random message into the open chat and sends it, then waits until
 # bot ${BOT} receives it. ${LABEL} names its marker (`<LABEL> <runId>`), ${SIZES}
 # picks the size buckets (`all`, `fit`, or a list such as `word,line`; see
-# e2e/bot/content.mjs). Device-typed text is ASCII on one line (Maestro can't
-# type emoji on Android). Leaves the message on output.content (match it with
+# e2e/bot/content.mjs). Device-typed text is on one line. Leaves the message on output.content (match it with
 # output.content.pattern) and the device's message id in output.bot.id.
 appId: net.jewelchat.app
 ---

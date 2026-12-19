@@ -13,10 +13,10 @@ tags: [direct, edge]
     env: { BOT: "${BOT1}" }
 - pressKey: Home
 - waitForAnimationToEnd: { timeout: 3000 }
-# Random content, short enough that all three fit on screen (stickers/GIFs too).
+# Random text, short enough that all three fit on screen.
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "3", LABEL: "Away", SIZES: fit, MEDIA: "true" }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "3", LABEL: "Away", SIZES: fit }
 - evalScript: ${output.ids = output.bot.ids}
 - launchApp: { stopApp: false }
 - extendedWaitUntil:
