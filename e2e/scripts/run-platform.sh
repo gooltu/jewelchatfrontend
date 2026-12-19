@@ -46,8 +46,11 @@ STRANGER_SPEC="s1:${STRANGER_NUMS[0]},s2:${STRANGER_NUMS[1]},s3:${STRANGER_NUMS[
 echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers)"
 # E2E_IOS_SIM lets the grant-contacts route give the app full contacts access
 # on the simulator (subflows/allow-contacts.yaml).
+# Every random message the bots send or the flows type (e2e/bot/content.mjs) is
+# logged to content.jsonl, and per case to <case>/content.json.
+: >"$OUT/content.jsonl"
 E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC" \
-  E2E_IOS_SIM="$([[ "$PLATFORM" == ios ]] && echo "$DEV")" \
+  E2E_IOS_SIM="$([[ "$PLATFORM" == ios ]] && echo "$DEV")" E2E_CONTENT_LOG="$OUT/content.jsonl" \
   node e2e/bot/server.mjs >"$OUT/bot.log" 2>&1 &
 BOT_PID=$!
 # The game suite's test gift is public while enabled: switch it off however the
@@ -147,6 +150,13 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
     if [[ "$KNOWN" == 1 ]]; then STATUS=xfail; NOTE="known issue"; else STATUS=failed; NOTE=$(grep -m1 -E "FAILED|Assertion|Error|does not exist" "$LOG" | cut -c1-160); fi
   fi
   DUR=$(( ($(date +%s) - START) * 1000 ))
+  # The random messages this case used, and on a failure what kinds they were.
+  mkdir -p "$DIR"
+  curl -sf "http://127.0.0.1:$PORT/content-log?since=$((START * 1000))" >"$DIR/content.json" 2>/dev/null </dev/null || rm -f "$DIR/content.json"
+  if [[ "$STATUS" == failed && -s "$DIR/content.json" ]]; then
+    CONTENT=$(node e2e/bot/contentSummary.mjs "$DIR/content.json" 2>/dev/null </dev/null)
+    [[ -n "$CONTENT" ]] && { NOTE="${NOTE:+$NOTE; }$CONTENT"; echo "    $CONTENT"; }
+  fi
   SHOT=$(find "$DIR" -name '*.png' 2>/dev/null </dev/null | sort | tail -1)
   record "$ID" --status "$STATUS" --duration "$DUR" --log "$LOG" ${SHOT:+--shot "$SHOT"} ${NOTE:+--note "$NOTE"}
   echo "$ID $STATUS" >>"$RESULTS"

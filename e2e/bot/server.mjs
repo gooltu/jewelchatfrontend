@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto';
 // SASL-PLAIN-only build of @xmpp/client — see plainClient.cjs for why.
 import plainClientPkg from './plainClient.cjs';
 import { gameRoutes } from './gameAdmin.mjs';
+import { contentRoutes } from './contentRoutes.mjs';
 
 const { plainClient: xmppClient, xml } = plainClientPkg;
 
@@ -724,6 +725,8 @@ function opts(b) {
 function startHttp() {
   // Game control (admin API) for the game suite: see gameAdmin.mjs.
   Object.assign(routes, gameRoutes({ cfg, getDevice: () => device, HttpError, log }));
+  // Random message content (sizes, emoji, stickers/GIFs): see content.mjs.
+  Object.assign(routes, contentRoutes({ getBot, resolveTo, roomOf, getDevice: () => device, HttpError, log }));
   // iOS 27 records "Continue" on the contacts prompt as limited access, with
   // no contacts shared, so the seeded phonebook stays invisible to the app.
   // Grant full access on the simulator under test (no-op on Android).
@@ -753,7 +756,7 @@ function startHttp() {
       for await (const chunk of req) raw += chunk;
       const body = raw ? JSON.parse(raw) : {};
       if (key !== 'POST /drop' && body.bot && bots.has(body.bot)) await bots.get(body.bot).ensureOnline();
-      reply(200, (await handler(body)) ?? { ok: true });
+      reply(200, (await handler(body, new URL(req.url, 'http://127.0.0.1').searchParams)) ?? { ok: true });
     } catch (err) {
       log('http', key, 'failed:', err.message);
       reply(err.status ?? 500, { error: err.message });

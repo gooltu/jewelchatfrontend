@@ -23,23 +23,27 @@ tags: [group, edge]
       - waitForAnimationToEnd: { timeout: 3000 }
       - runScript:
           file: ../scripts/bot.js
-          env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@main", TEXT: "While offline ${output.runId}" }
+          env: { ACTION: group-send-random, BOT: "${BOT1}", ROOM: "@main", LABEL: "While offline" }
       - setAirplaneMode: disabled
       - extendedWaitUntil:
-          visible: { text: "While offline ${output.runId}" }
+          visible: { text: "${output.content.pattern}" }
           timeout: 60000
 - pressKey: Home
 - waitForAnimationToEnd: { timeout: 3000 }
+# Random text (group messages are text only: see e2e/bot/contentRoutes.mjs),
+# short enough that both fit on screen for the order check.
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@main", TEXT: "While away 1 ${output.runId}" }
+    env: { ACTION: group-send-random, BOT: "${BOT1}", ROOM: "@main", LABEL: "While away", INDEX: "1", SIZES: fit }
+- evalScript: ${output.away1 = output.content}
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-send, BOT: "${S1}", ROOM: "@main", TEXT: "While away 2 ${output.runId}" }
+    env: { ACTION: group-send-random, BOT: "${S1}", ROOM: "@main", LABEL: "While away", INDEX: "2", SIZES: fit }
+- evalScript: ${output.away2 = output.content}
 - launchApp: { stopApp: false }
 - extendedWaitUntil:
-    visible: { text: "While away 2 ${output.runId}" }
+    visible: { text: "${output.away2.pattern}" }
     timeout: 45000
 - assertVisible:
-    text: "While away 1 ${output.runId}"
-    above: { text: "While away 2 ${output.runId}" }
+    text: "${output.away1.pattern}"
+    above: { text: "${output.away2.pattern}" }

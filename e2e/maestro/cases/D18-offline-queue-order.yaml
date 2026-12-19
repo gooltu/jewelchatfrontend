@@ -10,16 +10,21 @@ tags: [direct, edge, android-only]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
+# Three random device-typed messages (ASCII, one line, any length).
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: content, LABEL: "Queued", COUNT: "3", TYPED: "true" }
+- evalScript: ${output.queued = output.contents}
 - setAirplaneMode: enabled
 - waitForAnimationToEnd: { timeout: 3000 }
 - runFlow: ../subflows/dismiss-logbox.yaml
 - tapOn: { id: "chat-detail.composer.input" }
 - waitForAnimationToEnd: { timeout: 2000 }
-- inputText: "Queued 1 ${output.runId}"
+- inputText: ${output.queued[0].text}
 - tapOn: { id: "chat-detail.composer.send" }
-- inputText: "Queued 2 ${output.runId}"
+- inputText: ${output.queued[1].text}
 - tapOn: { id: "chat-detail.composer.send" }
-- inputText: "Queued 3 ${output.runId}"
+- inputText: ${output.queued[2].text}
 - tapOn: { id: "chat-detail.composer.send" }
 - runScript:
     file: ../scripts/bot.js
@@ -27,9 +32,8 @@ tags: [direct, edge, android-only]
 - setAirplaneMode: disabled
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-message, BOT: "${BOT1}", CONTAINS: "Queued 3 ${output.runId}", TIMEOUT_MS: "60000" }
+    env: { ACTION: wait-marker, BOT: "${BOT1}", MARKER: "${output.queued[2].marker}", TIMEOUT_MS: "60000" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: inbox, BOT: "${BOT1}" }
-- evalScript: "${output.order = output.bot.inbox.filter(function (e) { return e.kind === 'message' && e.body.indexOf(output.runId) >= 0; }).map(function (e) { return e.body.split(' ')[1]; }).join(',')}"
-- assertTrue: ${output.order === '1,2,3'}
+    env: { ACTION: inbox-order, BOT: "${BOT1}", LABEL: "Queued" }
+- assertTrue: ${output.bot.order === '1,2,3'}

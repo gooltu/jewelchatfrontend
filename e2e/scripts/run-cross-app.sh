@@ -35,6 +35,15 @@ bot() { # bot <route> <json> -> prints response; fails the current case on error
   echo "$res"
 }
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)[process.argv[1]]))' "$1"; }
+# rnd <label>: random device-typed text (e2e/bot/content.mjs) -> $TXT, and the
+# regex that finds its bubble by marker -> $PAT. Logged in the bot log. Never
+# long: group/send.yaml checks the sender's bubble by its whole text, and a
+# long one is collapsed there.
+rnd() {
+  local r; r=$(bot content "{\"runId\":\"$RUN\",\"label\":\"$1\",\"typed\":true,\"sizes\":\"fit\"}") || exit 1
+  TXT=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).msg.text)' "$r")
+  PAT=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).msg.pattern)' "$r")
+}
 
 N1=${B1%%:*}; N2=${B2%%:*}; N3=${B3%%:*}
 IOS_JID=$(bot lookup "{\"phone\":\"$PHONE_IOS\"}" | json jid)
@@ -52,13 +61,14 @@ step ios expect-online
 case_end
 
 case_begin X02
-step ios send TEXT="$RUN hi emu"
-step emu expect-text TEXT="$RUN hi emu"
+rnd "Hi emu"; X02_PAT="$PAT"
+step ios send TEXT="$TXT"
+step emu expect-text TEXT="$PAT"
 case_end
 
 case_begin X03
-step emu reply QUOTE="$RUN hi emu" TEXT="$RUN emu reply"
-step ios expect-reply TEXT="$RUN emu reply" QUOTE="$RUN hi emu"
+step emu reply QUOTE="$X02_PAT" TEXT="$RUN emu reply"
+step ios expect-reply TEXT="$RUN emu reply" QUOTE="$X02_PAT"
 case_end
 
 case_begin X04
@@ -81,16 +91,18 @@ case_end
 case_begin X05
 airplane emu enable
 sleep 3
-step ios send TEXT="$RUN while emu offline"
+rnd "While emu offline"
+step ios send TEXT="$TXT"
 airplane emu disable
-step emu expect-text TEXT="$RUN while emu offline"
+step emu expect-text TEXT="$PAT"
 case_end
 
 case_begin X06
 step ios background
 sleep 2
-step emu send TEXT="$RUN while ios away"
-step ios expect-text TEXT="$RUN while ios away"
+rnd "While ios away"
+step emu send TEXT="$TXT"
+step ios expect-text TEXT="$PAT"
 case_end
 
 case_begin X07

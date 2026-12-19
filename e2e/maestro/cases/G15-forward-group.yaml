@@ -20,7 +20,8 @@ tags: [group]
     env: { PHONE: "${CC}${output.bots[BOT3].phone}" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@main", TEXT: "Share this ${output.runId}" }
+    env: { ACTION: group-send-random, BOT: "${BOT1}", ROOM: "@main", LABEL: "Share this" }
+- evalScript: ${output.share = output.content}
 - runFlow: ../subflows/to-chat-list.yaml
 - runFlow:
     file: ../subflows/wait-row.yaml
@@ -30,26 +31,29 @@ tags: [group]
     visible: { id: "chat-detail.composer.input" }
     timeout: 15000
 - extendedWaitUntil:
-    visible: { text: "Share this ${output.runId}" }
+    visible: { text: "${output.share.pattern}" }
     timeout: 20000
 - runFlow:
     file: ../group/forward.yaml
-    env: { TEXT: "Share this ${output.runId}", TARGET: "${BOT3_NAME}" }
+    env: { TEXT: "${output.share.pattern}", TARGET: "${BOT3_NAME}" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-message, BOT: "${BOT3}", CONTAINS: "Share this ${output.runId}", EXPECT_FORWARDED: "true" }
+    env: { ACTION: wait-marker, BOT: "${BOT3}", MARKER: "${output.share.marker}", EXPECT_FORWARDED: "true" }
+# Text only: a sticker would reach the group as a text bubble (msgtype is
+# stripped there, see e2e/bot/contentRoutes.mjs).
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: send, BOT: "${BOT3}", TEXT: "Into the group ${output.runId}" }
+    env: { ACTION: send-random, BOT: "${BOT3}", LABEL: "Into the group" }
+- evalScript: ${output.into = output.content}
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT3}" }
 - extendedWaitUntil:
-    visible: { text: "Into the group ${output.runId}" }
+    visible: { text: "${output.into.pattern}" }
     timeout: 20000
 - runFlow:
     file: ../group/forward.yaml
-    env: { TEXT: "Into the group ${output.runId}", TARGET: "Renamed" }
+    env: { TEXT: "${output.into.pattern}", TARGET: "Renamed" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-group-message, BOT: "${BOT1}", ROOM: "@main", CONTAINS: "Into the group ${output.runId}" }
+    env: { ACTION: wait-marker, BOT: "${BOT1}", ROOM: "@main", MARKER: "${output.into.marker}" }

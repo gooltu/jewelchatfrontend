@@ -36,6 +36,10 @@ fi
 export E2E_RUN_ID
 E2E_RUN_ID="$(node e2e/report/report.mjs start --title "Emulator tier ($PLATFORMS)" --suites "$SUITES")"
 REPORT_HTML="$PWD/e2e/.out/report/index.html"
+# One message-content seed for every bot server in this run (e2e/bot/content.mjs):
+# rerun with the same E2E_CONTENT_SEED to get the same random messages back.
+export E2E_CONTENT_SEED="${E2E_CONTENT_SEED:-$(node -e 'console.log(1 + Math.floor(Math.random() * 4294967294))')}"
+echo "▸ message content seed: $E2E_CONTENT_SEED (replay with E2E_CONTENT_SEED=$E2E_CONTENT_SEED)"
 echo "▸ live report: file://$REPORT_HTML"
 [[ -n "${E2E_OPEN_REPORT:-}" ]] && open "$REPORT_HTML"
 

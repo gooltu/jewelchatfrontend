@@ -27,6 +27,15 @@
 //   game-*               – game control through the admin API (e2e/bot/gameAdmin.mjs);
 //                          state lands on output.game, game-wait polls like wait-*
 //
+// Random content (e2e/bot/content.mjs, routes in e2e/bot/contentRoutes.mjs):
+// `content`, `send-random`, `burst-random`, `group-send-random`,
+// `group-burst-random` take LABEL (+ INDEX / COUNT, SIZES, TYPED, MEDIA,
+// TAIL_COUNT, TAIL_SIZES); the run id is added from output.runId. The
+// generated message lands on output.content (a list: output.contents), each
+// { marker, pattern, anywhere, text, bucket, kind }. Match bubbles on
+// `pattern`, never on the whole text. `wait-marker` (MARKER) and `inbox-order`
+// (LABEL -> output.bot.order "1,2,3") check what the bots received.
+//
 // `wait-*` actions poll in short slices until TIMEOUT_MS (default 20s), so a
 // slow reconnect never trips Maestro's own HTTP client timeout.
 
@@ -120,6 +129,16 @@ var body = {
   task: opt('TASK'),
   bombStatus: opt('BOMB_STATUS'),
   qty: opt('QTY'),
+  // Random content (contentRoutes.mjs)
+  label: opt('LABEL'),
+  index: opt('INDEX'),
+  sizes: opt('SIZES'),
+  typed: opt('TYPED'),
+  media: opt('MEDIA'),
+  marker: opt('MARKER'),
+  tailCount: opt('TAIL_COUNT'),
+  tailSizes: opt('TAIL_SIZES'),
+  runId: opt('RUN_ID') || (typeof output !== 'undefined' && output.runId) || undefined,
 };
 
 var result;
@@ -176,6 +195,10 @@ if (expectForwarded !== undefined && String(!!result.forwarded) !== String(expec
 }
 
 output.bot = result;
+// Random content: the message(s) a content route generated or sent.
+if (result && result.msgs) output.contents = result.msgs;
+if (result && result.msg) output.content = result.msg;
+else if (result && result.msgs) output.content = result.msgs[result.msgs.length - 1];
 // Game actions answer with the device's game state (scores, jewels by type, tasks).
 if (action.indexOf('game-') === 0 && result && result.scores) output.game = result;
 if (action === 'game-gift-setup') {

@@ -13,17 +13,18 @@ tags: [direct, edge]
     env: { BOT: "${BOT1}" }
 - pressKey: Home
 - waitForAnimationToEnd: { timeout: 3000 }
+# Random content, short enough that all three fit on screen (stickers/GIFs too).
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: burst, BOT: "${BOT1}", COUNT: "3", TEXT: "Away ${output.runId}" }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "3", LABEL: "Away", SIZES: fit, MEDIA: "true" }
 - evalScript: ${output.ids = output.bot.ids}
 - launchApp: { stopApp: false }
 - extendedWaitUntil:
-    visible: { id: "chat-detail.message.${output.ids[2]}.text" }
+    visible: { id: "chat-detail.message.${output.ids[2]}" }
     timeout: 30000
 - assertVisible:
-    id: "chat-detail.message.${output.ids[1]}.text"
-    above: { id: "chat-detail.message.${output.ids[2]}.text" }
+    id: "chat-detail.message.${output.ids[1]}"
+    above: { id: "chat-detail.message.${output.ids[2]}" }
 - assertVisible:
-    id: "chat-detail.message.${output.ids[0]}.text"
-    above: { id: "chat-detail.message.${output.ids[1]}.text" }
+    id: "chat-detail.message.${output.ids[0]}"
+    above: { id: "chat-detail.message.${output.ids[1]}" }

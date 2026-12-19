@@ -1,0 +1,29 @@
+# Types a random message into the open chat and sends it, then waits until
+# bot ${BOT} receives it. ${LABEL} names its marker (`<LABEL> <runId>`), ${SIZES}
+# picks the size buckets (`all`, `fit`, or a list such as `word,line`; see
+# e2e/bot/content.mjs). Device-typed text is ASCII on one line (Maestro can't
+# type emoji on Android). Leaves the message on output.content (match it with
+# output.content.pattern) and the device's message id in output.bot.id.
+appId: net.jewelchat.app
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: content, LABEL: "${LABEL}", SIZES: "${SIZES}", TYPED: "true" }
+- runFlow: dismiss-logbox.yaml
+- tapOn:
+    id: "chat-detail.composer.input"
+# Let the keyboard finish opening: typing into it while it animates in
+# drops the first characters (seen on a Samsung keyboard).
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: ${output.content.text}
+- runFlow: tap-send.yaml
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-marker
+      BOT: ${BOT}
+      MARKER: ${output.content.marker}
+      TIMEOUT_MS: "30000"
+- assertVisible:
+    id: "chat-detail.message.${output.bot.id}"

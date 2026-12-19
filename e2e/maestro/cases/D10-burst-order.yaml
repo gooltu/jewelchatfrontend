@@ -10,28 +10,32 @@ tags: [direct, edge]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
+# Random content (e2e/bot/content.mjs): any size, emoji, stickers and GIFs.
+# The last three must fit on screen together for the order check.
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: burst, BOT: "${BOT1}", COUNT: "20", TEXT: "Burst ${output.runId}" }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", MEDIA: "true", TAIL_COUNT: "3", TAIL_SIZES: fit }
 - evalScript: ${output.ids = output.bot.ids}
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: wait-ack, BOT: "${BOT1}", MSG_ID: "${output.ids[19]}", KIND: received, TIMEOUT_MS: "30000" }
+# Bubbles are found by message id (a sticker or GIF has no .text).
 - extendedWaitUntil:
-    visible: { id: "chat-detail.message.${output.ids[19]}.text", text: "Burst ${output.runId} 20" }
+    visible: { id: "chat-detail.message.${output.ids[19]}" }
     timeout: 20000
 - assertVisible:
-    id: "chat-detail.message.${output.ids[18]}.text"
-    above: { id: "chat-detail.message.${output.ids[19]}.text" }
+    id: "chat-detail.message.${output.ids[18]}"
+    above: { id: "chat-detail.message.${output.ids[19]}" }
 - assertVisible:
-    id: "chat-detail.message.${output.ids[17]}.text"
-    above: { id: "chat-detail.message.${output.ids[18]}.text" }
+    id: "chat-detail.message.${output.ids[17]}"
+    above: { id: "chat-detail.message.${output.ids[18]}" }
 # No duplicate copy of the last one.
 - assertNotVisible:
-    text: "Burst ${output.runId} 20"
+    id: "chat-detail.message.${output.ids[19]}"
     index: 1
-# The first one is there too (scroll up to it).
+# The first one is there too (scroll up to it; a long one is taller than the screen).
 - scrollUntilVisible:
-    element: { id: "chat-detail.message.${output.ids[0]}.text" }
+    element: { id: "chat-detail.message.${output.ids[0]}" }
     direction: UP
-    timeout: 20000
+    visibilityPercentage: 30
+    timeout: 30000
