@@ -1,6 +1,6 @@
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Reply, Forward, Copy, Star, Trash2 } from 'lucide-react-native';
+import { Reply, Forward, Copy, Star, Trash2, CircleCheck } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import {
   useStyles,
@@ -19,8 +19,11 @@ interface MessageActionSheetProps {
   onClose: () => void;
   onReply: (message: ChatMessage) => void;
   onForward: (message: ChatMessage) => void;
+  /** Enters the screen's multi-select mode with this message selected.
+   * Omit to hide the row. */
+  onSelect?: (message: ChatMessage) => void;
   /** Root id for the sheet; rows get `.reply`, `.forward`, `.copy`,
-   * `.star`/`.unstar`, `.delete`, and the backdrop `.backdrop`. */
+   * `.star`/`.unstar`, `.select`, `.delete`, and the backdrop `.backdrop`. */
   testID?: string;
 }
 
@@ -36,6 +39,7 @@ export function MessageActionSheet({
   onClose,
   onReply,
   onForward,
+  onSelect,
   testID,
 }: MessageActionSheetProps) {
   const styles = useStyles(makeStyles);
@@ -80,6 +84,14 @@ export function MessageActionSheet({
           label={message.IS_STARRED ? 'Unstar' : 'Star'}
           onPress={() => void handleToggleStar()}
         />
+        {onSelect ? (
+          <ActionRow
+            testID={subTestID(testID, 'select')}
+            icon={CircleCheck}
+            label="Select"
+            onPress={() => onSelect(message)}
+          />
+        ) : null}
         <ActionRow
           testID={subTestID(testID, 'delete')}
           icon={Trash2}

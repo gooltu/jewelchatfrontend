@@ -1,0 +1,74 @@
+# D27: multi-select ends on Cancel and when the last message is deselected;
+# starring two messages lists both under Starred, and selecting them again
+# offers Unstar, which takes them off the list.
+appId: net.jewelchat.app
+name: D27
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Shine one ${output.runId}" }
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Shine two ${output.runId}" }
+# Deselecting the only selected message leaves selection mode ...
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Shine one ${output.runId}" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Shine one ${output.runId}" }
+- assertNotVisible: { id: "chat-detail.selection" }
+- assertVisible: { id: "chat-detail.header.back" }
+# ... and so does the cancel button.
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Shine one ${output.runId}" }
+- tapOn: { id: "chat-detail.selection.cancel" }
+- assertNotVisible: { id: "chat-detail.selection" }
+# Star both.
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Shine one ${output.runId}" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Shine two ${output.runId}" }
+- assertVisible: { id: "chat-detail.selection.count", text: "2" }
+- tapOn: { id: "chat-detail.selection.star" }
+- assertNotVisible: { id: "chat-detail.selection" }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn: { id: "chat-list.header.action.more" }
+- tapOn: { id: "chat-list.options.starred" }
+- extendedWaitUntil:
+    visible: { text: "(?i)Shine one ${output.runId}" }
+    timeout: 10000
+- assertVisible: { text: "(?i)Shine two ${output.runId}" }
+- tapOn: { id: "starred-messages.header.back" }
+# Both starred now, so the bar offers Unstar.
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Shine one ${output.runId}" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Shine two ${output.runId}" }
+- assertNotVisible: { id: "chat-detail.selection.star" }
+- tapOn: { id: "chat-detail.selection.unstar" }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn: { id: "chat-list.header.action.more" }
+- tapOn: { id: "chat-list.options.starred" }
+- extendedWaitUntil:
+    visible: { id: "starred.list|starred.empty" }
+    timeout: 10000
+- assertNotVisible: { text: "(?i)Shine one ${output.runId}" }
+- assertNotVisible: { text: "(?i)Shine two ${output.runId}" }
+- tapOn: { id: "starred-messages.header.back" }

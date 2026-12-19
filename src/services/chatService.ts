@@ -38,7 +38,9 @@ import {
   getUnreadMessages,
   getPendingMediaUploads,
   setStarred,
+  setStarredMany,
   deleteMessage,
+  deleteMessages,
   deleteAllMessagesInRoom,
   recomputeLastMessagePreview,
 } from '../database/messageRepository';
@@ -82,6 +84,7 @@ import { jewelPicked } from '../store/slices/gameSlice';
 import { backfillMarkedComplete } from '../store/slices/rosterSlice';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { MAX_JEWEL_CAPACITY, sumPickableJewels } from '../types/game';
+import { sortInChatOrder } from '../utils/messageSelection';
 
 /**
  * Orchestration layer between screens and gameserver/chatserver/db/redux.
@@ -1013,56 +1016,78 @@ export async function pickJewel(message: ChatMessage): Promise<void> {
 }
 
 /**
- * Copies `message` into each target room as a brand-new outgoing row
+ * Copies `message` into each target room — see forwardMessages, which this
+ * is the one-message case of.
+ */
+export function forwardMessage(message: ChatMessage, targetJids: string[]): Promise<void> {
+  return forwardMessages([message], targetJids);
+}
+
+/**
+ * Copies `messages` into each target room as brand-new outgoing rows
  * (IS_FORWARD: 1, no reply context — forwarding drops it, standard chat-app
- * behavior) and sends it through the normal enqueueOutgoingMessage/
+ * behavior) and sends them through the normal enqueueOutgoingMessage/
  * attemptSend path. Copies the full media-metadata set (not just the
  * link/thumbnail) so a forwarded voice note keeps its duration and a
  * forwarded image/video keeps its dimensions — deliberately does NOT go
  * through sendImageMessage/sendVoiceMessage etc., since the media is
  * already hosted (MEDIA_CLOUD) and must not be re-uploaded.
+ *
+ * Order: a selection arrives in tap order, so it is sorted into chat order
+ * first, and each row is inserted (which assigns its SEQUENCE) and enqueued
+ * one at a time. syncService sends its queue serially, so every target
+ * receives the messages in the order they appeared in the source chat.
+ * The target's chat-list preview is written once, from the last message.
  */
-export async function forwardMessage(message: ChatMessage, targetJids: string[]): Promise<void> {
+export async function forwardMessages(messages: ChatMessage[], targetJids: string[]): Promise<void> {
   const myJid = store.getState().auth.jid;
-  if (!myJid) return;
+  if (!myJid || messages.length === 0) return;
+  const ordered = sortInChatOrder(messages.filter((m) => m.MSG_TYPE !== MSG_TYPE.SYSTEM));
+  if (ordered.length === 0) return;
 
   for (const targetJid of targetJids) {
     const targetContact = await getContactByJid(targetJid);
     const isGroupMsg = targetContact?.IS_GROUP === 1;
-    const now = Date.now();
-    const forwarded = await insertOutgoingMessage({
-      IS_GROUP_MSG: isGroupMsg ? 1 : 0,
-      MSG_TYPE: message.MSG_TYPE,
-      CREATED_DATE: new Date(now).toISOString().slice(0, 10),
-      CREATED_TIME: now,
-      CHAT_ROOM_JID: targetJid,
-      CREATOR_JID: myJid,
-      SENDER_NAME: null,
-      TIME_CREATED: now,
-      JEWEL_TYPE: null,
-      JEWEL_CODE: null,
-      IS_JEWEL_PICKED: 0,
-      MSG_TEXT: message.MSG_TEXT,
-      MEDIA_UPLOADED: message.MEDIA_UPLOADED,
-      MEDIA_CLOUD: message.MEDIA_CLOUD,
-      MEDIA_CLOUD_THUMBNAIL: message.MEDIA_CLOUD_THUMBNAIL,
-      IS_REPLY: 0,
-      REPLY_PARENT: null,
-      IS_FORWARD: 1,
-      MEDIA_WIDTH: message.MEDIA_WIDTH,
-      MEDIA_HEIGHT: message.MEDIA_HEIGHT,
-      MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
-      MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
-      MEDIA_MIME: message.MEDIA_MIME,
-    });
+    let last: { message: ChatMessage; createdTime: number } | null = null;
+    for (const message of ordered) {
+      const now = Date.now();
+      const forwarded = await insertOutgoingMessage({
+        IS_GROUP_MSG: isGroupMsg ? 1 : 0,
+        MSG_TYPE: message.MSG_TYPE,
+        CREATED_DATE: new Date(now).toISOString().slice(0, 10),
+        CREATED_TIME: now,
+        CHAT_ROOM_JID: targetJid,
+        CREATOR_JID: myJid,
+        SENDER_NAME: null,
+        TIME_CREATED: now,
+        JEWEL_TYPE: null,
+        JEWEL_CODE: null,
+        IS_JEWEL_PICKED: 0,
+        MSG_TEXT: message.MSG_TEXT,
+        MEDIA_UPLOADED: message.MEDIA_UPLOADED,
+        MEDIA_CLOUD: message.MEDIA_CLOUD,
+        MEDIA_CLOUD_THUMBNAIL: message.MEDIA_CLOUD_THUMBNAIL,
+        IS_REPLY: 0,
+        REPLY_PARENT: null,
+        IS_FORWARD: 1,
+        MEDIA_WIDTH: message.MEDIA_WIDTH,
+        MEDIA_HEIGHT: message.MEDIA_HEIGHT,
+        MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
+        MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
+        MEDIA_MIME: message.MEDIA_MIME,
+      });
+      enqueueOutgoingMessage(forwarded);
+      last = { message, createdTime: now };
+    }
 
-    await updateLastMessagePreview(targetJid, {
-      msgText: message.MSG_TEXT,
-      msgType: message.MSG_TYPE,
-      createdTime: now,
-    });
+    if (last) {
+      await updateLastMessagePreview(targetJid, {
+        msgText: last.message.MSG_TEXT,
+        msgType: last.message.MSG_TYPE,
+        createdTime: last.createdTime,
+      });
+    }
     notifyRoom(targetJid);
-    enqueueOutgoingMessage(forwarded);
   }
 }
 
@@ -1096,6 +1121,20 @@ export async function toggleMessageStar(message: ChatMessage): Promise<void> {
 }
 
 /**
+ * Bulk star/unstar for a multi-select: one UPDATE, then one refresh per room
+ * touched (a selection is always from one chat today, but nothing here
+ * relies on that).
+ */
+export async function setMessagesStarred(messages: ChatMessage[], starred: boolean): Promise<void> {
+  if (messages.length === 0) return;
+  await setStarredMany(
+    messages.map((m) => m._ID),
+    starred,
+  );
+  roomsOf(messages).forEach((jid) => notifyRoom(jid));
+}
+
+/**
  * Local-only ("for me") delete — no retraction stanza, available for both
  * our own and others' messages. Must recompute the room's chat-list preview
  * afterward: deleteMessage alone would leave Contact's MSG_TEXT/MSG_TYPE/
@@ -1108,6 +1147,27 @@ export async function deleteMessageForMe(message: ChatMessage): Promise<void> {
     await recomputeLastMessagePreview(message.CHAT_ROOM_JID);
     notifyRoom(message.CHAT_ROOM_JID);
   }
+}
+
+/**
+ * Bulk "delete for me" for a multi-select — our own and others' messages
+ * alike, local-only like deleteMessageForMe. One DELETE for all rows, then
+ * the chat-list preview is recomputed and the room refreshed once per room,
+ * not once per message.
+ */
+export async function deleteMessagesForMe(messages: ChatMessage[]): Promise<void> {
+  if (messages.length === 0) return;
+  await deleteMessages(messages.map((m) => m._ID));
+  for (const jid of roomsOf(messages)) {
+    await recomputeLastMessagePreview(jid);
+    notifyRoom(jid);
+  }
+}
+
+function roomsOf(messages: ChatMessage[]): string[] {
+  return Array.from(
+    new Set(messages.map((m) => m.CHAT_ROOM_JID).filter((jid): jid is string => !!jid)),
+  );
 }
 
 export interface SendTextMessageParams {

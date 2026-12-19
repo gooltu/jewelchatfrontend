@@ -65,7 +65,9 @@ export type RootStackParamList = {
   MediaViewer:
     | { kind: 'image'; key: string }
     | { kind: 'video'; key: string; thumbnailKey: string | null };
-  ForwardMessage: { message: ChatMessage };
+  /** One message (long-press → Forward) or a multi-select; forwarded in
+   * chat order whatever order they're listed in. */
+  ForwardMessage: { messages: ChatMessage[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
 };

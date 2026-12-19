@@ -400,6 +400,26 @@ export async function deleteMessage(id: number): Promise<void> {
   await db.runAsync(`DELETE FROM ChatMessage WHERE _ID = ?;`, [id]);
 }
 
+/** Bulk counterpart of setStarred, one statement for a whole selection. */
+export async function setStarredMany(ids: number[], starred: boolean): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await getDatabase();
+  await db.runAsync(
+    `UPDATE ChatMessage SET IS_STARRED = ? WHERE _ID IN (${ids.map(() => '?').join(', ')});`,
+    [starred ? 1 : 0, ...ids],
+  );
+}
+
+/** Bulk counterpart of deleteMessage, one statement for a whole selection. */
+export async function deleteMessages(ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await getDatabase();
+  await db.runAsync(
+    `DELETE FROM ChatMessage WHERE _ID IN (${ids.map(() => '?').join(', ')});`,
+    ids,
+  );
+}
+
 /** Clears a room's entire message history — backs "Delete conversation" (local-only). */
 export async function deleteAllMessagesInRoom(chatRoomJid: string): Promise<void> {
   const db = await getDatabase();

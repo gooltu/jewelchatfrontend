@@ -1,0 +1,28 @@
+# Step: while ${COUNT} (2 or more) messages are selected, tap Delete and
+# confirm "Delete ${COUNT} messages?". Selection mode ends.
+appId: net.jewelchat.app
+---
+- tapOn:
+    id: "chat-detail.selection.delete"
+- extendedWaitUntil:
+    visible: "Delete ${COUNT} messages\\?"
+    timeout: 10000
+- assertVisible: "(?i).*only deletes them from this device.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android:id/button1"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Delete"
+          rightOf:
+            text: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "chat-detail.selection"
+    timeout: 5000

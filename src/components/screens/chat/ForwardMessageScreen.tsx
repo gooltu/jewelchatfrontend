@@ -20,9 +20,9 @@ import * as chatService from '@services/chatService';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import { conversationDisplayName } from '../../../utils/contactDisplay';
 
-/** Pushed from MessageActionSheet's "Forward" action. Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
+/** Pushed from MessageActionSheet's "Forward" action and from ChatDetailScreen's multi-select bar. Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
 export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'ForwardMessage'>) {
-  const { message } = route.params;
+  const { messages } = route.params;
   const styles = useStyles(makeStyles);
   const { conversations, loading } = useConversations();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -41,7 +41,7 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
     if (selected.size === 0 || submitting) return;
     setSubmitting(true);
     try {
-      await chatService.forwardMessage(message, Array.from(selected));
+      await chatService.forwardMessages(messages, Array.from(selected));
       navigation.goBack();
     } finally {
       setSubmitting(false);

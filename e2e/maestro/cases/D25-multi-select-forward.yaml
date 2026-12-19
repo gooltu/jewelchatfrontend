@@ -1,0 +1,50 @@
+# D25: three messages picked out of order with multi-select (3rd, 1st, 2nd)
+# are forwarded to another chat in the order they were written, each marked
+# forwarded.
+appId: net.jewelchat.app
+name: D25
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# The forward picker lists existing chats only.
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT2}" }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: burst, BOT: "${BOT1}", COUNT: "3", TEXT: "Pick ${output.runId}" }
+- extendedWaitUntil:
+    visible: { text: "Pick ${output.runId} 3" }
+    timeout: 20000
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Pick ${output.runId} 3" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Pick ${output.runId} 1" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Pick ${output.runId} 2" }
+- assertVisible: { id: "chat-detail.selection.count", text: "3" }
+- assertVisible: { id: "chat-detail\\.message\\..*\\.selected", index: 2 }
+# Text-only selection: Copy is offered.
+- assertVisible: { id: "chat-detail.selection.copy" }
+- tapOn: { id: "chat-detail.selection.forward" }
+- runFlow:
+    file: ../group/forward-pick.yaml
+    env: { TARGET: "${BOT2_NAME}" }
+- assertNotVisible: { id: "chat-detail.selection" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-message, BOT: "${BOT2}", CONTAINS: "Pick ${output.runId} 3", EXPECT_FORWARDED: "true" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: inbox, BOT: "${BOT2}" }
+- evalScript: "${output.order = output.bot.inbox.filter(function (e) { return e.kind === 'message' && e.forwarded && e.body.indexOf('Pick ' + output.runId) === 0; }).map(function (e) { return e.body.split(' ')[2]; }).join(',')}"
+- assertTrue: ${output.order === '1,2,3'}

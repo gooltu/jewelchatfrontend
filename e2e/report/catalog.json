@@ -485,6 +485,48 @@
    "needs": "B01"
   },
   {
+   "id": "D25",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Multi-select forward keeps order",
+   "description": "Three messages selected out of order (3rd, 1st, 2nd) are forwarded to another bot in the order they were written, each marked forwarded.",
+   "edge": false,
+   "flow": "maestro/cases/D25-multi-select-forward.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D26",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Multi-select delete",
+   "description": "An own and a received message are selected and deleted together after a confirmation naming the count; the chat list shows the newest message left.",
+   "edge": false,
+   "flow": "maestro/cases/D26-multi-select-delete.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D27",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Multi-select star, unstar, cancel",
+   "description": "Selection ends on Cancel and when the last message is deselected; two starred messages appear under Starred, and selecting them again offers Unstar, which removes them.",
+   "edge": false,
+   "flow": "maestro/cases/D27-multi-select-star.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
@@ -678,6 +720,20 @@
    "edge": false,
    "flow": "maestro/cases/G15-forward-group.yaml",
    "needs": "G06"
+  },
+  {
+   "id": "G17",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Group multi-select forward and delete",
+   "description": "Three group messages selected out of order are forwarded to a 1:1 bot in written order; two are then deleted for this device and the third stays.",
+   "edge": false,
+   "flow": "maestro/cases/G17-group-multi-select.yaml",
+   "needs": "G01"
   },
   {
    "id": "G02",

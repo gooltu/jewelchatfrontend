@@ -1,0 +1,70 @@
+# G17: in a group, three bot messages picked out of order are forwarded to a
+# 1:1 chat in the order they were written; then two are deleted for this
+# device with multi-select and the third stays.
+appId: net.jewelchat.app
+name: G17
+tags: [group]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# The forward picker lists existing chats only, by name once the bot is
+# linked to its phonebook entry (same setup as G15).
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT3}", TEXT: "Hi before relay ${output.runId}" }
+- runFlow:
+    file: ../group/resolve-contact.yaml
+    env: { PHONE: "${CC}${output.bots[BOT3].phone}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-burst, BOT: "${BOT1}", ROOM: "@main", COUNT: "3", TEXT: "Relay ${output.runId}" }
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.main.node}" }
+- tapOn: { id: "chat-list.row.${output.rooms.main.node}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 15000
+- extendedWaitUntil:
+    visible: { text: "Relay ${output.runId} 3" }
+    timeout: 20000
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Relay ${output.runId} 2" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Relay ${output.runId} 3" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Relay ${output.runId} 1" }
+- assertVisible: { id: "chat-detail.selection.count", text: "3" }
+- tapOn: { id: "chat-detail.selection.forward" }
+- runFlow:
+    file: ../group/forward-pick.yaml
+    env: { TARGET: "${BOT3_NAME}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-message, BOT: "${BOT3}", CONTAINS: "Relay ${output.runId} 3", EXPECT_FORWARDED: "true" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: inbox, BOT: "${BOT3}" }
+- evalScript: "${output.order = output.bot.inbox.filter(function (e) { return e.kind === 'message' && e.body.indexOf('Relay ' + output.runId) === 0; }).map(function (e) { return e.body.split(' ')[2]; }).join(',')}"
+- assertTrue: ${output.order === '1,2,3'}
+# Back in the group: delete two of them for this device.
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Relay ${output.runId} 1" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Relay ${output.runId} 2" }
+- runFlow:
+    file: ../group/select-delete.yaml
+    env: { COUNT: "2" }
+- extendedWaitUntil:
+    notVisible: { text: "Relay ${output.runId} 1" }
+    timeout: 10000
+- assertNotVisible: { text: "Relay ${output.runId} 2" }
+- assertVisible: { text: "Relay ${output.runId} 3" }

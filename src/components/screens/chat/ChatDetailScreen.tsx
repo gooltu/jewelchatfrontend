@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MoreVertical, Phone } from 'lucide-react-native';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Circle, CircleCheck, MoreVertical, Phone } from 'lucide-react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -64,6 +65,7 @@ import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageActionSheet } from '@components/shared/MessageActionSheet';
+import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import { BlockedBanner, UnknownSenderPrompt } from '@components/shared/UnknownSenderPrompt';
 import {
@@ -72,6 +74,12 @@ import {
   isUnknownSender,
   needsUnknownSenderPrompt,
 } from '../../../utils/contactDisplay';
+import {
+  allStarred,
+  canCopySelection,
+  selectionCopyText,
+  sortInChatOrder,
+} from '../../../utils/messageSelection';
 
 /**
  * A day-divider is a pure render-time derivation over already-loaded
@@ -185,6 +193,28 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // "more" action — needs IS_PINNED/IS_ARCHIVED, not just the route's
   // chatRoomJid/title/isGroup params.
   const [conversationSheetVisible, setConversationSheetVisible] = useState(false);
+  // Multi-select mode: local `_ID`s of the selected messages. Screen-local on
+  // purpose (not Redux, not SQLite): it means nothing once you leave the
+  // chat. Selecting is simply "this set is non-empty", so deselecting the
+  // last message leaves the mode on its own.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
+  // Derived from the loaded rows, so a selected message that disappears
+  // (deleted, or the list reloaded) simply drops out of the selection, and
+  // the mode ends if none are left.
+  const selectedMessages = useMemo(
+    () => (selectedIds.size > 0 ? messages.filter((m) => selectedIds.has(m._ID)) : []),
+    [messages, selectedIds],
+  );
+  const selecting = selectedMessages.length > 0;
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const toggleSelected = useCallback((message: ChatMessage) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(message._ID)) next.delete(message._ID);
+      else next.add(message._ID);
+      return next;
+    });
+  }, []);
   const contact = useContact(chatRoomJid);
   // The route's title is a snapshot from when the chat was opened; an
   // unknown sender's number (or a name saved via "Add to contacts") arrives
@@ -262,14 +292,23 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // arrives too late (if at all) for a pop specifically, so it silently
   // never fires.
   useEffect(() => {
-    return navigation.addListener('beforeRemove', () => {
+    return navigation.addListener('beforeRemove', (event) => {
+      // Back (hardware button or iOS swipe) while selecting only leaves
+      // selection mode, it doesn't leave the chat.
+      if (selecting) {
+        event.preventDefault();
+        setSelectedIds(new Set());
+        return;
+      }
       if (__DEV__) console.log('[ChatDetailScreen] beforeRemove fired, flushing picked jewels');
       void authService.flushPickedJewels();
     });
-  }, [navigation]);
+  }, [navigation, selecting]);
 
   useLayoutEffect(() => {
     const options: AppStackOptions = {
+      // MessageSelectionBar replaces the header while selecting.
+      headerShown: !selecting,
       title,
       headerProps: {
         avatar: { source: headerAvatarSource, initials: initialsFor(title) },
@@ -300,7 +339,46 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       },
     };
     navigation.setOptions(options);
-  }, [navigation, title, isPeerTyping, presence, isGroup, chatRoomJid, headerAvatarSource]);
+  }, [navigation, title, isPeerTyping, presence, isGroup, chatRoomJid, headerAvatarSource, selecting]);
+
+  const handleForwardSelected = () => {
+    if (selectedMessages.length === 0) return;
+    navigation.navigate('ForwardMessage', { messages: sortInChatOrder(selectedMessages) });
+    clearSelection();
+  };
+
+  const handleToggleStarSelected = async () => {
+    await chatService.setMessagesStarred(selectedMessages, !allStarred(selectedMessages));
+    clearSelection();
+  };
+
+  const handleCopySelected = async () => {
+    await Clipboard.setStringAsync(selectionCopyText(selectedMessages));
+    clearSelection();
+  };
+
+  const handleDeleteSelected = () => {
+    const toDelete = selectedMessages;
+    const count = toDelete.length;
+    if (count === 0) return;
+    Alert.alert(
+      count === 1 ? 'Delete message?' : `Delete ${count} messages?`,
+      count === 1
+        ? 'This only deletes it from this device.'
+        : 'This only deletes them from this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            clearSelection();
+            void chatService.deleteMessagesForMe(toDelete);
+          },
+        },
+      ],
+    );
+  };
 
   // NOTE: chatService.sendTypingIndicator exists and is fully wired on the
   // receive side (stropheEvents -> chatSlice's typing entity adapter), but
@@ -498,11 +576,27 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
+      {selecting ? (
+        <MessageSelectionBar
+          testID="chat-detail.selection"
+          count={selectedMessages.length}
+          allStarred={allStarred(selectedMessages)}
+          canCopy={canCopySelection(selectedMessages)}
+          onCancel={clearSelection}
+          onForward={handleForwardSelected}
+          onToggleStar={() => void handleToggleStarSelected()}
+          onCopy={() => void handleCopySelected()}
+          onDelete={handleDeleteSelected}
+        />
+      ) : null}
       <Animated.FlatList
         testID="chat-detail.messages"
         style={[styles.list, listAnimatedStyle]}
         contentContainerStyle={styles.listContent}
         data={listItems}
+        // Rows read the selection through props, which FlatList only
+        // re-renders for when something it watches changes.
+        extraData={selectedIds}
         inverted
         keyExtractor={(item) => (item.kind === 'divider' ? item.key : String(item.message._ID))}
         ItemSeparatorComponent={ItemSeparator}
@@ -543,6 +637,9 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               onReply={setReplyingTo}
               onLongPressMessage={setActionSheetMessage}
               expandedMessageIds={expandedMessageIds}
+              selectionMode={selecting}
+              selected={selectedIds.has(item.message._ID)}
+              onToggleSelected={toggleSelected}
             />
           );
         }}
@@ -660,7 +757,11 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         }}
         onForward={(message) => {
           setActionSheetMessage(null);
-          navigation.navigate('ForwardMessage', { message });
+          navigation.navigate('ForwardMessage', { messages: [message] });
+        }}
+        onSelect={(message) => {
+          setActionSheetMessage(null);
+          toggleSelected(message);
         }}
       />
 
@@ -684,6 +785,9 @@ function MessageBubbleRow({
   onReply,
   onLongPressMessage,
   expandedMessageIds,
+  selectionMode,
+  selected,
+  onToggleSelected,
 }: {
   message: ChatMessage;
   navigation: RootScreenProps<'ChatDetail'>['navigation'];
@@ -694,6 +798,11 @@ function MessageBubbleRow({
   onReply: (message: ChatMessage) => void;
   onLongPressMessage: (message: ChatMessage) => void;
   expandedMessageIds: Set<number>;
+  /** Multi-select is on: a tap (or long-press) anywhere on the row toggles
+   * it, and swipe-to-reply / opening media are off. */
+  selectionMode: boolean;
+  selected: boolean;
+  onToggleSelected: (message: ChatMessage) => void;
 }) {
   const styles = useStyles(makeStyles);
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
@@ -807,7 +916,33 @@ function MessageBubbleRow({
   const testID = messageTestID(message);
 
   return (
-    <View testID={subTestID(testID, 'row')}>
+    <View
+      testID={subTestID(testID, 'row')}
+      style={[
+        selectionMode ? styles.selectableRow : undefined,
+        selected ? styles.selectedRow : undefined,
+      ]}
+    >
+      {/* MessageBubble has no selected state of its own, so the selected
+          look (row tint + check) lives on this app-side row instead. */}
+      {selectionMode ? (
+        <View style={styles.selectionIndicator} pointerEvents="none">
+          {selected ? (
+            <CircleCheck
+              testID={subTestID(testID, 'selected')}
+              size={20}
+              color={styles.selectionCheck.color}
+              fill={styles.selectionCheck.backgroundColor}
+            />
+          ) : (
+            <Circle
+              testID={subTestID(testID, 'unselected')}
+              size={20}
+              color={styles.selectionCircle.color}
+            />
+          )}
+        </View>
+      ) : null}
       <View style={jewelVisible ? styles.jewelRow : undefined}>
         {jewelVisible && jewelIconType ? (
           <JewelPickIcon
@@ -849,8 +984,10 @@ function MessageBubbleRow({
             direction={direction}
             context={isGroup ? 'group' : 'direct'}
             senderName={resolvedSenderName ?? message.SENDER_NAME ?? undefined}
-            onLongPress={() => onLongPressMessage(message)}
-            onSwipeReply={() => onReply(message)}
+            onLongPress={() =>
+              selectionMode ? onToggleSelected(message) : onLongPressMessage(message)
+            }
+            onSwipeReply={selectionMode ? undefined : () => onReply(message)}
             replyTo={
               message.IS_REPLY && message.REPLY_PARENT
                 ? {
@@ -874,11 +1011,13 @@ function MessageBubbleRow({
                         kind: 'image',
                         source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
                         aspectRatio: mediaAspectRatio,
-                        onPress: () =>
-                          navigation.navigate('MediaViewer', {
-                            kind: 'image',
-                            key: message.MEDIA_CLOUD ?? '',
-                          }),
+                        onPress: selectionMode
+                          ? undefined
+                          : () =>
+                              navigation.navigate('MediaViewer', {
+                                kind: 'image',
+                                key: message.MEDIA_CLOUD ?? '',
+                              }),
                       }
                     : message.MSG_TYPE === MSG_TYPE.VIDEO
                       ? {
@@ -886,12 +1025,14 @@ function MessageBubbleRow({
                           thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
                           duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
                           aspectRatio: mediaAspectRatio,
-                          onPlay: () =>
-                            navigation.navigate('MediaViewer', {
-                              kind: 'video',
-                              key: message.MEDIA_CLOUD ?? '',
-                              thumbnailKey: message.MEDIA_CLOUD_THUMBNAIL,
-                            }),
+                          onPlay: selectionMode
+                            ? undefined
+                            : () =>
+                                navigation.navigate('MediaViewer', {
+                                  kind: 'video',
+                                  key: message.MEDIA_CLOUD ?? '',
+                                  thumbnailKey: message.MEDIA_CLOUD_THUMBNAIL,
+                                }),
                         }
                       : message.MSG_TYPE === MSG_TYPE.VOICE
                         ? {
@@ -943,6 +1084,20 @@ function MessageBubbleRow({
         <FailedCaption
           testID={subTestID(testID, 'failed')}
           onRetry={() => void chatService.retryFailedMessage(message)}
+        />
+      ) : null}
+      {/* While selecting, one pressable over the whole row takes every
+          touch, so a tap toggles the row whatever part of the bubble it
+          lands on (voice play button, "Show more", the jewel) and nothing
+          underneath reacts. */}
+      {selectionMode ? (
+        <Pressable
+          testID={subTestID(testID, 'select-toggle')}
+          style={StyleSheet.absoluteFill}
+          onPress={() => onToggleSelected(message)}
+          onLongPress={() => onToggleSelected(message)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: selected }}
         />
       ) : null}
     </View>
@@ -1066,6 +1221,23 @@ const makeStyles = (colors: ThemeColors) =>
       fontStyle: 'italic',
       marginBottom: spacing.xs,
     },
+    // Selection: the row spans the list's side gutter so the tint reaches the
+    // screen edges, and leaves room on the left for the check indicator.
+    selectableRow: {
+      marginHorizontal: -spacing.gutterChat,
+      paddingRight: spacing.gutterChat,
+      paddingLeft: spacing.gutterChat + 28,
+    },
+    selectedRow: { backgroundColor: colors.surfaceContainerHighest },
+    selectionIndicator: {
+      position: 'absolute',
+      left: spacing.gutterChat,
+      top: 0,
+      bottom: 0,
+      justifyContent: 'center',
+    },
+    selectionCheck: { color: colors.onPrimary, backgroundColor: colors.primary },
+    selectionCircle: { color: colors.outline },
     uploadSpinnerWrap: {
       position: 'absolute',
       top: 0,

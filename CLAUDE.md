@@ -163,10 +163,24 @@ row per target room with `IS_FORWARD = 1`, `IS_REPLY = 0` (forwarding drops any 
 Star (`IS_STARRED`, migration 005) and delete (`deleteMessageForMe` — hard `DELETE`, local-only, no
 wire/retraction protocol) are both per-message, both scoped to "this device's copy only" by design;
 there is no edit and no delete-for-everyone (neither was built — explicit scope decisions, not
-gaps). `StarredMessagesScreen`/`ForwardMessageScreen` are the two new reachable screens;
+gaps). `StarredMessagesScreen`/`ForwardMessageScreen` are the two new reachable screens
+(`ForwardMessage` takes `{ messages: ChatMessage[] }`, one or many);
 `MessageActionSheet`/`ConversationActionSheet` (`components/shared/`) are the long-press menus —
 both app-local `Modal`-based components, since the design system has no generic action-sheet
 primitive (per [[feedback_design_system_edits]], this app doesn't add one there itself).
+
+**Multi-select** (`ChatDetailScreen`): the long-press sheet's "Select" row enters it with that
+message selected; taps (and long-presses) then toggle rows, and deselecting the last one, the X, or
+back leaves it. Selection is screen-local state (local `_ID`s), never Redux/SQLite. While selecting,
+`MessageSelectionBar` (`components/shared/`) replaces the navigator header (`headerShown: false`),
+and a transparent `Pressable` over each row takes every touch, so swipe-to-reply, media opening and
+in-bubble buttons are off. Bulk actions: `chatService.forwardMessages` (sorts into chat order with
+`utils/messageSelection.sortInChatOrder`, then inserts + enqueues one by one per target, so
+`syncService`'s serial queue delivers them in written order; `forwardMessage` is its one-message
+case), `deleteMessagesForMe` (one `DELETE … IN`, preview recomputed and room notified once),
+`setMessagesStarred` (Unstar when every selected message is starred). Copy is offered only when
+every selected message is text, joined one per line in chat order. `MessageBubble` has no
+selected state, so the tint + check live on the app-side row.
 
 Archive/pin (`Contact.IS_ARCHIVED`/`IS_PINNED`/`PINNED_TIME`, migration 005) and delete-conversation
 (`deleteConversation` — clears local `ChatMessage` rows + the `Contact` row's preview fields; does
@@ -320,9 +334,11 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `chat-detail.header.subtitle`, `chat-list.header.action.more`). Tab bar: `tabbar.tab.<TabName>`.
 - Chat detail: `chat-detail.composer` (ChatInputBar), `chat-detail.messages`, `chat-detail.typing`,
   `chat-detail.message.<SENDER_MSG_ID>` (+ `.row`, `.jewel`, `.forwarded`, `.reactions`,
-  `.reaction.<i>`, `.failed`, `.media-spinner`), action sheets `message-actions.*` /
+  `.reaction.<i>`, `.failed`, `.media-spinner`, and in multi-select `.selected`/`.unselected`
+  + `.select-toggle`), action sheets `message-actions.*` (incl. `.select`) /
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
-  `.pin`/`.unpin`, `.archive`/`.unarchive`), the unknown-sender prompt `unknown-sender` (`.phone`,
+  `.pin`/`.unpin`, `.archive`/`.unarchive`), the multi-select bar `chat-detail.selection`
+  (`.count`, `.cancel`, `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`) and `blocked-banner.unblock`.
 - Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.

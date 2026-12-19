@@ -1,0 +1,50 @@
+# D26: multi-select delete removes an own and a received message together
+# (after a confirmation naming the count), and the chat list falls back to
+# the newest message left.
+appId: net.jewelchat.app
+name: D26
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Keep ${output.runId}" }
+- extendedWaitUntil:
+    visible: { text: "Keep ${output.runId}" }
+    timeout: 20000
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Mine drop ${output.runId}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Theirs drop ${output.runId}" }
+- extendedWaitUntil:
+    visible: { text: "Theirs drop ${output.runId}" }
+    timeout: 20000
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Mine drop ${output.runId}" }
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Theirs drop ${output.runId}" }
+- assertVisible: { id: "chat-detail.selection.count", text: "2" }
+- runFlow:
+    file: ../group/select-delete.yaml
+    env: { COUNT: "2" }
+- extendedWaitUntil:
+    notVisible: { text: "Theirs drop ${output.runId}" }
+    timeout: 10000
+- assertNotVisible: { text: "Mine drop ${output.runId}" }
+- assertVisible: { text: "Keep ${output.runId}" }
+- runFlow: ../subflows/to-chat-list.yaml
+- extendedWaitUntil:
+    visible:
+      id: "chat-list.row.${output.bots[BOT1].userId}"
+      text: "(?i).*Keep ${output.runId}.*"
+    timeout: 10000

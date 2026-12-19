@@ -30,6 +30,15 @@ appId: net.jewelchat.app
       visible: "Find friends on Jewel Chat"
     commands:
       - tapOn: "(?i)not now"
+# Multi-select left on by a failed step hides the chat's header (and its back
+# button): leave selection mode first.
+- runFlow:
+    when:
+      visible:
+        id: "chat-detail.selection.cancel"
+    commands:
+      - tapOn:
+          id: "chat-detail.selection.cancel"
 # Deeper screens (group info, new group, …) have a header back button too:
 # step back through them until a screen handled below is showing.
 - repeat:

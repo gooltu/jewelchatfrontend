@@ -146,9 +146,9 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Suite | Cases | Covers |
 |---|---|---|
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
-| 1:1 chat (B, D) | B01–B09, D10–D23 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue) |
+| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue), long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
-| Groups (G) | G01–G16 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue) |
+| Groups (G) | G01–G17 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), multi-select forward out of a group in order + delete |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
 | Cross-app (X) | X01–X07 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot |
 | Weekly (P) | P01–P05 | Real push notification opens the chat, Samsung network drop, real keyboard, four-device group smoke, Pixel ↔ simulator 1:1 with offline |
@@ -278,6 +278,8 @@ Not fixed:
   group support). `forwarded="1"` is very likely dropped the same way, so
   G15 checks that a message forwarded *into* a group arrives, not its flag.
 - Media (photo/video/voice) isn't covered: the bots can't upload to S3.
+- Multi-select Copy is only checked for being offered (D25): Maestro can't
+  read the device clipboard.
 - Dev builds show React Native's LogBox (the warning toast and the full-screen
   error log), which can cover the UI. `subflows/dismiss-logbox.yaml` clears it,
   but a release build would avoid it entirely.

@@ -2,7 +2,7 @@
 # Quick local run: the 1:1 bot suite on the Android emulator only, without
 # resetting accounts. For the full every-run tier use `npm run e2e:emu`.
 #
-#   npm run e2e                     # 1:1 suite (B01–B09, D10–D24) on the emulator
+#   npm run e2e                     # 1:1 suite (B01–B09, D10–D27) on the emulator
 #   npm run e2e -- 05-reply         # one case, by flow file name …
 #   npm run e2e -- D14              # … or by case id (B01 login always runs first)
 #   E2E_PLATFORMS=ios npm run e2e   # on the iOS simulator instead

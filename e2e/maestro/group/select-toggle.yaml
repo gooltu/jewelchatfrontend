@@ -1,0 +1,9 @@
+# Step: while selecting, tap ${TEXT} to add it to (or drop it from) the
+# selection. In selection mode a tap anywhere on the row toggles it.
+appId: net.jewelchat.app
+---
+- tapOn:
+    id: "chat-detail\\.message\\..*\\.text"
+    text: "(?i)${TEXT}"
+- waitForAnimationToEnd:
+    timeout: 1000

@@ -1,0 +1,18 @@
+# Step: on the forward picker (already open), pick the conversation whose row
+# matches ${TARGET} (its name or last message) and send. Ends back in the chat.
+appId: net.jewelchat.app
+---
+- extendedWaitUntil:
+    visible:
+      id: "forward-message\\.row\\..*"
+      text: "(?i).*${TARGET}.*"
+    timeout: 15000
+- tapOn:
+    id: "forward-message\\.row\\..*"
+    text: "(?i).*${TARGET}.*"
+- tapOn:
+    id: "forward-message.header.action.forward"
+- extendedWaitUntil:
+    notVisible:
+      id: "forward-message.list"
+    timeout: 15000
