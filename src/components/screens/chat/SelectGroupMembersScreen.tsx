@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { Check } from 'lucide-react-native';
+import { Circle, CircleDot } from 'lucide-react-native';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -9,6 +9,7 @@ import {
   typography,
   states,
   IconButton,
+  ButtonGhost,
   EmptyState,
   SkeletonRow,
   Toast,
@@ -92,15 +93,17 @@ export function SelectGroupMembersScreen({ navigation, route }: RootScreenProps<
     const options: AppStackOptions = {
       title: isAddMode ? 'Add members' : 'New Group',
       headerProps: {
-        actions: [
-          {
-            key: 'next',
-            label: isAddMode ? 'Add' : 'Next',
-            icon: Check,
-            disabled: selected.size === 0 || submitting,
-            onPress: () => void handleNext(),
-          },
-        ],
+        // Labelled text action: "Add" invites straight into the existing
+        // room; "Next" goes on to the group-name step. The id stays
+        // `.header.action.next` in both modes for E2E.
+        rightSlot: (
+          <ButtonGhost
+            testID={subTestID('select-group-members.header', 'action', 'next')}
+            label={isAddMode ? 'Add' : 'Next'}
+            disabled={selected.size === 0 || submitting}
+            onPress={() => void handleNext()}
+          />
+        ),
       },
     };
     navigation.setOptions(options);
@@ -151,8 +154,9 @@ export function SelectGroupMembersScreen({ navigation, route }: RootScreenProps<
                 </View>
                 <IconButton
                   testID={subTestID(rowTestID, isSelected ? 'selected' : 'unselected')}
-                  icon={Check}
+                  icon={isSelected ? CircleDot : Circle}
                   active={isSelected}
+                  label={isSelected ? 'Deselect contact' : 'Select contact'}
                   onPress={() => toggle(item)}
                 />
               </Pressable>

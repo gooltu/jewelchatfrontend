@@ -342,6 +342,10 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `.add`, `.block`, `.continue`) and `blocked-banner.unblock`.
 - Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
+- Multi-pick screens (`ForwardMessageScreen`, `SelectGroupMembersScreen`): each row's round radio
+  is `<row>.selected` / `<row>.unselected`; the labelled header button keeps the header-action id
+  (`forward-message.header.action.forward` "Forward", `select-group-members.header.action.next`
+  "Add" in add mode / "Next" when creating a group).
 - Settings: `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
