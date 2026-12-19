@@ -1,7 +1,7 @@
 import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
-import { readMediaElement, readMessageKind } from './xmlHelpers';
+import { readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
 
 /** XEP-0313 Message Archive Management. */
 const MAM_NS = 'urn:xmpp:mam:2';
@@ -24,6 +24,9 @@ export interface ArchivedMessage {
   msgType: number;
   /** Sent as forwarded (stored as IS_FORWARD, for the "Forwarded" label). */
   isForwarded: boolean;
+  /** The quoted parent's SENDER_MSG_ID/CREATOR_JID as the sender stored them,
+   * from <reply/>; the caller resolves it to a local _ID (replyParent.ts). */
+  replyTo: { id: string; creator: string } | null;
   mediaLink: string | null;
   mediaThumbnail: string | null;
   mediaDurationMs: number | null;
@@ -208,6 +211,7 @@ function handleResultStanza(
     msgText: body,
     msgType,
     isForwarded,
+    replyTo: readReplyElement(original),
     mediaLink: media.link,
     mediaThumbnail: media.thumbnail,
     mediaDurationMs: media.durationMs,

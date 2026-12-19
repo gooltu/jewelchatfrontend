@@ -84,3 +84,15 @@ export function readMessageKind(message: Element): { msgType: number; isForwarde
     meta?.getAttribute('forwarded') === '1' || message.getAttribute('forwarded') === '1';
   return { msgType, isForwarded };
 }
+
+/**
+ * The quoted parent from a message's bare `<reply id creator/>` element (see
+ * receiptStanzas.withReplyElement): its SENDER_MSG_ID and CREATOR_JID as the
+ * sender stored them. Null when absent or incomplete ('' counts as absent).
+ */
+export function readReplyElement(message: Element): { id: string; creator: string } | null {
+  const reply = firstChildByTagName(message, 'reply');
+  const id = reply?.getAttribute('id') || null;
+  const creator = reply?.getAttribute('creator') || null;
+  return id && creator ? { id, creator } : null;
+}

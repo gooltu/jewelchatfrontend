@@ -156,7 +156,7 @@ quote — this app only had to supply the data, not the UI. **Correctness point 
 `REPLY_PARENT` is a per-device SQLite `_ID`, never meaningful across devices — the wire stanza
 carries the quoted message's `SENDER_MSG_ID`+`CREATOR_JID` instead (`receiptStanzas.ts`'s reply
 element), and each receiving device resolves that back to *its own* local `_ID` via the same
-dedup-lookup `getMessageBySenderMsgId` already uses, before storing it in its own `REPLY_PARENT`.
+dedup-lookup `getMessageBySenderMsgId` already uses, before storing it in its own `REPLY_PARENT`. Live receive and MAM catch-up share that step (`chatserver/replyParent.ts`).
 
 Forward (`chatService.forwardMessage`, multi-target) copies a message's content into a new outgoing
 row per target room with `IS_FORWARD = 1`, `IS_REPLY = 0` (forwarding drops any reply context).

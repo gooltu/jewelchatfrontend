@@ -16,6 +16,7 @@ import {
   fetchArchivedRoomMessages,
   type ArchivedMessage,
 } from '../chatserver/messageArchive';
+import { resolveReplyParentId } from '../chatserver/replyParent';
 import {
   createGroupRoom,
   renameGroupRoom,
@@ -724,6 +725,15 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
   }
 
   const jewel = isOwnSentMessage ? null : takeJewel();
+  // Same resolution as live receive. The archive returns a room's (and the
+  // 1:1 archive's) messages oldest first and they're stored in that order, so
+  // a parent sent in the same gap is already stored when its reply comes.
+  const replyParentLocalId = await resolveReplyParentId({
+    chatRoomJid: message.chatRoomJid,
+    isGroupMsg: message.isGroupMsg,
+    myJid,
+    reply: message.replyTo,
+  });
 
   await insertIncomingMessage({
     IS_GROUP_MSG: message.isGroupMsg ? 1 : 0,
@@ -747,8 +757,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_UPLOADED: 0,
     MEDIA_CLOUD: message.mediaLink,
     MEDIA_CLOUD_THUMBNAIL: message.mediaThumbnail,
-    IS_REPLY: 0,
-    REPLY_PARENT: null,
+    IS_REPLY: replyParentLocalId ? 1 : 0,
+    REPLY_PARENT: replyParentLocalId,
     IS_FORWARD: message.isForwarded ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,

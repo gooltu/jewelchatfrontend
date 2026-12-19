@@ -11,7 +11,11 @@ jest.mock('react-native-strophe', () => {
     children: (MockNode | string)[];
     parent: MockNode | null;
   }
-  const make = (name: string, attrs: Record<string, string | number> = {}, parent: MockNode | null = null): MockNode => ({
+  const make = (
+    name: string,
+    attrs: Record<string, string | number> = {},
+    parent: MockNode | null = null,
+  ): MockNode => ({
     name,
     attrs,
     children: [],
@@ -40,12 +44,17 @@ jest.mock('react-native-strophe', () => {
   };
   const serialize = (n: MockNode | string): string => {
     if (typeof n === 'string') return n;
-    const attrs = Object.entries(n.attrs).map(([k, v]) => ` ${k}='${v}'`).join('');
+    const attrs = Object.entries(n.attrs)
+      .map(([k, v]) => ` ${k}='${v}'`)
+      .join('');
     return n.children.length
       ? `<${n.name}${attrs}>${n.children.map(serialize).join('')}</${n.name}>`
       : `<${n.name}${attrs}/>`;
   };
-  return { $msg: (attrs: Record<string, string>) => builder(make('message', attrs)), Strophe: { serialize } };
+  return {
+    $msg: (attrs: Record<string, string>) => builder(make('message', attrs)),
+    Strophe: { serialize },
+  };
 });
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -56,7 +65,13 @@ const { $msg, Strophe } = require('react-native-strophe') as {
 
 describe('withMetaElement', () => {
   it('repeats the kind and forwarded flag as a child element, next to <body/> and <media/>', () => {
-    let stanza = $msg({ to: 'room@muclight.jewelchat.net', type: 'groupchat', id: '9', msgtype: '1', forwarded: '1' })
+    let stanza = $msg({
+      to: 'room@muclight.jewelchat.net',
+      type: 'groupchat',
+      id: '9',
+      msgtype: '1',
+      forwarded: '1',
+    })
       .c('body', {})
       .t('Sticker');
     stanza = withMetaElement(stanza, { msgType: 1, isForwarded: true });
@@ -69,7 +84,12 @@ describe('withMetaElement', () => {
   });
 
   it('leaves forwarded out when the message was not forwarded', () => {
-    const stanza = withMetaElement($msg({ to: 'a@b' }).c('body', {}).t('hi'), { msgType: 0, isForwarded: false });
-    expect(Strophe.serialize(stanza.tree())).toContain(`<meta xmlns='${MESSAGE_META_NS}' type='0'/>`);
+    const stanza = withMetaElement($msg({ to: 'a@b' }).c('body', {}).t('hi'), {
+      msgType: 0,
+      isForwarded: false,
+    });
+    expect(Strophe.serialize(stanza.tree())).toContain(
+      `<meta xmlns='${MESSAGE_META_NS}' type='0'/>`,
+    );
   });
 });

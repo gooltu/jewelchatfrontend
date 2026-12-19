@@ -1,5 +1,5 @@
 import { MSG_TYPE } from '../types/chat';
-import { MESSAGE_META_NS, readMediaElement, readMessageKind } from './xmlHelpers';
+import { MESSAGE_META_NS, readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
 
 /** Stands in for the RN DOM polyfill, which returns '' for a missing attribute. */
 function mediaElem(attrs: Record<string, string>): Element {
@@ -51,7 +51,10 @@ function el(node: FakeNode): Element {
   const all = (n: FakeNode): FakeNode[] => (n.children ?? []).flatMap((c) => [c, ...all(c)]);
   return {
     getAttribute: (name: string) => node.attrs?.[name] ?? '',
-    getElementsByTagName: (tag: string) => all(node).filter((c) => c.tag === tag).map(el),
+    getElementsByTagName: (tag: string) =>
+      all(node)
+        .filter((c) => c.tag === tag)
+        .map(el),
   } as unknown as Element;
 }
 const body = { tag: 'body' };
@@ -116,5 +119,30 @@ describe('readMessageKind', () => {
       ],
     });
     expect(readMessageKind(junk)).toEqual({ msgType: MSG_TYPE.TEXT, isForwarded: false });
+  });
+});
+
+describe('readReplyElement', () => {
+  it('reads the quoted id and creator', () => {
+    const msg = el({
+      tag: 'message',
+      children: [
+        body,
+        { tag: 'reply', attrs: { id: 'm9', creator: 'r1@muclight.jewelchat.net/7@jewelchat.net' } },
+      ],
+    });
+    expect(readReplyElement(msg)).toEqual({
+      id: 'm9',
+      creator: 'r1@muclight.jewelchat.net/7@jewelchat.net',
+    });
+  });
+
+  it('is null without a <reply/>, or with one missing id or creator', () => {
+    expect(readReplyElement(el({ tag: 'message', children: [body] }))).toBeNull();
+    expect(
+      readReplyElement(
+        el({ tag: 'message', children: [body, { tag: 'reply', attrs: { id: 'm9' } }] }),
+      ),
+    ).toBeNull();
   });
 });

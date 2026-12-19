@@ -43,7 +43,14 @@ import {
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
-import { firstChildByTagName, firstChildByTagNameNs, readMediaElement, readMessageKind } from './xmlHelpers';
+import {
+  firstChildByTagName,
+  firstChildByTagNameNs,
+  readMediaElement,
+  readMessageKind,
+  readReplyElement,
+} from './xmlHelpers';
+import { resolveReplyParentId } from './replyParent';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
@@ -313,34 +320,14 @@ async function handleMessageStanza(
     durationMs: mediaDurationMs,
   } = readMediaElement(firstChildByTagName(stanza, 'media'));
 
-  // Bare (non-namespaced) <reply/> — carries the quoted parent's own
-  // SENDER_MSG_ID/CREATOR_JID (wire-stable), never a raw local _ID. Resolve
-  // it to *this device's own* local _ID via the same dedup lookup incoming
-  // messages already use — each device ends up with a REPLY_PARENT that
-  // only ever points at its own local copy of the parent row. If the parent
-  // hasn't arrived/was deleted locally, the message still stores fine, just
-  // without a reply reference (toQuotedContent's fallback handles this).
-  const replyElem = firstChildByTagName(stanza, 'reply');
-  const replyParentSenderMsgId = replyElem?.getAttribute('id') || null;
-  const replyParentCreatorJid = replyElem?.getAttribute('creator') || null;
-  let replyParentLocalId: number | null = null;
-  if (replyParentSenderMsgId && replyParentCreatorJid) {
-    // A group message is stored under the occupant JID `room/<member bare
-    // JID>` on every device except its author's, which stored it as an
-    // outgoing row under its own bare JID. The sender puts whichever form
-    // *it* stored in `creator`, so normalise to this device's form: our own
-    // message -> our bare JID; anyone else's -> the occupant JID. Otherwise
-    // the quote is lost on the quoted author's device (they quoted us) or on
-    // everyone else's (the sender quoted themselves).
-    let parentCreatorJid = replyParentCreatorJid;
-    if (isGroupMsg) {
-      const quotedMember = Strophe.getResourceFromJid(replyParentCreatorJid) ?? replyParentCreatorJid;
-      parentCreatorJid =
-        quotedMember.toLowerCase() === myJid.toLowerCase() ? myJid : `${chatRoomJid}/${quotedMember}`;
-    }
-    const parent = await getMessageBySenderMsgId(chatRoomJid, parentCreatorJid, replyParentSenderMsgId);
-    replyParentLocalId = parent?._ID ?? null;
-  }
+  // Bare <reply/>: the quoted parent's SENDER_MSG_ID/CREATOR_JID, resolved
+  // to this device's own local _ID (see replyParent.ts; catch-up does the same).
+  const replyParentLocalId = await resolveReplyParentId({
+    chatRoomJid,
+    isGroupMsg,
+    myJid,
+    reply: readReplyElement(stanza),
+  });
 
   // A 1:1 message from a JID with no Contact row yet would otherwise insert
   // fine (ChatMessage has no FK/existence check against Contact) while the
