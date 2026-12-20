@@ -10,7 +10,7 @@ import {
   SVGImageIcon,
 } from '@components/design-system';
 import { useJewelCounts } from '@hooks/useJewelCounts';
-import * as authService from '@services/authService';
+import * as gameSyncService from '@services/gameSyncService';
 import { MAX_JEWEL_CAPACITY } from '@app-types/game';
 
 const crateIcon = require('../../../assets/jewelbox.png');
@@ -37,7 +37,9 @@ export function JewelStoreSheet({ visible, onClose }: JewelStoreSheetProps) {
   // grid always reflects the latest server state.
   useEffect(() => {
     if (!visible) return;
-    void authService.flushPickedJewels().then(() => authService.refreshGameState());
+    // Also loads the rest of the game data (tasks, factories) if it hasn't
+    // been loaded since launch/foreground.
+    void gameSyncService.refreshForJewelStore();
   }, [visible]);
 
   return (

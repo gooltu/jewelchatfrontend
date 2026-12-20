@@ -19,7 +19,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 source e2e/scripts/lib-multi.sh
 
-SUITES="${E2E_SUITES:-auth,direct,unknown,group,game,cross-app}"
+SUITES="${E2E_SUITES:-auth,direct,unknown,group,game,avatars,cross-app}"
 PLATFORMS="${E2E_PLATFORMS:-emu,ios}"
 export E2E_OUT="${E2E_OUT:-e2e/.out/emu-suite}"; mkdir -p "$E2E_OUT"
 

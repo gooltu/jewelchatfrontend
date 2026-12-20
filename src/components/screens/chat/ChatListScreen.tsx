@@ -288,9 +288,25 @@ export function ChatListRow({
           unreadCount={conversation.UNREAD_COUNT}
         />
       </View>
+      {/* E2E only: ChatListItem's avatar has no testID of its own, so this
+          transparent box over it says which one is showing: `.avatar.image`
+          once the picture is on disk (profilePicService downloads it before
+          handing a source over), `.avatar.initials` otherwise. */}
+      {testID ? (
+        <View
+          testID={subTestID(testID, avatarSource ? 'avatar.image' : 'avatar.initials')}
+          collapsable={false}
+          pointerEvents="none"
+          style={rowStyles.avatarMarker}
+        />
+      ) : null}
     </Pressable>
   );
 }
+
+const rowStyles = StyleSheet.create({
+  avatarMarker: { position: 'absolute', top: 0, bottom: 0, left: 0, width: 72 },
+});
 
 function formatTimestamp(epochMs: number | null): string {
   if (!epochMs) return '';

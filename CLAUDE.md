@@ -20,6 +20,8 @@ access to the database, the chat server, and the game server — screens never i
 | Selected theme mode only | `store/slices/themeSlice.ts` (actual tokens/colors: `@nocturnalflow/design-system`) |
 | Send/receive orchestration (SQLite + chatserver + Redux) | `services/chatService.ts` |
 | Offline send queue + retry-on-reconnect | `services/syncService.ts` |
+| "Chat sync done" signal (resync / post-connect work in flight) | `services/chatSyncTracker.ts`, exposed as `chatService.whenChatSynced` |
+| Lazy game/profile data loading (stale flags, focused-screen refresh) | `services/gameSyncService.ts` |
 | Login/logout, secure-store tokens | `services/authService.ts` |
 | Auth tokens | `expo-secure-store` (never AsyncStorage, never Redux) |
 | Local pool of server-issued, unattached jewels + batch verification code + fetch cooldown | `store/slices/jewelPoolSlice.ts`, drawn from only via `services/jewelPoolService.ts` |
@@ -33,7 +35,7 @@ access to the database, the chat server, and the game server — screens never i
 | One-time roster/presence backfill "already ran" flag (persisted) | `store/slices/rosterSlice.ts` |
 | Gift-task catalog (paginated `/getGiftTasks`) + per-gift jewel-requirement cache (not persisted); per-cycle target level + redeem | `store/slices/giftTasksSlice.ts`, fetched/redeemed only via `services/gameService.ts`; level record is per-mount local state in `hooks/useGiftTaskLevel.ts` |
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
-| Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected`, on logout, and in `setActiveConversation`) |
+| Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
 | Notification presentation and tap-to-open routing | `notifications/pushNotifications.ts` (`useNotificationDeepLinking`, mounted in `App.tsx`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
 | Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
@@ -58,6 +60,28 @@ also writes "You were added to the group". Found by `syncGroupRooms` on reconnec
 A room with no local row (a new invite, or re-added after deleting the left chat) gets "Group
 created" only when we're its owner, otherwise "You were added to the group": the notification looks
 the same for both, and this app always creates a group with the creator as its only owner. Deleting a left group's conversation removes the row too.
+
+## Startup order: chat first, game data lazy
+
+Cold launch, foreground and sign-up do chat work first and almost no game-server work:
+- **Cold launch** (`restoreSession`) and **foreground** (`useAppState`) run `chatService.resyncAfterForeground`
+  (connect, flush, media resume, `disco#items`, MAM). The `connected` handler skips its own time/room sync while a
+  resync runs (`chatSyncTracker.isResyncRunning`), so each runs once.
+- The only game call they make is one `/getGameState` for the chat-list header and jewel-capacity check, after
+  `chatService.whenChatSynced()` (or its 20s timeout): `authService.scheduleChatHeaderRefresh` on launch/sign-in,
+  `gameSyncService.handleForeground` on foreground.
+- Everything else loads on screen open via `gameSyncService` (stale at process start, after each foreground, and
+  for a different account): Game tab and Factory (`gameScreenFocused`: flush picks, `/getGameState`,
+  `/getGameServerTime`, `/getTasks` + overdue bombs, `/getFactories`, `/getUserFactory`), the jewel store
+  (`refreshForJewelStore`), and the Profile tab (`profileScreenFocused`: `/getUserProfile`, achievements). A game or
+  profile screen already open when the app returns to the foreground refreshes once the chat sync is done.
+- **Sign-up:** `verifyOtp` starts XMPP and seeds the welcome chat (`/getJewels`) while the user is on the
+  name/referral screens (`startChatWarmup`); `completeAuth` reuses it (`connectIfIdle`), then registers push.
+- Time sync is split: `syncChatTimeDelta` on each connect, `syncGameTimeDelta` only with the game data.
+- Queued jewel picks are still sent on backgrounding, not on foreground.
+
+Avatar URLs, `/getJewels`, `/downloadContact` and `/getUploadUrl` are game-server calls that serve chat UI; they
+are not deferred.
 
 ## Media attachments (photo / video / voice note)
 
@@ -306,7 +330,7 @@ Also load-bearing: **`expo run:android` / `expo run:ios` do NOT re-sync `android
 ## Push notifications
 
 Push runs entirely over XMPP:
-1. On every `connected`, `pushService.ensurePushRegistered` asks for `POST_NOTIFICATIONS`, gets the **native FCM token** (`getDevicePushTokenAsync`, not an Expo push token) and sends an XEP-0357 `<enable>` to `pubsub.jewelchat.net`. The node is a stable per-install id in secure-store.
+1. On every `connected` once signed in (sign-up connects earlier, see "Startup order"; `completeAuth` then registers), `pushService.ensurePushRegistered` asks for `POST_NOTIFICATIONS`, gets the **native FCM token** (`getDevicePushTokenAsync`, not an Expo push token) and sends an XEP-0357 `<enable>` to `pubsub.jewelchat.net`. The node is a stable per-install id in secure-store.
 2. MongooseIM (`mod_event_pusher.push` + `mod_push_service_mongoosepush`) stores the subscription. When a message arrives for the user with no live session, it POSTs to ServerProjextX `/mongooseim/pushnotification/<PUSH_PATH_SECRET>/v3/notification/<fcm-token>`.
 3. ServerProjextX sends an FCM notification+data message through firebase-admin on channel `messages`, with data `{chatRoomJid, title, isGroup}` (see `utils/buildFcmMessage.js`).
 4. Tapping it routes to `ChatDetail` (`useNotificationDeepLinking`).
@@ -414,7 +438,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
-- Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
+- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, `.avatar.initials` otherwise: a transparent marker over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
   `group-info.member-sheet` (`.name`, `.phone`, `.remove`, `.make-owner`/`.remove-owner`, `.backdrop`).

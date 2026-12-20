@@ -1,0 +1,13 @@
+# The control row (a contact with no profile picture) keeps its initials:
+# given a few seconds to load one, it still shows `.avatar.initials`.
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: find-row.yaml
+    env: { ROW: "${output.controlRow}" }
+- extendedWaitUntil:
+    visible: { id: "${output.controlRow}.avatar.image" }
+    timeout: 8000
+    optional: true
+- assertVisible: { id: "${output.controlRow}.avatar.initials" }
+- assertNotVisible: { id: "${output.controlRow}.avatar.image" }

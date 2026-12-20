@@ -27,6 +27,12 @@
 //   game-*               – game control through the admin API (e2e/bot/gameAdmin.mjs);
 //                          state lands on output.game, game-wait polls like wait-*
 //
+// Avatars (e2e/bot/avatars.mjs): `avatar-set` (BOTS, SEED) uploads a picture
+// per bot, `avatar-cache-clear` empties the app's avatar disk cache,
+// `avatar-metric` (PHASE, ROW, MS, SINCE, BUDGET_MS; fails over budget) and
+// `avatar-summary` (PHASE -> output.bot { count, p50, p90, max }) record load
+// times. `send-each` (BOTS, TEXT) sends one 1:1 message from each bot.
+//
 // Random content (e2e/bot/content.mjs, routes in e2e/bot/contentRoutes.mjs):
 // `content`, `send-random`, `burst-random`, `group-send-random`,
 // `group-burst-random` take LABEL (+ INDEX / COUNT, SIZES, TYPED,
@@ -139,6 +145,12 @@ var body = {
   tailCount: opt('TAIL_COUNT'),
   tailSizes: opt('TAIL_SIZES'),
   runId: opt('RUN_ID') || (typeof output !== 'undefined' && output.runId) || undefined,
+  // Avatar suite (avatars.mjs)
+  seed: opt('SEED'),
+  phase: opt('PHASE'),
+  row: opt('ROW'),
+  ms: opt('MS'),
+  budget: opt('BUDGET_MS'),
 };
 
 var result;

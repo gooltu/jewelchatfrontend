@@ -1,0 +1,14 @@
+# Avatar suite setup: resets the bots and works out the chat-list row ids.
+#   output.avatarRows  – one per AVATAR_BOTS bot (the crowd bots with a picture)
+#   output.controlRow  – BOT1's row, a contact who never uploads one
+# Env AVATAR_BOTS comes from run-platform.sh.
+appId: net.jewelchat.app
+---
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: >-
+    ${output.avatarRows = AVATAR_BOTS.split(',').map(function (n) {
+      return 'chat-list.row.' + output.bots[n].userId;
+    })}
+- evalScript: ${output.controlRow = 'chat-list.row.' + output.bots[BOT1].userId}

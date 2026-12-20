@@ -1,0 +1,19 @@
+# Every row in output.avatarRows shows its picture within BUDGET_MS
+# (expect-avatar.yaml), then logs the phase's summary (count, p50, p90, max)
+# to bot.log and avatar-metrics.jsonl.
+#   PHASE, BUDGET_MS   as in expect-avatar.yaml
+appId: net.jewelchat.app
+---
+- evalScript: ${output.ai = 0}
+- repeat:
+    while:
+      true: ${output.ai < output.avatarRows.length}
+    commands:
+      - evalScript: ${output.avatarRow = output.avatarRows[output.ai]}
+      - runFlow:
+          file: expect-avatar.yaml
+          env: { ROW: "${output.avatarRow}", PHASE: "${PHASE}", BUDGET_MS: "${BUDGET_MS}" }
+      - evalScript: ${output.ai = output.ai + 1}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: avatar-summary, PHASE: "${PHASE}" }

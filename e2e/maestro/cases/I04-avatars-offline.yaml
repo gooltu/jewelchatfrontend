@@ -1,0 +1,19 @@
+# I04: with no network at all, a relaunched app still shows every picture from
+# its disk cache, and the no-picture contact still shows initials. Android
+# only (airplane mode). Same hour-bucket caveat as I03.
+appId: net.jewelchat.app
+name: I04
+tags: [avatars, edge, android-only]
+---
+- launchApp: { stopApp: false }
+- runFlow: ../avatars/setup-rows.yaml
+- killApp
+- setAirplaneMode: enabled
+- launchApp: { stopApp: false }
+- evalScript: ${output.avatarStart = Date.now()}
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../avatars/check-rows.yaml
+    env: { PHASE: offline, BUDGET_MS: "4000" }
+- runFlow: ../avatars/expect-initials.yaml
+- setAirplaneMode: disabled

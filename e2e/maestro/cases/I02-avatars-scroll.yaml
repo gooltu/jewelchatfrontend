@@ -1,0 +1,24 @@
+# I02: pictures survive fast scrolling. The list is flung to the bottom and
+# back three times, which unmounts and remounts rows; each row then shows its
+# picture again from the disk cache within 4 s.
+appId: net.jewelchat.app
+name: I02
+tags: [avatars]
+---
+- launchApp: { stopApp: false }
+- runFlow: ../avatars/setup-rows.yaml
+- runFlow: ../subflows/to-chat-list.yaml
+- repeat:
+    times: 3
+    commands:
+      - swipe: { direction: UP, duration: 150 }
+      - swipe: { direction: UP, duration: 150 }
+      - swipe: { direction: UP, duration: 150 }
+      - swipe: { direction: DOWN, duration: 150 }
+      - swipe: { direction: DOWN, duration: 150 }
+      - swipe: { direction: DOWN, duration: 150 }
+- evalScript: ${output.avatarStart = Date.now()}
+- runFlow:
+    file: ../avatars/check-rows.yaml
+    env: { PHASE: scroll, BUDGET_MS: "4000" }
+- runFlow: ../avatars/expect-initials.yaml

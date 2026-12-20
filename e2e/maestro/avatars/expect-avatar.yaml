@@ -1,0 +1,30 @@
+# One chat-list row shows its profile picture: scrolls the row into view
+# (find-row.yaml), then
+# waits for `<row>.avatar.image` (ChatListRow's marker, set once the picture is
+# on disk) and reports how long that took to the bot server (avatar-metric),
+# which fails the flow when it's over BUDGET_MS.
+#   ROW        chat-list row id
+#   PHASE      label for the timings (first-load, scroll, relaunch, offline)
+#   BUDGET_MS  longest acceptable wait, in ms
+# Timings come from Maestro's own polling (a few hundred ms per check), so a
+# picture that was already there reads as a few hundred ms, not 0.
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: find-row.yaml
+    env: { ROW: "${ROW}" }
+- evalScript: ${output.avatarT0 = Date.now()}
+- extendedWaitUntil:
+    visible: { id: "${ROW}.avatar.image" }
+    timeout: 30000
+    optional: true
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: avatar-metric
+      PHASE: "${PHASE}"
+      ROW: "${ROW}"
+      MS: "${Date.now() - output.avatarT0}"
+      SINCE: "${Date.now() - output.avatarStart}"
+      BUDGET_MS: "${BUDGET_MS}"
+- assertVisible: { id: "${ROW}.avatar.image" }

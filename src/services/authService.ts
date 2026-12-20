@@ -471,6 +471,41 @@ export async function verifyOtp(
     phone: `${COUNTRY_CODE}${params.phone}`,
     domain: params.domain,
   });
+  // Chat first: connect and seed the welcome chat while the user is still on
+  // the name/referral screens, so the Chat tab is ready when they get there.
+  startChatWarmup(jid, refreshToken);
+}
+
+let welcomeSeed: Promise<void> | null = null;
+
+/**
+ * Connects XMPP (unless already up) and seeds the Team Jewel Chat welcome
+ * conversation (/getJewels, once per process). Runs right after the OTP
+ * verifies and again from completeAuth, where it's a no-op if it already ran.
+ * Push registration waits for sign-in (chatService's 'connected' handler).
+ */
+function startChatWarmup(jid: string | null, refreshToken: string | null): void {
+  if (jid && refreshToken) chatService.connectIfIdle(jid, refreshToken);
+  if (!welcomeSeed) {
+    // Best-effort: a hiccup seeding the welcome bot contact/messages must
+    // never block sign-in itself. The .catch is required, not just the
+    // `void`: an uncaught rejection throws up a LogBox overlay in dev that
+    // covers the already-navigated-to screen.
+    welcomeSeed = chatService.seedWelcomeContact().catch((err) => {
+      if (__DEV__) console.warn('[authService] seedWelcomeContact failed (non-fatal):', err);
+      welcomeSeed = null; // let completeAuth retry
+    });
+  }
+}
+
+/**
+ * Chat first: the one game-server call startup makes, /getGameState for the
+ * chat-list header (level, diamonds, gems) and the jewel-capacity check, once
+ * the chat sync is done. The rest of the game data loads when a game screen
+ * opens (gameSyncService).
+ */
+export function scheduleChatHeaderRefresh(): void {
+  void chatService.whenChatSynced().then(() => refreshGameState());
 }
 
 export async function resendOtp(userId: number): Promise<void> {
@@ -489,26 +524,13 @@ export async function completeAuth(userId: number, displayName?: string): Promis
   store.dispatch(
     signedIn({ userId: String(userId), jid: jid ?? '', displayName: resolvedName }),
   );
-  // Best-effort: a hiccup seeding the welcome bot contact/messages must
-  // never block sign-in itself (this used to be awaited ahead of the
-  // `signedIn` dispatch above, so any failure here — e.g. a DB write
-  // contending with first-run migrations — left the user stuck on the
-  // auth screen with no way to proceed). The .catch is required, not just
-  // the `void`: an uncaught rejection here throws up a LogBox overlay in
-  // dev that visually covers the already-navigated-to screen, which looks
-  // identical to sign-in never having happened.
-  chatService.seedWelcomeContact().catch((err) => {
-    if (__DEV__) console.warn('[authService] seedWelcomeContact failed (non-fatal):', err);
-  });
-  if (jid && refreshToken) {
-    chatService.connect(jid, refreshToken);
-  }
-  void refreshGameState();
-  void refreshTasks();
-  void refreshFactories();
-  void refreshUserFactory();
-  void refreshAchievements();
-  void refreshUserAchievements();
+  // Usually already started by verifyOtp; this only fills in what didn't
+  // run (seeding is never awaited here: it must not block sign-in).
+  startChatWarmup(jid, refreshToken);
+  // The session may have connected before sign-in finished, when push
+  // registration was held back.
+  if (jid) chatService.registerPushIfConnected(jid);
+  scheduleChatHeaderRefresh();
 }
 
 /**
@@ -553,12 +575,8 @@ export async function login(username: string, password: string): Promise<void> {
     // The chat server accepts the same access token as the SASL password —
     // the game server is the identity provider for both REST and XMPP.
     chatService.connect(user.jid, tokens.accessToken);
-    void refreshGameState();
-    void refreshTasks();
-    void refreshFactories();
-    void refreshUserFactory();
-    void refreshAchievements();
-    void refreshUserAchievements();
+    // Game data loads when a game screen opens (gameSyncService).
+    scheduleChatHeaderRefresh();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Login failed';
     store.dispatch(authenticationFailed(message));
@@ -578,6 +596,7 @@ export function logout(): Promise<void> {
   if (!logoutPromise) {
     logoutPromise = (async () => {
       await chatService.teardownForLogout();
+      welcomeSeed = null; // the next account seeds its own welcome chat
       await clearSession();
       store.dispatch(signedOut());
     })().finally(() => {
@@ -608,7 +627,6 @@ export async function restoreSession(): Promise<void> {
   // gameserverClient request either succeeds or 401s into tokenRefresh.ts's
   // attemptRefreshAndRetry, which refreshes-and-retries or calls logout().
   store.dispatch(signedIn({ userId, jid, displayName: storedDisplayName || PLACEHOLDER_NAME }));
-  void refreshUserProfile();
   // Runs the exact same catch-up as a background->foreground transition
   // (see useAppState.ts/reconnectChat): connects, flushes the outgoing
   // queue, resumes any media upload interrupted mid-upload, and backfills
@@ -618,16 +636,10 @@ export async function restoreSession(): Promise<void> {
   // this used to only call chatService.connect(), which left MAM history
   // fetched nowhere on a cold launch.
   void chatService.resyncAfterForeground(jid, refreshToken);
-  void refreshGameState();
-  // Chained (not fire-and-forget alongside itself) so a bomb whose deadline
-  // passed while the app was fully killed — not just backgrounded — still
-  // gets exploded on the very next cold launch, same as the
-  // background->foreground path in useAppState.ts.
-  void refreshTasks().then(() => checkForExplodedBombs());
-  void refreshFactories();
-  void refreshUserFactory();
-  void refreshAchievements();
-  void refreshUserAchievements();
+  // Chat first: no other game-server call here. Tasks (and overdue bombs),
+  // factories, the game clock, the profile and achievements load when the
+  // Game tab, factory, jewel store or Profile tab opens (gameSyncService).
+  scheduleChatHeaderRefresh();
 }
 
 /** Call on the app's background-to-active transition: no-ops if not signed in. */

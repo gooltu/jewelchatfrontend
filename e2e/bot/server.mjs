@@ -29,6 +29,7 @@ import { randomUUID } from 'node:crypto';
 import plainClientPkg from './plainClient.cjs';
 import { gameRoutes } from './gameAdmin.mjs';
 import { contentRoutes } from './contentRoutes.mjs';
+import { avatarRoutes } from './avatars.mjs';
 
 const { plainClient: xmppClient, xml } = plainClientPkg;
 
@@ -40,6 +41,7 @@ const cfg = {
   chatserver: process.env.E2E_CHATSERVER ?? 'wss://chat.jewelchat.net/ws-xmpp',
   port: Number(process.env.E2E_BOT_PORT ?? 7777),
   countryCode: process.env.E2E_COUNTRY_CODE ?? '91',
+  appId: process.env.E2E_APP_ID ?? 'net.jewelchat.app',
 };
 
 // Namespaces — must match src/chatserver/receiptStanzas.ts / stropheEvents.ts.
@@ -157,7 +159,8 @@ class Bot {
 
   async start() {
     const session = await signIn(this.phone);
-    Object.assign(this, { jid: session.jid, userId: session.userId });
+    // refreshToken: the avatar suite signs uploads in with it (avatars.mjs).
+    Object.assign(this, { jid: session.jid, userId: session.userId, refreshToken: session.refreshToken });
     const [, domain] = session.jid.split('@');
     this.xmpp = xmppClient({
       service: cfg.chatserver,
@@ -604,6 +607,18 @@ const routes = {
     }
     return { ids, id: ids[ids.length - 1] };
   },
+  /** { bots: "a,b,c", to?, text } -> { ids } — one 1:1 message from each bot,
+   * in order, "<text> <n>" (n from 1). Order across bots isn't guaranteed
+   * (separate sockets); flows find rows by id, not position. */
+  'POST /send-each': async (b) => {
+    const ids = [];
+    for (const [i, name] of listOf(b.bots).entries()) {
+      const bot = getBot(name);
+      await bot.ensureOnline();
+      ids.push(await bot.sendMessage(resolveTo(b.to), { text: `${b.text ?? 'each'} ${i + 1}` }));
+    }
+    return { ids, id: ids[ids.length - 1] };
+  },
   /** { bots: "a,b,c", room, text } -> { ids } — one message from each bot, in
    * order, each "<text> <n>" (n from 1). Every bot must be in the room.
    * Each bot sends on its own connection, so without a pause they reach the
@@ -794,6 +809,8 @@ function startHttp() {
   Object.assign(routes, gameRoutes({ cfg, getDevice: () => device, HttpError, log }));
   // Random message content (sizes): see content.mjs.
   Object.assign(routes, contentRoutes({ getBot, resolveTo, roomOf, getDevice: () => device, HttpError, log }));
+  // Profile pictures + load timings for the avatar suite: see avatars.mjs.
+  Object.assign(routes, avatarRoutes({ getBot, gamePost, cfg, HttpError, log }));
   // iOS 27 records "Continue" on the contacts prompt as limited access, with
   // no contacts shared, so the seeded phonebook stays invisible to the app.
   // Grant full access on the simulator under test (no-op on Android).

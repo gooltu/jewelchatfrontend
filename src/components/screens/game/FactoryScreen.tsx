@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Check, Clock, X } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -29,6 +30,7 @@ import { useGamebarStats } from '@hooks/useGamebarStats';
 import { useJewelStoreSpaceFor } from '@hooks/useJewelStoreSpace';
 import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
+import * as gameSyncService from '@services/gameSyncService';
 import { withLoading } from '@services/loadingService';
 import { useAppSelector } from '@store/hooks';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
@@ -78,6 +80,11 @@ export function FactoryScreen({ navigation }: RootScreenProps<'Factory'>) {
   const [jewelStoreFullVisible, setJewelStoreFullVisible] = useState(false);
   const handleJewelStoreFull = useCallback(() => setJewelStoreFullVisible(true), []);
   const dismissJewelStoreFull = useCallback(() => setJewelStoreFullVisible(false), []);
+
+  // Game data loads on first open after launch/foreground, not at startup.
+  useFocusEffect(
+    useCallback(() => gameSyncService.gameScreenFocused(), []),
+  );
 
   useLayoutEffect(() => {
     const options: AppStackOptions = {

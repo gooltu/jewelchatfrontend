@@ -4,6 +4,7 @@ import { persistor, store } from '@store/index';
 import { chatSessionReset } from '@store/slices/chatSlice';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
+import * as gameSyncService from '@services/gameSyncService';
 
 /**
  * Set around any call that launches a separate native Activity/view we
@@ -63,18 +64,12 @@ export function useAppState(options: { onForeground?: () => void; onBackground?:
         if (!backgroundWasExpectedRef.current) {
           chatService.restoreActiveConversation();
           void authService.reconnectChat();
-          void authService.refreshGameState();
-          // Chained (not fire-and-forget alongside refreshTasks) so the
-          // overdue-bomb scan reads the just-refreshed task list, not
-          // whatever was already in Redux from before backgrounding.
-          void authService.refreshTasks().then(() => authService.checkForExplodedBombs());
-          void authService.flushPickedJewels();
-          // Both already skip the fetch entirely if already populated (see
-          // their doc comments in authService.ts) — cheap to call on every
-          // foreground, not just cold launch, per this feature's explicit
-          // "loads or becomes active" requirement.
-          void authService.refreshAchievements();
-          void authService.refreshUserAchievements();
+          // Chat first: game data is only marked stale here. After the chat
+          // sync, /getGameState refreshes the chat-list header; the rest
+          // (tasks and overdue bombs, factories, achievements) loads when a
+          // game or profile screen is on screen or next opened. Picks queued
+          // in chat were already sent on backgrounding.
+          gameSyncService.handleForeground();
           onForeground?.();
         }
         backgroundWasExpectedRef.current = false;

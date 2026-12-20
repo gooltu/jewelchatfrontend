@@ -9,37 +9,35 @@ const DELTA_GAME_KEY = 'jewelchat.serverTimeDeltaGame';
 const CAUGHT_UP_CHAT_TIME_KEY = 'jewelchat.backgroundChatTime';
 
 /**
- * Queries both servers' current time and persists, against a single shared
- * app-clock reading (`appTime`) taken right before both queries fire:
- *   deltaChat = chatServerTime - appTime
- *   deltaGame = gameServerTime - appTime
- * Used later to reconcile chat-server-stamped history timestamps against
- * the app's/game server's clock. Best-effort: failures are logged (dev
- * only) and swallowed so a transient failure here never breaks the chat
- * connection.
+ * Each server's clock offset from the app's, persisted:
+ *   deltaChat = chatServerTime - appTime  (syncChatTimeDelta, XEP-0202)
+ *   deltaGame = gameServerTime - appTime  (syncGameTimeDelta, /getGameServerTime)
+ * Split so the chat side syncs on every (re)connect without touching the
+ * game server; the game side only syncs when a game screen needs it (bomb and
+ * factory countdowns, see gameSyncService). Best-effort: failures are logged
+ * (dev only) and swallowed.
  */
-export async function syncServerTimeDelta(): Promise<void> {
+export async function syncChatTimeDelta(): Promise<void> {
   try {
     const appTime = Date.now();
-    const [chatServerTime, gameServerTime] = await Promise.all([
-      getChatServerTime(),
-      getGameServerTime(),
-    ]);
+    const chatServerTime = await getChatServerTime();
     const deltaChat = chatServerTime - appTime;
-    const deltaGame = gameServerTime - appTime;
-    await Promise.all([
-      AsyncStorage.setItem(DELTA_CHAT_KEY, String(deltaChat)),
-      AsyncStorage.setItem(DELTA_GAME_KEY, String(deltaGame)),
-    ]);
-    if (__DEV__) {
-      console.log(
-        `[timeSync] appTime=${appTime} chatServerTime=${chatServerTime} gameServerTime=${gameServerTime} deltaChat=${deltaChat}ms deltaGame=${deltaGame}ms`,
-      );
-    }
+    await AsyncStorage.setItem(DELTA_CHAT_KEY, String(deltaChat));
+    if (__DEV__) console.log(`[timeSync] chatServerTime=${chatServerTime} deltaChat=${deltaChat}ms`);
   } catch (error) {
-    if (__DEV__) {
-      console.log('[timeSync] failed to sync server time deltas:', error);
-    }
+    if (__DEV__) console.log('[timeSync] failed to sync the chat server time delta:', error);
+  }
+}
+
+export async function syncGameTimeDelta(): Promise<void> {
+  try {
+    const appTime = Date.now();
+    const gameServerTime = await getGameServerTime();
+    const deltaGame = gameServerTime - appTime;
+    await AsyncStorage.setItem(DELTA_GAME_KEY, String(deltaGame));
+    if (__DEV__) console.log(`[timeSync] gameServerTime=${gameServerTime} deltaGame=${deltaGame}ms`);
+  } catch (error) {
+    if (__DEV__) console.log('[timeSync] failed to sync the game server time delta:', error);
   }
 }
 

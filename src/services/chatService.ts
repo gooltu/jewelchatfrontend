@@ -76,6 +76,7 @@ import { enqueueOutgoingMessage, flushPendingMessages, setSubmittedListener } fr
 import { takeJewel, ensureJewelPoolReady } from './jewelPoolService';
 import * as timeSyncService from './timeSyncService';
 import * as catchUpCheckpoint from './catchUpCheckpoint';
+import * as chatSyncTracker from './chatSyncTracker';
 import * as pushService from './pushService';
 import { store } from '../store';
 import {
@@ -434,6 +435,7 @@ async function handleIncomingMessageStored(message: ChatMessage): Promise<void> 
 export function connect(jid: string, password: string): void {
   if (!statusUnsubscribe) {
     catchUpCheckpoint.configureCatchUpCheckpoint(timeSyncService.recordCaughtUpChatTime);
+    chatSyncTracker.configureChatSyncTracker(() => sessionLive);
     // Keeps the catch-up start point near "now" while live, so a kill or
     // crash in the foreground refetches at most this much.
     setInterval(catchUpCheckpoint.recordIfCaughtUp, catchUpCheckpoint.HEARTBEAT_MS);
@@ -453,19 +455,33 @@ export function connect(jid: string, password: string): void {
         broadcastPresence();
         // XEP-0357 enable on every (re)connect. Idempotent (same per-install
         // node id), and it picks up a rotated FCM token. See pushService.ts.
-        void pushService.ensurePushRegistered(jid);
+        // Not before sign-in completes: sign-up connects right after the OTP
+        // (authService.startChatWarmup), and the notification permission
+        // prompt shouldn't cover the name screen. completeAuth registers then.
+        if (store.getState().auth.status === 'signedIn') void pushService.ensurePushRegistered(jid);
         const dropStartedAtMs = droppedAtMs;
         droppedAtMs = null;
         // Registered now, before any await, so nothing marks the device
         // caught up while the drop's catch-up is still due.
         if (dropStartedAtMs !== null) catchUpCheckpoint.beginCatchUp();
-        // Nothing to catch up (a fresh sign-in): caught up once the clock
-        // delta the checkpoint is recorded in is known. A no-op while a
-        // catch-up (foreground resync, drop) is pending.
-        void timeSyncService.syncServerTimeDelta().then(catchUpCheckpoint.markCaughtUpIfIdle);
-        void syncGroupRooms().then(() =>
-          dropStartedAtMs === null ? undefined : catchUpAfterDrop(dropStartedAtMs),
-        );
+        if (chatSyncTracker.isResyncRunning()) {
+          // resyncAfterForeground syncs the clock and the room list itself
+          // (once, not twice) and catches up from the checkpoint, which never
+          // advances past a drop; the drop's own catch-up is kept anyway.
+          if (dropStartedAtMs !== null) void catchUpAfterDrop(dropStartedAtMs);
+        } else {
+          // Nothing to catch up (a fresh sign-in): caught up once the clock
+          // delta the checkpoint is recorded in is known. A no-op while a
+          // catch-up (drop) is pending.
+          void chatSyncTracker.track(
+            Promise.all([
+              timeSyncService.syncChatTimeDelta().then(catchUpCheckpoint.markCaughtUpIfIdle),
+              syncGroupRooms().then(() =>
+                dropStartedAtMs === null ? undefined : catchUpAfterDrop(dropStartedAtMs),
+              ),
+            ]),
+          );
+        }
         void backfillRosterSubscriptions();
         // Send the read markers a chat opened while offline held back.
         const activeJid = store.getState().chat.activeConversationJid;
@@ -475,6 +491,27 @@ export function connect(jid: string, password: string): void {
   }
   stropheConnect(jid, password);
 }
+
+/**
+ * connect(), unless a session is already up or on its way. Sign-up connects
+ * right after the OTP (authService.startChatWarmup), and completeAuth then
+ * calls this, so it must not restart that session.
+ */
+export function connectIfIdle(jid: string, password: string): void {
+  const status = store.getState().chat.connectionStatus;
+  if (status === 'connected' || status === 'connecting') return;
+  connect(jid, password);
+}
+
+/** Registers push now if the session is up (completeAuth, after a sign-up
+ * whose session connected before sign-in finished). Otherwise the next
+ * 'connected' does it. */
+export function registerPushIfConnected(jid: string): void {
+  if (isConnected()) void pushService.ensurePushRegistered(jid);
+}
+
+/** Chat first: resolves when the current chat sync is done (see chatSyncTracker). */
+export const whenChatSynced = chatSyncTracker.whenChatSynced;
 
 /** True between a 'connected' status and the next status change. */
 let sessionLive = false;
@@ -531,7 +568,13 @@ function broadcastPresence(): void {
  * errors are logged (dev only) and swallowed so a failed resync never
  * blocks the UI.
  */
-export async function resyncAfterForeground(jid: string, password: string): Promise<void> {
+export function resyncAfterForeground(jid: string, password: string): Promise<void> {
+  // Tracked synchronously, before connecting, so the 'connected' handler
+  // sees it and leaves the time/room sync to this resync.
+  return chatSyncTracker.track(runResync(jid, password), 'resync');
+}
+
+async function runResync(jid: string, password: string): Promise<void> {
   // Taken before reconnecting, so the re-check window always covers the
   // reconnect gap even if the steps below (first catch-up included) are slow.
   const resyncStartedAtMs = Date.now();
@@ -545,13 +588,14 @@ export async function resyncAfterForeground(jid: string, password: string): Prom
     } else {
       broadcastPresence();
     }
-    await timeSyncService.syncServerTimeDelta();
     // Explicit, direct resend of anything still IS_SUBMITTED=0 — the only
     // recovery path for a message whose self-echo was missed (no timeout
     // fallback, see syncService.ts's attemptSend). Not relied upon solely
-    // via the indirect onConnectionStatusChange→flushPendingMessages chain,
-    // since that only fires on an actual status transition to 'connected'.
+    // via the indirect onConnectionStatusChange→flushPendingMessages chain:
+    // that only fires on an actual transition to 'connected', and its
+    // listener only exists once this process has sent something.
     await flushPendingMessages();
+    await timeSyncService.syncChatTimeDelta();
     void resumePendingMediaUploads();
     // Rooms first: the catch-up below only queries rooms already known
     // locally, so a group this account was added to while backgrounded

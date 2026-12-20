@@ -1,0 +1,16 @@
+# I03: after a kill and relaunch, every picture comes back from the disk cache
+# (no download) within 4 s of its row showing. The cache is keyed by the hour,
+# so a run that crosses the hour between I01 and I03 downloads them again.
+appId: net.jewelchat.app
+name: I03
+tags: [avatars]
+---
+- launchApp: { stopApp: false }
+- runFlow: ../avatars/setup-rows.yaml
+- killApp
+- launchApp: { stopApp: false }
+- evalScript: ${output.avatarStart = Date.now()}
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../avatars/check-rows.yaml
+    env: { PHASE: relaunch, BUDGET_MS: "4000" }

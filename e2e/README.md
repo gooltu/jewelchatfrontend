@@ -63,7 +63,7 @@ All numbers are reserved test numbers (`90000000NN`); the server accepts OTP
 | Emulator bots alice, bob, cara (in the emulator's phonebook) | 05–07 |
 | Simulator bots dan, eve, finn (in the simulator's phonebook) | 11–13 |
 | Strangers (never in a phonebook): emu / ios | 08–10 / 14–16 |
-| Crowd bots for G17 (first five in the phonebook as "E2E Crowd01"–"05", the rest never): emu / ios | 17–35 / 36–54 |
+| Crowd bots for G17 (first five in the phonebook as "E2E Crowd01"–"05", the rest never); the first 14 also carry the avatar suite's profile pictures: emu / ios | 17–35 / 36–54 |
 | Sign-up accounts (go through Name + Referral every run): emu / ios | 98, 96 / 99, 97 |
 | Unknown referrer (must stay unregistered) | 89 |
 
@@ -155,6 +155,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Groups (G) | G01–G18 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18) |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
 | Cross-app (X) | X01–X10 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot. X08–X10: the emulator owns a group and adds a member, makes one an owner, and removes one; the simulator's Group Info shows each change, and the removed member's messages no longer arrive |
+| Profile pictures (I) | I01–I04 | 14 chats with a picture plus one without (the control) on an empty cache (each within 15 s), after fast scrolling, after a relaunch from cache (within 4 s), and offline (Android). Load times per row and a p50/p90/max summary per phase go to `bot.log` and `e2e/.out/<platform>/avatar-metrics.jsonl`. Pictures are generated PNGs (`bot/avatars.mjs`, about 3 KB to 900 KB) uploaded the way the app uploads one. Account reset doesn't remove profile pictures, so BOT1 must never get one |
 | Weekly (P) | P01–P05 | Real push notification opens the chat, Samsung network drop, real keyboard, four-device group smoke, Pixel ↔ simulator 1:1 with offline |
 
 ## Writing a flow
@@ -182,7 +183,9 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   `wait-group-message`, `wait-affiliation`, `wait-groupconfig`. It can also be
   one of the script-only actions `reset`, `expect-no-message`,
   `expect-no-group-message` and `probe-ack` (a `wait-ack` that sets
-  `output.probeOk` instead of failing). The bot reconnects itself before any
+  `output.probeOk` instead of failing). The avatar suite adds `avatar-set`,
+  `avatar-cache-clear`, `avatar-metric`, `avatar-summary` and `send-each`
+  (see `bot.js`). The bot reconnects itself before any
   call if the server dropped its idle session. Parameters are upper-case env
   names: `BOT`, `TO`, `TEXT`, `ID` (explicit message id), `COUNT`, `FORWARDED`,
   `MSG_ID`, `STATE`, `EMOJIS` (`,` alone clears), `KIND`, `CONTAINS`,
