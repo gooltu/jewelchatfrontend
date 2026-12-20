@@ -24,6 +24,7 @@ import { useWalletCounts } from '@hooks/useWalletCounts';
 import { useAppSelector } from '@store/hooks';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
+import { withLoading } from '@services/loadingService';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 
 const crateIcon = require('../../../../assets/jewelbox.png');
@@ -122,12 +123,17 @@ export function GiftTaskDetailScreen({ route, navigation }: RootScreenProps<'Gif
     setRedeeming(true);
     setRedeemError(null);
     try {
-      const result = await gameService.redeemGiftTask(record.id, giftTask.id);
-      if (result.ok) {
+      // One ticker for the redeem and its confirmation round trip.
+      const { result, confirmed } = await withLoading(async () => {
+        const redeemed = await gameService.redeemGiftTask(record.id, giftTask.id);
+        if (!redeemed.ok) return { result: redeemed, confirmed: null };
         // Confirm server-side rather than assuming — also picks up giftwon_at/status.
-        const confirmed = await gameService
+        const check = await gameService
           .checkGiftTaskCompletion(record.id, giftTask.id)
           .catch(() => null);
+        return { result: redeemed, confirmed: check };
+      }, 'Redeeming gift…');
+      if (result.ok) {
         setRecord(confirmed ?? { ...record, done: 1 });
         setCelebrationVisible(true);
       } else {

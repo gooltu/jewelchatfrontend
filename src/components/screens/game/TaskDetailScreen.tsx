@@ -25,6 +25,7 @@ import { useAppSelector } from '@store/hooks';
 import { getNewTaskOnTaskCompletion } from '@gameserver/getNewTaskOnTaskCompletionApi';
 import { redeemTask } from '@gameserver/redeemTaskApi';
 import * as authService from '@services/authService';
+import { withLoading } from '@services/loadingService';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import type { GameTask } from '@app-types/game';
 
@@ -118,7 +119,10 @@ export function TaskDetailScreen({ route, navigation }: RootScreenProps<'TaskDet
     if (redeeming) return;
     setRedeeming(true);
     try {
-      const ok = await redeemTask(task.task_id, task.id);
+      const ok = await withLoading(
+        () => redeemTask(task.task_id, task.id),
+        task.is_bomb ? 'Stopping bomb…' : 'Claiming reward…',
+      );
       if (ok) {
         setCelebrationVisible(true);
         // Fire-and-forget: no payload to react to, purely tells the backend
