@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Circle, CircleCheck, Download, MoreVertical, Phone } from 'lucide-react-native';
-import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  type FlatList,
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
   runOnJS,
@@ -158,8 +168,68 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const { chatRoomJid, isGroup } = route.params;
   const styles = useStyles(makeStyles);
   const myJid = useAppSelector((state) => state.auth.jid);
-  const { messages, loading, hasMore, loadMore } = useMessages(chatRoomJid);
+  const { messages, loading, hasMore, loadMore, loadThrough } = useMessages(chatRoomJid);
   const listItems = useMemo(() => buildListItems(messages), [messages]);
+
+  // Tapping a reply's quote jumps to the original: load older pages until
+  // it's in the list, scroll it to the middle, and tint it briefly.
+  const listRef = useRef<FlatList<ListItem>>(null);
+  const [highlightedId, setHighlightedId] = useState<number | null>(null);
+  const [replyParentMissing, setReplyParentMissing] = useState(false);
+  const dismissReplyParentMissing = useCallback(() => setReplyParentMissing(false), []);
+  // Set while the original is being paged in; the effect below scrolls once
+  // the rows that hold it have rendered.
+  const pendingJumpRef = useRef<number | null>(null);
+  const scrollRetriesRef = useRef(0);
+  const scrollToMessage = useCallback((items: ListItem[], messageId: number) => {
+    const index = items.findIndex((i) => i.kind === 'message' && i.message._ID === messageId);
+    if (index < 0) return false;
+    scrollRetriesRef.current = 0;
+    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    return true;
+  }, []);
+  const jumpToMessage = useCallback(
+    async (messageId: number) => {
+      setReplyParentMissing(false);
+      if (scrollToMessage(listItems, messageId)) {
+        setHighlightedId(messageId);
+        return;
+      }
+      pendingJumpRef.current = messageId;
+      const found = await loadThrough(messageId);
+      if (found) {
+        setHighlightedId(messageId);
+      } else {
+        pendingJumpRef.current = null;
+        setReplyParentMissing(true);
+      }
+    },
+    [listItems, loadThrough, scrollToMessage],
+  );
+  useEffect(() => {
+    const messageId = pendingJumpRef.current;
+    if (messageId !== null && scrollToMessage(listItems, messageId)) {
+      pendingJumpRef.current = null;
+    }
+  }, [listItems, scrollToMessage]);
+  useEffect(() => {
+    if (highlightedId === null) return undefined;
+    const timer = setTimeout(() => setHighlightedId(null), 1500);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
+  // Rows far above the rendered window have no measured offset yet: scroll
+  // by the average row height to get them rendered, then aim again.
+  const handleScrollToIndexFailed = useCallback(
+    ({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+      if (scrollRetriesRef.current >= 5) return;
+      scrollRetriesRef.current += 1;
+      setTimeout(() => {
+        listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+      }, 100);
+    },
+    [],
+  );
   const isPeerTyping = useAppSelector(
     (state) => typingSelectors.selectById(state, chatRoomJid)?.isTyping ?? false,
   );
@@ -241,7 +311,10 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // Rows read the selection and the chat title (a 1:1 incoming bubble's
   // sender name) through props, which FlatList only re-renders for when
   // something it watches changes.
-  const listExtraData = useMemo(() => ({ selectedIds, title }), [selectedIds, title]);
+  const listExtraData = useMemo(
+    () => ({ selectedIds, title, highlightedId }),
+    [selectedIds, title, highlightedId],
+  );
   const showUnknownSenderPrompt = !isGroup && !!contact && needsUnknownSenderPrompt(contact);
   const isBlocked = !isGroup && contact?.IS_BLOCKED === 1;
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
@@ -619,6 +692,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         />
       ) : null}
       <Animated.FlatList
+        ref={listRef}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
         testID="chat-detail.messages"
         style={[styles.list, listAnimatedStyle]}
         contentContainerStyle={styles.listContent}
@@ -674,6 +749,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               selectionMode={selecting}
               selected={selectedIds.has(item.message._ID)}
               onToggleSelected={toggleSelected}
+              highlighted={highlightedId === item.message._ID}
+              onJumpToMessage={jumpToMessage}
             />
           );
         }}
@@ -705,6 +782,18 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             variant="success"
             title={forwardedToast}
             onDismiss={dismissForwardedToast}
+          />
+        </View>
+      ) : null}
+
+      {replyParentMissing ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.reply-missing"
+            variant="warning"
+            title="Original message not found"
+            description="It was deleted from this chat."
+            onDismiss={dismissReplyParentMissing}
           />
         </View>
       ) : null}
@@ -814,6 +903,8 @@ function MessageBubbleRow({
   selectionMode,
   selected,
   onToggleSelected,
+  highlighted,
+  onJumpToMessage,
 }: {
   message: ChatMessage;
   navigation: RootScreenProps<'ChatDetail'>['navigation'];
@@ -830,6 +921,10 @@ function MessageBubbleRow({
   selectionMode: boolean;
   selected: boolean;
   onToggleSelected: (message: ChatMessage) => void;
+  /** Briefly tinted after a jump from a reply's quote. */
+  highlighted: boolean;
+  /** Scrolls to a message by local `_ID` (the quote's REPLY_PARENT). */
+  onJumpToMessage: (messageId: number) => void;
 }) {
   const styles = useStyles(makeStyles);
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
@@ -977,7 +1072,7 @@ function MessageBubbleRow({
         // 4px (ItemSeparator) from the next bubble and read as that one's.
         message.MSG_TYPE === MSG_TYPE.STICKER ? styles.stickerRow : undefined,
         selectionMode ? styles.selectableRow : undefined,
-        selected ? styles.selectedRow : undefined,
+        selected || highlighted ? styles.selectedRow : undefined,
       ]}
     >
       {/* MessageBubble has no selected state of its own, so the selected
@@ -1062,6 +1157,9 @@ function MessageBubbleRow({
                             ? replyParentSenderName ?? replyParentMessage?.SENDER_NAME
                             : replyParentMessage?.SENDER_NAME) ?? 'Unknown',
                     content: toQuotedContent(replyParentMessage, replyParentMediaUri),
+                    onPress: selectionMode
+                      ? undefined
+                      : () => onJumpToMessage(message.REPLY_PARENT!),
                   }
                 : undefined
             }

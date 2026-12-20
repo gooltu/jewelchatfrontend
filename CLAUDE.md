@@ -190,6 +190,9 @@ quote — this app only had to supply the data, not the UI. **Correctness point 
 carries the quoted message's `SENDER_MSG_ID`+`CREATOR_JID` instead (`receiptStanzas.ts`'s reply
 element), and each receiving device resolves that back to *its own* local `_ID` via the same
 dedup-lookup `getMessageBySenderMsgId` already uses, before storing it in its own `REPLY_PARENT`. Live receive and MAM catch-up share that step (`chatserver/replyParent.ts`).
+Tapping the in-bubble quote jumps to the original: `useMessages.loadThrough` pages older rows in
+until it's loaded, then `ChatDetailScreen` scrolls it to the middle and tints it for 1.5 s. If the
+original is gone (deleted for me), a `chat-detail.toast.reply-missing` toast says so.
 
 Forward (`chatService.forwardMessage`, multi-target) copies a message's content into a new outgoing
 row per target room with `IS_FORWARD = 1`, `IS_REPLY = 0` (forwarding drops any reply context).
@@ -388,7 +391,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   + `.select-toggle`), the chat-list action sheet
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
-  (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the unknown-sender prompt `unknown-sender` (`.phone`,
+  (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`) and `blocked-banner.unblock`.
 - Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
