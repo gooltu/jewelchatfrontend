@@ -81,7 +81,9 @@ sheet for `image/*` and `video/*`, single and multiple (`app.config.ts`). Androi
 need the plugin's share-extension target and an App Group on the Apple developer account.
 
 - `useIncomingShareRouting` (in `TabNavigator`, so only while signed in) watches
-  `useIncomingShare`. A share that arrives before sign-in waits until then.
+  `useIncomingShare`. A share that arrives before sign-in waits until then. It is a no-op on iOS:
+  without the share extension's App Group, expo-sharing's native calls throw
+  `FailedToResolveAppGroupIdException` at startup.
 - `incomingShareService.stageIncomingShare` copies each photo/video into `cache/incomingShares`
   **before** `clearSharedPayloads()`, which deletes expo-sharing's own copies. Max 10 items;
   text, links and other files are refused with an Alert.

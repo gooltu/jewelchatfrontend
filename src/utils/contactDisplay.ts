@@ -8,13 +8,14 @@ export const UNKNOWN_SENDER_LABEL = 'Unknown User';
  * contactSyncService.normalizePhoneNumber) for display: Indian numbers as
  * "+91 90000 00004", anything else as "+<digits>".
  */
-export function formatPhoneNumber(phone: number | null | undefined): string | null {
-  if (phone == null) return null;
-  const digits = String(phone);
+export function formatPhoneNumber(phone: number | string | null | undefined): string | null {
+  if (phone == null || phone === '') return null;
+  const digits = String(phone).trim();
+  if (!digits) return null;
   if (digits.length === 12 && digits.startsWith('91')) {
     return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
   }
-  return `+${digits}`;
+  return digits.startsWith('+') ? digits : `+${digits}`;
 }
 
 /** A conversation's title: its own name, the phonebook name, the sender's number, then "Unknown User". */

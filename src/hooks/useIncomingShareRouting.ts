@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useIncomingShare } from 'expo-sharing';
@@ -12,8 +12,17 @@ import type { RootStackParamList } from '@navigation/types';
  * arrives on the sign-in screens waits in expo-sharing until sign-in
  * finishes. useIncomingShare re-reads the share on every return to the
  * foreground, which covers a share into an already-running app.
+ *
+ * Android only. On iOS, expo-sharing's native calls throw
+ * (FailedToResolveAppGroupIdException) unless the share extension and its
+ * App Group are configured, which app.config.ts doesn't do yet, so there
+ * the hook is a no-op. Platform.OS never changes at runtime, so hook order
+ * stays stable.
  */
-export function useIncomingShareRouting(): void {
+export const useIncomingShareRouting: () => void =
+  Platform.OS === 'android' ? useAndroidIncomingShareRouting : () => {};
+
+function useAndroidIncomingShareRouting(): void {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { sharedPayloads, resolvedSharedPayloads, isResolving, error, clearSharedPayloads } = useIncomingShare();
   const handlingRef = useRef(false);

@@ -46,6 +46,9 @@ const authSlice = createSlice({
       state.status = 'signedOut';
       state.error = action.payload;
     },
+    displayNameUpdated(state, action: PayloadAction<string>) {
+      state.displayName = action.payload;
+    },
     signedOut(state) {
       state.status = 'signedOut';
       state.userId = null;
@@ -56,6 +59,11 @@ const authSlice = createSlice({
   },
 });
 
-export const { authenticationStarted, signedIn, authenticationFailed, signedOut } =
-  authSlice.actions;
+export const {
+  authenticationStarted,
+  signedIn,
+  authenticationFailed,
+  displayNameUpdated,
+  signedOut,
+} = authSlice.actions;
 export default authSlice.reducer;
