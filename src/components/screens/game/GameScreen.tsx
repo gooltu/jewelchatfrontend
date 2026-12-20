@@ -32,6 +32,7 @@ import { useGiftTasks } from '@hooks/useGiftTasks';
 import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
+import * as gameSyncService from '@services/gameSyncService';
 import type { GameScreenProps, AppTabOptions } from '@navigation/types';
 import type { GameTask, GiftTask } from '@app-types/game';
 
@@ -61,6 +62,8 @@ export function GameScreen({ navigation }: GameScreenProps) {
   useFocusEffect(
     useCallback(() => {
       void gameService.refreshGiftTasks();
+      // Game data loads on first open after launch/foreground, not at startup.
+      return gameSyncService.gameScreenFocused();
     }, []),
   );
 

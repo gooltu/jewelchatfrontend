@@ -26,6 +26,7 @@ import { useGamebarStats } from '@hooks/useGamebarStats';
 import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
+import * as gameSyncService from '@services/gameSyncService';
 import { initialsFor } from '../../../utils/initials';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
 import type { DiamondChecklistItem } from '@app-types/game';
@@ -75,6 +76,8 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
       if (authService.isUnsetName(displayName)) {
         void authService.refreshUserProfile();
       }
+      // Profile name + achievements load on first open after launch/foreground.
+      return gameSyncService.profileScreenFocused();
     }, [displayName]),
   );
   const avatarSource = useAvatarSource(myJid, avatarRefreshKey);
