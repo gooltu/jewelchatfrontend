@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Gift, MoreVertical, Settings, Share2, Trophy } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -95,7 +95,8 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
     redeemingIdsRef.current.add(userAchievementId);
     setRedeemingIds(new Set(redeemingIdsRef.current));
     try {
-      await authService.redeemAchievement(userAchievementId);
+      const failure = await authService.redeemAchievement(userAchievementId);
+      if (failure) Alert.alert('Not redeemed', failure);
     } finally {
       redeemingIdsRef.current.delete(userAchievementId);
       setRedeemingIds(new Set(redeemingIdsRef.current));

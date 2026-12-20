@@ -11,7 +11,10 @@ import { getUserFactory } from '../gameserver/getUserFactoryApi';
 import { getUserProfile } from '../gameserver/getUserProfileApi';
 import { getUsersAchievement } from '../gameserver/userAchievementsApi';
 import * as phoneAuthApi from '../gameserver/phoneAuthApi';
-import { redeemAchievement as redeemAchievementApi } from '../gameserver/redeemAchievementApi';
+import {
+  redeemAchievement as redeemAchievementApi,
+  type RedeemAchievementResult,
+} from '../gameserver/redeemAchievementApi';
 import { startFactory as startFactoryApi } from '../gameserver/startFactoryApi';
 import { stopFactory as stopFactoryApi } from '../gameserver/stopFactoryApi';
 import { transferJewelsFromFactory as transferJewelsFromFactoryApi } from '../gameserver/transferJewelsFromFactoryApi';
@@ -240,20 +243,28 @@ export async function refreshUserAchievements(force = false): Promise<void> {
  * POST /redeemAchievement { id } for a completed UserAchievement row.
  * On success, refreshes game state (newly credited diamonds) and forces a
  * refetch of userAchievements so the row's level/target advances immediately.
+ * Also refetches both when the server says the row isn't redeemable, so the
+ * checklist re-syncs with the server's view (level, progress).
+ *
+ * Returns null on success, else a user-facing reason it wasn't paid out.
  */
-export async function redeemAchievement(userAchievementId: number): Promise<boolean> {
+export async function redeemAchievement(userAchievementId: number): Promise<string | null> {
+  let result: RedeemAchievementResult;
   try {
-    const ok = await redeemAchievementApi(userAchievementId);
-    if (ok) {
-      await Promise.all([refreshGameState(), refreshUserAchievements(true)]);
-    } else if (__DEV__) {
-      console.log('[redeemAchievement] server returned error:true', { userAchievementId });
-    }
-    return ok;
+    result = await redeemAchievementApi(userAchievementId);
   } catch (err) {
     if (__DEV__) console.log('[redeemAchievement] failed', err);
-    return false;
+    return "Couldn't reach the game server. Check your connection and try again.";
   }
+  await Promise.all([refreshGameState(), refreshUserAchievements(true)]);
+  if (result.ok) return null;
+  if (__DEV__) console.log('[redeemAchievement] not redeemed', { userAchievementId, result });
+  if (result.reason === 'incomplete') {
+    return `This achievement isn't complete yet (${Math.floor(result.percent)}% done).`;
+  }
+  return result.message === 'Illegal action'
+    ? "This achievement can't be redeemed yet. Reach its level first."
+    : (result.message ?? "This achievement couldn't be redeemed.");
 }
 
 /**
