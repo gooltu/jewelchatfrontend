@@ -954,6 +954,20 @@ function MessageBubbleRow({
   const showMediaDownload =
     !isUploadingMedia && message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null;
   const testID = messageTestID(message);
+  const openMedia =
+    selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
+      ? undefined
+      : () =>
+          navigation.navigate(
+            'MediaViewer',
+            message.MSG_TYPE === MSG_TYPE.IMAGE
+              ? { kind: 'image', key: message.MEDIA_CLOUD ?? '' }
+              : {
+                  kind: 'video',
+                  key: message.MEDIA_CLOUD ?? '',
+                  thumbnailKey: message.MEDIA_CLOUD_THUMBNAIL,
+                },
+          );
 
   return (
     <View
@@ -1032,6 +1046,11 @@ function MessageBubbleRow({
             // Long-press selects the message (radio on the left, actions in
             // the selection bar), for one message as for several.
             onLongPress={() => onToggleSelected(message)}
+            // Photos/videos open from the bubble's own press, not the
+            // content's `onPress`/`onPlay`: those make the media an inner
+            // Pressable that takes the touch, so the bubble's long-press
+            // (selection) never fired on media messages.
+            onPress={openMedia}
             onSwipeReply={selectionMode ? undefined : () => onReply(message)}
             replyTo={
               message.IS_REPLY && message.REPLY_PARENT
@@ -1056,13 +1075,6 @@ function MessageBubbleRow({
                         kind: 'image',
                         source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
                         aspectRatio: mediaAspectRatio,
-                        onPress: selectionMode
-                          ? undefined
-                          : () =>
-                              navigation.navigate('MediaViewer', {
-                                kind: 'image',
-                                key: message.MEDIA_CLOUD ?? '',
-                              }),
                       }
                     : message.MSG_TYPE === MSG_TYPE.VIDEO
                       ? {
@@ -1070,14 +1082,6 @@ function MessageBubbleRow({
                           thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
                           duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
                           aspectRatio: mediaAspectRatio,
-                          onPlay: selectionMode
-                            ? undefined
-                            : () =>
-                                navigation.navigate('MediaViewer', {
-                                  kind: 'video',
-                                  key: message.MEDIA_CLOUD ?? '',
-                                  thumbnailKey: message.MEDIA_CLOUD_THUMBNAIL,
-                                }),
                         }
                       : message.MSG_TYPE === MSG_TYPE.VOICE
                         ? {
