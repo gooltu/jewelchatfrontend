@@ -1,5 +1,6 @@
 import { getDatabase } from './index';
 import type { Contact } from '../types/chat';
+import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 
 /** CRUD for the Contact table — also the source of the conversation list. */
 
@@ -53,11 +54,16 @@ export async function insertBareContactIfMissing(jid: string): Promise<void> {
   );
 }
 
-/** Contacts eligible for the Select Contact picker — no groups, no blocked contacts. */
+/**
+ * Contacts eligible for the contact pickers (new chat, new group, add group
+ * member) — no groups, no blocked contacts, and never the Team Jewel Chat
+ * welcome contact, which isn't a person you can chat with or add to a group.
+ */
 export async function getAllContactsForPicker(): Promise<Contact[]> {
   const db = await getDatabase();
   return db.getAllAsync<Contact>(
-    `SELECT * FROM Contact WHERE IS_GROUP = 0 AND IS_BLOCKED = 0;`,
+    `SELECT * FROM Contact WHERE IS_GROUP = 0 AND IS_BLOCKED = 0 AND (JID IS NULL OR JID != ?);`,
+    [WELCOME_CONTACT_JID],
   );
 }
 

@@ -67,6 +67,7 @@ import {
   setArchived,
   setPinned,
 } from '../database/contactRepository';
+import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 import { replaceGroupMembers } from '../database/groupMemberRepository';
 import * as contactLookupApi from '../gameserver/contactLookupApi';
 import { enqueueOutgoingMessage, flushPendingMessages, setSubmittedListener } from './syncService';
@@ -875,7 +876,6 @@ export function disconnect(): void {
   store.dispatch(connectionStatusChanged('disconnected'));
 }
 
-const WELCOME_CONTACT_JID = '1@jewelchat.net';
 const WELCOME_CONTACT_NUMBER = 910000000000;
 const WELCOME_CONTACT_NAME = 'Team Jewel Chat';
 const WELCOME_MESSAGES = [

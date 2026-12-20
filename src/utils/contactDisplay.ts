@@ -1,5 +1,17 @@
 import type { Contact } from '@app-types/chat';
 
+/**
+ * JID of the first-run "Team Jewel Chat" welcome conversation (seeded by
+ * chatService.seedWelcomeContact). It isn't a person: it never shows in a
+ * contact picker, forward target list or share target list.
+ */
+export const WELCOME_CONTACT_JID = '1@jewelchat.net';
+
+/** True for the Team Jewel Chat welcome conversation. */
+export function isWelcomeContact(contact: Pick<Contact, 'JID'>): boolean {
+  return contact.JID === WELCOME_CONTACT_JID;
+}
+
 /** Shown for a 1:1 chat whose sender we know nothing about yet (not even a number). */
 export const UNKNOWN_SENDER_LABEL = 'Unknown User';
 
