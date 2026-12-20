@@ -8,7 +8,7 @@ import {
   type ConnectionStatus,
 } from '../chatserver/stropheClient';
 import type { PickerMediaItem } from '@components/design-system';
-import { registerStanzaHandlers, resolveReplyParentLocalId } from '../chatserver/stropheEvents';
+import { registerStanzaHandlers } from '../chatserver/stropheEvents';
 import { buildDisplayedStanza, buildReceivedStanza } from '../chatserver/receiptStanzas';
 import * as roster from '../chatserver/roster';
 import {
@@ -16,6 +16,7 @@ import {
   fetchArchivedRoomMessages,
   type ArchivedMessage,
 } from '../chatserver/messageArchive';
+import { resolveReplyParentId } from '../chatserver/replyParent';
 import {
   createGroupRoom,
   renameGroupRoom,
@@ -71,6 +72,7 @@ import * as contactLookupApi from '../gameserver/contactLookupApi';
 import { enqueueOutgoingMessage, flushPendingMessages, setSubmittedListener } from './syncService';
 import { takeJewel, ensureJewelPoolReady } from './jewelPoolService';
 import * as timeSyncService from './timeSyncService';
+import * as catchUpCheckpoint from './catchUpCheckpoint';
 import * as pushService from './pushService';
 import { store } from '../store';
 import {
@@ -428,24 +430,36 @@ async function handleIncomingMessageStored(message: ChatMessage): Promise<void> 
  */
 export function connect(jid: string, password: string): void {
   if (!statusUnsubscribe) {
+    catchUpCheckpoint.configureCatchUpCheckpoint(timeSyncService.recordCaughtUpChatTime);
+    // Keeps the catch-up start point near "now" while live, so a kill or
+    // crash in the foreground refetches at most this much.
+    setInterval(catchUpCheckpoint.recordIfCaughtUp, catchUpCheckpoint.HEARTBEAT_MS);
     statusUnsubscribe = onConnectionStatusChange((status) => {
       store.dispatch(connectionStatusChanged(STATUS_MAP[status]));
       if (status !== 'connected') {
         if (sessionLive && !intentionalDisconnect) droppedAtMs = Date.now();
         sessionLive = false;
+        catchUpCheckpoint.sessionEnded();
         return;
       }
       if (status === 'connected') {
         sessionLive = true;
+        catchUpCheckpoint.sessionWentLive();
         intentionalDisconnect = false;
         registerStanzaHandlersForSession(jid);
         broadcastPresence();
         // XEP-0357 enable on every (re)connect. Idempotent (same per-install
         // node id), and it picks up a rotated FCM token. See pushService.ts.
         void pushService.ensurePushRegistered(jid);
-        void timeSyncService.syncServerTimeDelta();
         const dropStartedAtMs = droppedAtMs;
         droppedAtMs = null;
+        // Registered now, before any await, so nothing marks the device
+        // caught up while the drop's catch-up is still due.
+        if (dropStartedAtMs !== null) catchUpCheckpoint.beginCatchUp();
+        // Nothing to catch up (a fresh sign-in): caught up once the clock
+        // delta the checkpoint is recorded in is known. A no-op while a
+        // catch-up (foreground resync, drop) is pending.
+        void timeSyncService.syncServerTimeDelta().then(catchUpCheckpoint.markCaughtUpIfIdle);
         void syncGroupRooms().then(() =>
           dropStartedAtMs === null ? undefined : catchUpAfterDrop(dropStartedAtMs),
         );
@@ -479,15 +493,20 @@ let droppedAtMs: number | null = null;
  * group messages sent while the phone was offline never showed up.
  */
 async function catchUpAfterDrop(droppedAtAppMs: number): Promise<void> {
+  // beginCatchUp ran in the 'connected' handler.
+  let ok = false;
   try {
     const deltaChat = await timeSyncService.getChatServerTimeDelta();
     if (deltaChat === null) return;
     const reconnectedAtAppMs = Date.now();
     const startMs = droppedAtAppMs + deltaChat - HISTORY_START_OVERLAP_MS;
     await downloadHistorySinceBackground(startMs);
+    ok = true;
     void scheduleSettledHistoryRecheck(startMs, reconnectedAtAppMs);
   } catch (error) {
     if (__DEV__) console.log('[history] catch-up after drop failed:', error);
+  } finally {
+    catchUpCheckpoint.endCatchUp(ok);
   }
 }
 
@@ -513,6 +532,10 @@ export async function resyncAfterForeground(jid: string, password: string): Prom
   // Taken before reconnecting, so the re-check window always covers the
   // reconnect gap even if the steps below (first catch-up included) are slow.
   const resyncStartedAtMs = Date.now();
+  // Before connecting: the 'connected' handler must not mark the device
+  // caught up while this catch-up is still due.
+  catchUpCheckpoint.beginCatchUp();
+  let ok = false;
   try {
     if (store.getState().chat.connectionStatus !== 'connected') {
       await connectAndWait(jid, password);
@@ -534,11 +557,14 @@ export async function resyncAfterForeground(jid: string, password: string): Prom
     // the e2e group suite, with the phone's screen timing out between steps.
     await syncGroupRooms();
     const historyStartMs = await downloadHistorySinceBackground();
+    ok = true;
     void scheduleSettledHistoryRecheck(historyStartMs, resyncStartedAtMs);
   } catch (error) {
     if (__DEV__) {
       console.log('[chatService] resyncAfterForeground failed:', error);
     }
+  } finally {
+    catchUpCheckpoint.endCatchUp(ok);
   }
 }
 
@@ -654,10 +680,11 @@ async function scheduleSettledHistoryRecheck(
 }
 
 /**
- * Downloads whatever arrived in the account's MAM archive since the last
- * backgrounding (timeSyncService.recordBackgroundChatTime's whole reason for
- * existing) and merges it into local SQLite. No-op if the app has never
- * backgrounded/connected before (startMs null) or there's no session JID.
+ * Downloads whatever arrived in the account's MAM archive since this device
+ * was last known to be caught up (timeSyncService.getCaughtUpChatTime, kept
+ * by catchUpCheckpoint.ts) and merges it into local SQLite. No-op if no
+ * checkpoint was ever recorded on this sign-in (startMs null) or there's no
+ * session JID.
  * Queries the account's own (1-1) archive plus every known group room's own
  * archive individually — MAM has no single "all my rooms" query, so each
  * local group Contact gets its own `to`-addressed request. One room's query
@@ -669,8 +696,8 @@ async function scheduleSettledHistoryRecheck(
 async function downloadHistorySinceBackground(fromMs?: number): Promise<number | null> {
   let startMs = fromMs ?? null;
   if (startMs === null) {
-    const backgroundAtMs = await timeSyncService.getBackgroundChatTime();
-    startMs = backgroundAtMs === null ? null : backgroundAtMs - HISTORY_START_OVERLAP_MS;
+    const caughtUpAtMs = await timeSyncService.getCaughtUpChatTime();
+    startMs = caughtUpAtMs === null ? null : caughtUpAtMs - HISTORY_START_OVERLAP_MS;
   }
   const myJid = store.getState().auth.jid;
   if (startMs === null || !myJid) return null;
@@ -751,15 +778,14 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
   }
 
   const jewel = isOwnSentMessage ? null : takeJewel();
-  // A reply fetched from history keeps its quote, resolved exactly like a
-  // live one. History is stored oldest-first per chat, so the quoted message
-  // is normally already here.
-  const replyParentLocalId = await resolveReplyParentLocalId({
+  // Same resolution as live receive. The archive returns a room's (and the
+  // 1:1 archive's) messages oldest first and they're stored in that order, so
+  // a parent sent in the same gap is already stored when its reply comes.
+  const replyParentLocalId = await resolveReplyParentId({
     chatRoomJid: message.chatRoomJid,
     isGroupMsg: message.isGroupMsg,
     myJid,
-    parentSenderMsgId: message.replyTo?.senderMsgId ?? null,
-    parentCreatorJid: message.replyTo?.creatorJid ?? null,
+    reply: message.replyTo,
   });
 
   await insertIncomingMessage({
@@ -844,6 +870,7 @@ export function disconnect(): void {
   // still offline, the foreground catch-up starts at the background time and
   // would skip everything from the drop until then. The next 'connected'
   // runs the drop's catch-up too (repeats are deduped). Logout clears it.
+  catchUpCheckpoint.sessionEnded();
   stropheDisconnect();
   store.dispatch(connectionStatusChanged('disconnected'));
 }
@@ -995,6 +1022,17 @@ export async function teardownForLogout(): Promise<void> {
   await pushService.unregisterPush();
   droppedAtMs = null; // the next session is a fresh login, nothing to catch up
   disconnect();
+  catchUpCheckpoint.resetCatchUpCheckpoint();
+  // Otherwise the next account on this device would start its catch-up
+  // from this one's last checkpoint.
+  await timeSyncService.clearCaughtUpChatTime().catch(() => {});
+}
+
+/** Going to the background: records the catch-up start point if this device
+ * is caught up (otherwise the next catch-up starts from the older point, so a
+ * catch-up cut short by backgrounding isn't skipped). Call before disconnect(). */
+export function recordCaughtUpPoint(): void {
+  catchUpCheckpoint.recordIfCaughtUp();
 }
 
 /**

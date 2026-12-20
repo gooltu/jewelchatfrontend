@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { persistor, store } from '@store/index';
 import { chatSessionReset } from '@store/slices/chatSlice';
-import * as timeSyncService from '@services/timeSyncService';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
 
@@ -83,7 +82,9 @@ export function useAppState(options: { onForeground?: () => void; onBackground?:
 
       if (nextState === 'background' && !transientBackgroundExpected) {
         void persistor.flush();
-        void timeSyncService.recordBackgroundChatTime();
+        // Before disconnecting: records the catch-up start point if this
+        // device is caught up (see catchUpCheckpoint.ts).
+        chatService.recordCaughtUpPoint();
         void authService.flushPickedJewels();
         store.dispatch(chatSessionReset());
         // End the XMPP session cleanly (</stream>) instead of leaving the

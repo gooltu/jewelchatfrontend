@@ -4,7 +4,9 @@ import { getChatServerTime } from '../chatserver/entityTime';
 
 const DELTA_CHAT_KEY = 'jewelchat.serverTimeDeltaChat';
 const DELTA_GAME_KEY = 'jewelchat.serverTimeDeltaGame';
-const BACKGROUND_CHAT_TIME_KEY = 'jewelchat.backgroundChatTime';
+/** The catch-up start point (catchUpCheckpoint.ts). The key's name is from when
+ * it only ever held the last background time; kept so installs keep theirs. */
+const CAUGHT_UP_CHAT_TIME_KEY = 'jewelchat.backgroundChatTime';
 
 /**
  * Queries both servers' current time and persists, against a single shared
@@ -54,27 +56,32 @@ export async function getGameServerTimeDelta(): Promise<number | null> {
 }
 
 /**
- * Called when the app goes to background. Persists an estimate of the chat
- * server's clock at this moment (appTime + deltaChat), so that on the next
- * foreground the app knows the point (in chat-server time) to resume
- * history download from. No-op if a chat-server delta hasn't been
- * established yet (e.g. the app backgrounds before ever connecting).
+ * Persists "this device has every message up to now", as an estimate of the
+ * chat server's clock (appTime + deltaChat): the next history catch-up
+ * starts there. Called by catchUpCheckpoint.ts only while the device really
+ * is caught up. No-op if a chat-server delta hasn't been established yet
+ * (the next heartbeat records it once one has).
  */
-export async function recordBackgroundChatTime(): Promise<void> {
+export async function recordCaughtUpChatTime(): Promise<void> {
   const deltaChat = await getChatServerTimeDelta();
   if (deltaChat === null) return;
 
-  const chatTimeAtBackground = Date.now() + deltaChat;
-  await AsyncStorage.setItem(BACKGROUND_CHAT_TIME_KEY, String(chatTimeAtBackground));
+  const chatTime = Date.now() + deltaChat;
+  await AsyncStorage.setItem(CAUGHT_UP_CHAT_TIME_KEY, String(chatTime));
   if (__DEV__) {
-    console.log(`[timeSync] backgrounded at chatServerTime=${chatTimeAtBackground}`);
+    console.log(`[timeSync] caught up as of chatServerTime=${chatTime}`);
   }
 }
 
-/** Reads back the persisted chat-server time at the last backgrounding (ms), or null if never recorded. */
-export async function getBackgroundChatTime(): Promise<number | null> {
-  const raw = await AsyncStorage.getItem(BACKGROUND_CHAT_TIME_KEY);
+/** The persisted catch-up start point (chat-server ms), or null if never recorded. */
+export async function getCaughtUpChatTime(): Promise<number | null> {
+  const raw = await AsyncStorage.getItem(CAUGHT_UP_CHAT_TIME_KEY);
   return raw !== null ? Number(raw) : null;
+}
+
+/** Logout: the next account on this device starts from its own sign-in. */
+export async function clearCaughtUpChatTime(): Promise<void> {
+  await AsyncStorage.removeItem(CAUGHT_UP_CHAT_TIME_KEY);
 }
 
 /**

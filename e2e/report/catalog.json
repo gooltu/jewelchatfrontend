@@ -468,8 +468,7 @@
    "description": "A message sent while the app was force-stopped should appear after relaunch.",
    "edge": true,
    "flow": "maestro/cases/D23-killed-app.yaml",
-   "needs": "B01",
-   "knownIssue": "Not fetched: catch-up only runs from the last background time (README \"Not fixed\")."
+   "needs": "B01"
   },
   {
    "id": "D24",

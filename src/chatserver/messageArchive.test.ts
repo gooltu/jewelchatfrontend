@@ -49,7 +49,7 @@ describe('handleResultStanza', () => {
 
   it('keeps what a reply quotes', () => {
     expect(archived('', '<reply id="p1" creator="2@jewelchat.net"/>')).toMatchObject({
-      replyTo: { senderMsgId: 'p1', creatorJid: '2@jewelchat.net' },
+      replyTo: { id: 'p1', creator: '2@jewelchat.net' },
     });
   });
 

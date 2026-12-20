@@ -1,8 +1,7 @@
 import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
-import { readMediaElement } from './xmlHelpers';
-import { MSG_TYPE } from '../types/chat';
+import { readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
 
 /** XEP-0313 Message Archive Management. */
 const MAM_NS = 'urn:xmpp:mam:2';
@@ -23,13 +22,14 @@ export interface ArchivedMessage {
   senderMsgId: string;
   msgText: string;
   msgType: number;
+  /** Sent as forwarded (stored as IS_FORWARD, for the "Forwarded" label). */
+  isForwarded: boolean;
+  /** The quoted parent's SENDER_MSG_ID/CREATOR_JID as the sender stored them,
+   * from <reply/>; the caller resolves it to a local _ID (replyParent.ts). */
+  replyTo: { id: string; creator: string } | null;
   mediaLink: string | null;
   mediaThumbnail: string | null;
   mediaDurationMs: number | null;
-  /** The sender forwarded it (`forwarded="1"` on the stanza, see syncService). */
-  isForwarded: boolean;
-  /** The quoted message's wire-stable id/creator (`<reply/>`), if a reply. */
-  replyTo: { senderMsgId: string; creatorJid: string } | null;
   timestampMs: number;
   isGroupMsg: boolean;
 }
@@ -195,10 +195,10 @@ export function handleResultStanza(
   const creatorJid = isOwnSentMessage ? myJid : isGroupMsg ? from : fromBare;
   if (!chatRoomJid) return;
 
-  // `msgtype` is a top-level attribute the server preserves on the archived
-  // copy of the original stanza — see syncService.ts/stropheEvents.ts.
-  const msgTypeAttr = original.getAttribute('msgtype');
-  const msgType = msgTypeAttr !== null ? Number(msgTypeAttr) : MSG_TYPE.TEXT;
+  // The archive keeps a 1:1 message's attributes, but a group message is
+  // archived as the server's rebuilt copy, without `msgtype`/`forwarded`:
+  // readMessageKind falls back to the <meta/> and <media/> children.
+  const { msgType, isForwarded } = readMessageKind(original);
   const media = readMediaElement(firstChildByTagName(original, 'media'));
 
   const delay = forwarded && firstChildByTagNameNs(forwarded, 'delay', DELAY_NS);
@@ -211,22 +211,12 @@ export function handleResultStanza(
     senderMsgId,
     msgText: body,
     msgType,
+    isForwarded,
+    replyTo: readReplyElement(original),
     mediaLink: media.link,
     mediaThumbnail: media.thumbnail,
     mediaDurationMs: media.durationMs,
-    // Not the MAM <forwarded/> wrapper above: the app's own attribute on the
-    // original stanza. Without it a forward fetched from history (anything
-    // that arrived while the app was in the background) lost its label.
-    isForwarded: original.getAttribute('forwarded') === '1',
-    replyTo: readReply(firstChildByTagName(original, 'reply')),
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
   });
-}
-
-/** The app's bare `<reply id creator/>` (see receiptStanzas.withReplyElement). */
-function readReply(elem: Element | null): ArchivedMessage['replyTo'] {
-  const senderMsgId = elem?.getAttribute('id');
-  const creatorJid = elem?.getAttribute('creator');
-  return senderMsgId && creatorJid ? { senderMsgId, creatorJid } : null;
 }

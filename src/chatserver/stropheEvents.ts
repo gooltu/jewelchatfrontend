@@ -44,9 +44,15 @@ import {
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
-import { firstChildByTagName, firstChildByTagNameNs, readMediaElement } from './xmlHelpers';
+import {
+  firstChildByTagName,
+  firstChildByTagNameNs,
+  readMediaElement,
+  readMessageKind,
+  readReplyElement,
+} from './xmlHelpers';
+import { resolveReplyParentId } from './replyParent';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
-import { MSG_TYPE } from '../types/chat';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
 
@@ -317,13 +323,11 @@ async function handleMessageStanza(
   const existing = await getMessageBySenderMsgId(chatRoomJid, creatorJid, senderMsgId);
   if (existing) return;
 
-  // `msgtype` — a top-level attribute this app sends explicitly on every
-  // message (see syncService.ts), not inferred from whether a <media/>
-  // element happens to be present. Falls back to TEXT only defensively
-  // (a stanza from something other than this app's own send path).
-  const msgTypeAttr = stanza.getAttribute('msgtype');
-  const msgType = msgTypeAttr !== null ? Number(msgTypeAttr) : MSG_TYPE.TEXT;
-  const isForwarded = stanza.getAttribute('forwarded') === '1';
+  // Kind and forwarded flag: the <meta/> child, else the top-level
+  // `msgtype`/`forwarded` attributes, else <media number/>. A group message
+  // arrives without the attributes (the group server drops them), see
+  // xmlHelpers.readMessageKind.
+  const { msgType, isForwarded } = readMessageKind(stanza);
 
   // Bare (non-namespaced) <media/> — confirmed wire format from a real
   // prior-working implementation, not a registered XEP. Absent on plain
@@ -334,20 +338,13 @@ async function handleMessageStanza(
     durationMs: mediaDurationMs,
   } = readMediaElement(firstChildByTagName(stanza, 'media'));
 
-  // Bare (non-namespaced) <reply/> — carries the quoted parent's own
-  // SENDER_MSG_ID/CREATOR_JID (wire-stable), never a raw local _ID. Resolve
-  // it to *this device's own* local _ID via the same dedup lookup incoming
-  // messages already use — each device ends up with a REPLY_PARENT that
-  // only ever points at its own local copy of the parent row. If the parent
-  // hasn't arrived/was deleted locally, the message still stores fine, just
-  // without a reply reference (toQuotedContent's fallback handles this).
-  const replyElem = firstChildByTagName(stanza, 'reply');
-  const replyParentLocalId = await resolveReplyParentLocalId({
+  // Bare <reply/>: the quoted parent's SENDER_MSG_ID/CREATOR_JID, resolved
+  // to this device's own local _ID (see replyParent.ts; catch-up does the same).
+  const replyParentLocalId = await resolveReplyParentId({
     chatRoomJid,
     isGroupMsg,
     myJid,
-    parentSenderMsgId: replyElem?.getAttribute('id') || null,
-    parentCreatorJid: replyElem?.getAttribute('creator') || null,
+    reply: readReplyElement(stanza),
   });
 
   // A 1:1 message from a JID with no Contact row yet would otherwise insert
@@ -768,36 +765,3 @@ function firstChatStateTagName(stanza: Element): string | null {
 }
 
 export { firstChildByTagName, firstChildByTagNameNs } from './xmlHelpers';
-
-/**
- * This device's own local `_ID` for a quoted message, from the wire-stable
- * `<reply id creator/>` a reply carries. Null when the parent isn't stored
- * here (not arrived yet, or deleted): the reply then stores without a quote.
- * Shared by live messages and history catch-up (chatService
- * persistArchivedMessage), so both resolve a quote the same way.
- */
-export async function resolveReplyParentLocalId(args: {
-  chatRoomJid: string;
-  isGroupMsg: boolean;
-  myJid: string;
-  parentSenderMsgId: string | null;
-  parentCreatorJid: string | null;
-}): Promise<number | null> {
-  const { chatRoomJid, isGroupMsg, myJid, parentSenderMsgId, parentCreatorJid } = args;
-  if (!parentSenderMsgId || !parentCreatorJid) return null;
-  // A group message is stored under the occupant JID `room/<member bare
-  // JID>` on every device except its author's, which stored it as an
-  // outgoing row under its own bare JID. The sender puts whichever form
-  // *it* stored in `creator`, so normalise to this device's form: our own
-  // message -> our bare JID; anyone else's -> the occupant JID. Otherwise
-  // the quote is lost on the quoted author's device (they quoted us) or on
-  // everyone else's (the sender quoted themselves).
-  let creatorJid = parentCreatorJid;
-  if (isGroupMsg) {
-    const quotedMember = Strophe.getResourceFromJid(parentCreatorJid) ?? parentCreatorJid;
-    creatorJid =
-      quotedMember.toLowerCase() === myJid.toLowerCase() ? myJid : `${chatRoomJid}/${quotedMember}`;
-  }
-  const parent = await getMessageBySenderMsgId(chatRoomJid, creatorJid, parentSenderMsgId);
-  return parent?._ID ?? null;
-}

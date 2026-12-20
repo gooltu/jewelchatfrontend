@@ -16,21 +16,23 @@ tags: [direct]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
+# Random text short enough that all three fit on screen.
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: burst, BOT: "${BOT1}", COUNT: "3", TEXT: "Pick ${output.runId}" }
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "3", LABEL: "Pick", SIZES: fit }
+- evalScript: ${output.picks = output.contents}
 - extendedWaitUntil:
-    visible: { text: "Pick ${output.runId} 3" }
+    visible: { id: "chat-detail\\.message\\..*\\.text", text: "${output.picks[2].pattern}" }
     timeout: 20000
 - runFlow:
     file: ../group/select-start.yaml
-    env: { TEXT: "Pick ${output.runId} 3" }
+    env: { TEXT: "${output.picks[2].pattern}" }
 - runFlow:
     file: ../group/select-toggle.yaml
-    env: { TEXT: "Pick ${output.runId} 1" }
+    env: { TEXT: "${output.picks[0].pattern}" }
 - runFlow:
     file: ../group/select-toggle.yaml
-    env: { TEXT: "Pick ${output.runId} 2" }
+    env: { TEXT: "${output.picks[1].pattern}" }
 - assertVisible: { id: "chat-detail.selection.count", text: "3" }
 - assertVisible: { id: "chat-detail\\.message\\..*\\.selected", index: 2 }
 # Text-only selection: Copy is offered.
@@ -42,9 +44,8 @@ tags: [direct]
 - assertNotVisible: { id: "chat-detail.selection" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-message, BOT: "${BOT2}", CONTAINS: "Pick ${output.runId} 3", EXPECT_FORWARDED: "true" }
+    env: { ACTION: wait-marker, BOT: "${BOT2}", MARKER: "${output.picks[2].marker}", EXPECT_FORWARDED: "true" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: inbox, BOT: "${BOT2}" }
-- evalScript: "${output.order = output.bot.inbox.filter(function (e) { return e.kind === 'message' && e.forwarded && e.body.indexOf('Pick ' + output.runId) === 0; }).map(function (e) { return e.body.split(' ')[2]; }).join(',')}"
-- assertTrue: ${output.order === '1,2,3'}
+    env: { ACTION: inbox-order, BOT: "${BOT2}", LABEL: "Pick", FORWARDED: "true" }
+- assertTrue: ${output.bot.order === '1,2,3'}

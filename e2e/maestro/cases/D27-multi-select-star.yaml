@@ -12,34 +12,37 @@ tags: [direct]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
+# Random device-typed text, short enough that both fit on screen.
 - runFlow:
-    file: ../subflows/send-from-device.yaml
-    env: { BOT: "${BOT1}", TEXT: "Shine one ${output.runId}" }
+    file: ../subflows/send-random-from-device.yaml
+    env: { BOT: "${BOT1}", LABEL: "Shine one", SIZES: fit }
+- evalScript: ${output.one = output.content}
 - runFlow:
-    file: ../subflows/send-from-device.yaml
-    env: { BOT: "${BOT1}", TEXT: "Shine two ${output.runId}" }
+    file: ../subflows/send-random-from-device.yaml
+    env: { BOT: "${BOT1}", LABEL: "Shine two", SIZES: fit }
+- evalScript: ${output.two = output.content}
 # Deselecting the only selected message leaves selection mode ...
 - runFlow:
     file: ../group/select-start.yaml
-    env: { TEXT: "Shine one ${output.runId}" }
+    env: { TEXT: "${output.one.pattern}" }
 - runFlow:
     file: ../group/select-toggle.yaml
-    env: { TEXT: "Shine one ${output.runId}" }
+    env: { TEXT: "${output.one.pattern}" }
 - assertNotVisible: { id: "chat-detail.selection" }
 - assertVisible: { id: "chat-detail.header.back" }
 # ... and so does the cancel button.
 - runFlow:
     file: ../group/select-start.yaml
-    env: { TEXT: "Shine one ${output.runId}" }
+    env: { TEXT: "${output.one.pattern}" }
 - tapOn: { id: "chat-detail.selection.cancel" }
 - assertNotVisible: { id: "chat-detail.selection" }
 # Star both.
 - runFlow:
     file: ../group/select-start.yaml
-    env: { TEXT: "Shine one ${output.runId}" }
+    env: { TEXT: "${output.one.pattern}" }
 - runFlow:
     file: ../group/select-toggle.yaml
-    env: { TEXT: "Shine two ${output.runId}" }
+    env: { TEXT: "${output.two.pattern}" }
 - assertVisible: { id: "chat-detail.selection.count", text: "2" }
 - tapOn: { id: "chat-detail.selection.star" }
 - assertNotVisible: { id: "chat-detail.selection" }
@@ -48,9 +51,9 @@ tags: [direct]
 - tapOn: { id: "chat-list.options.starred" }
 # A Starred row's iOS label is "<chat>, <text>": allow text around it.
 - extendedWaitUntil:
-    visible: { text: "(?is).*Shine one ${output.runId}.*" }
+    visible: { text: "(?i)${output.one.anywhere}" }
     timeout: 10000
-- assertVisible: { text: "(?is).*Shine two ${output.runId}.*" }
+- assertVisible: { text: "(?i)${output.two.anywhere}" }
 - tapOn: { id: "starred-messages.header.back" }
 # Both starred now, so the bar offers Unstar.
 - runFlow:
@@ -58,10 +61,10 @@ tags: [direct]
     env: { BOT: "${BOT1}" }
 - runFlow:
     file: ../group/select-start.yaml
-    env: { TEXT: "Shine one ${output.runId}" }
+    env: { TEXT: "${output.one.pattern}" }
 - runFlow:
     file: ../group/select-toggle.yaml
-    env: { TEXT: "Shine two ${output.runId}" }
+    env: { TEXT: "${output.two.pattern}" }
 - assertNotVisible: { id: "chat-detail.selection.star" }
 - tapOn: { id: "chat-detail.selection.unstar" }
 - runFlow: ../subflows/to-chat-list.yaml
@@ -70,6 +73,6 @@ tags: [direct]
 - extendedWaitUntil:
     visible: { id: "starred.list|starred.empty" }
     timeout: 10000
-- assertNotVisible: { text: "(?i)Shine one ${output.runId}" }
-- assertNotVisible: { text: "(?i)Shine two ${output.runId}" }
+- assertNotVisible: { text: "(?i)${output.one.pattern}" }
+- assertNotVisible: { text: "(?i)${output.two.pattern}" }
 - tapOn: { id: "starred-messages.header.back" }

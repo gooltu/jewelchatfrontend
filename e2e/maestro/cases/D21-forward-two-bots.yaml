@@ -17,15 +17,19 @@ tags: [direct]
 - runFlow:
     file: ../subflows/open-chat.yaml
     env: { BOT: "${BOT1}" }
+# A random device-typed message, any length (a long one is long-pressed collapsed).
 - runFlow:
-    file: ../subflows/send-from-device.yaml
-    env: { BOT: "${BOT1}", TEXT: "Pass it on ${output.runId}" }
+    file: ../subflows/send-random-from-device.yaml
+    env: { BOT: "${BOT1}", LABEL: "Pass", SIZES: all }
+- evalScript: ${output.pass = output.content}
 - runFlow:
     file: ../group/forward-multi.yaml
-    env: { TEXT: "Pass it on ${output.runId}", TARGET1: "${BOT2_NAME}", TARGET2: "${BOT3_NAME}" }
+    env: { TEXT: "${output.pass.pattern}", TARGET1: "${BOT2_NAME}", TARGET2: "${BOT3_NAME}" }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-message, BOT: "${BOT2}", CONTAINS: "Pass it on ${output.runId}", EXPECT_FORWARDED: "true" }
+    env: { ACTION: wait-marker, BOT: "${BOT2}", MARKER: "${output.pass.marker}", EXPECT_FORWARDED: "true" }
+# The forwarded copy is the whole text (case aside: a keyboard may capitalise).
+- assertTrue: ${output.bot.body.toLowerCase() === output.pass.text.toLowerCase()}
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: wait-message, BOT: "${BOT3}", CONTAINS: "Pass it on ${output.runId}", EXPECT_FORWARDED: "true" }
+    env: { ACTION: wait-marker, BOT: "${BOT3}", MARKER: "${output.pass.marker}", EXPECT_FORWARDED: "true" }

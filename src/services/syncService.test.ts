@@ -1,5 +1,5 @@
 import { getConnection, isConnected, onConnectionStatusChange } from '../chatserver/stropheClient';
-import { withMediaElement } from '../chatserver/receiptStanzas';
+import { withMediaElement, withMetaElement } from '../chatserver/receiptStanzas';
 import { getMessageById, markSubmitted } from '../database/messageRepository';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { enqueueOutgoingMessage, flushPendingMessages } from './syncService';
@@ -13,6 +13,7 @@ jest.mock('react-native-strophe', () => {
 });
 jest.mock('../chatserver/receiptStanzas', () => ({
   withMediaElement: jest.fn((s: unknown) => s),
+  withMetaElement: jest.fn((s: unknown) => s),
   withReplyElement: (s: unknown) => s,
   withActiveChatState: (s: unknown) => s,
 }));
@@ -152,5 +153,38 @@ describe('syncService send queue', () => {
       expect.anything(),
       expect.objectContaining({ msgType, link: 'uploads/5/clip', duration: expected }),
     );
+  });
+});
+
+describe('syncService message kind', () => {
+  it('puts the kind and forwarded flag in <meta/> too, since the group server drops the attributes', async () => {
+    online = true;
+    row = {
+      ...pendingRow(),
+      CHAT_ROOM_JID: 'room@muclight.jewelchat.net',
+      IS_GROUP_MSG: 1,
+      IS_FORWARD: 1,
+      MSG_TYPE: MSG_TYPE.STICKER,
+      MSG_TEXT: 'Sticker',
+      MEDIA_CLOUD: 'https://x/s.gif',
+      MEDIA_CLOUD_THUMBNAIL: null,
+      MEDIA_DURATION_MS: null,
+    } as ChatMessage;
+    enqueueOutgoingMessage({ ...row });
+    await settle();
+    expect(withMetaElement).toHaveBeenCalledWith(expect.anything(), {
+      msgType: MSG_TYPE.STICKER,
+      isForwarded: true,
+    });
+  });
+
+  it('sends a plain text message as kind TEXT, not forwarded', async () => {
+    online = true;
+    enqueueOutgoingMessage({ ...row });
+    await settle();
+    expect(withMetaElement).toHaveBeenCalledWith(expect.anything(), {
+      msgType: MSG_TYPE.TEXT,
+      isForwarded: false,
+    });
   });
 });

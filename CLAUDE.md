@@ -189,7 +189,7 @@ quote — this app only had to supply the data, not the UI. **Correctness point 
 `REPLY_PARENT` is a per-device SQLite `_ID`, never meaningful across devices — the wire stanza
 carries the quoted message's `SENDER_MSG_ID`+`CREATOR_JID` instead (`receiptStanzas.ts`'s reply
 element), and each receiving device resolves that back to *its own* local `_ID` via the same
-dedup-lookup `getMessageBySenderMsgId` already uses, before storing it in its own `REPLY_PARENT`.
+dedup-lookup `getMessageBySenderMsgId` already uses, before storing it in its own `REPLY_PARENT`. Live receive and MAM catch-up share that step (`chatserver/replyParent.ts`).
 
 Forward (`chatService.forwardMessage`, multi-target) copies a message's content into a new outgoing
 row per target room with `IS_FORWARD = 1`, `IS_REPLY = 0` (forwarding drops any reply context).
@@ -336,6 +336,8 @@ reintroduce a once-per-Connection guard: that shipped once and made every reconn
 silently drop all incoming messages/receipts/typing/presence (caught by `e2e/` flow
 `09-reconnect`).
 
+**Catch-up starts from "caught up as of", not the background time.** `services/catchUpCheckpoint.ts` records it only while live with no catch-up pending or failed (after each catch-up, every 30 s, and on background), and logout clears it, so a kill, crash, or background mid-catch-up never skips messages.
+
 **Message order is enforced in three places; keep all three.** Outgoing sends go through one
 serial chain in `syncService` (`queueAttempt`), so a reconnect flush can't reorder them. Incoming
 message stanzas are handled one at a time per conversation (`stropheEvents` `messageQueues`). And
@@ -349,6 +351,13 @@ displayed out of order (e2e D18, D10).
 `groupchat`: those used to be stored as a 1:1 copy of a group message. `resolveUnknownSender`
 shares one run per JID, because ChatList and ChatDetail both call it when a chat opens and the
 loser of that race wiped the phonebook name the winner had just merged in.
+
+**Group messages lose custom attributes; put new wire data in child elements.** MongooseIM's
+`mod_muc_light` keeps only a groupchat message's `id` and children, and rebuilds each delivered
+and archived copy with `id`/`type`/`from`/`to`. So `msgtype`/`forwarded` never reach group
+members. `syncService` repeats them in a `<meta xmlns="urn:jewelchat:msg:0" type forwarded/>`
+child, and `xmlHelpers.readMessageKind` (live + MAM) reads `<meta/>`, then the attributes, then
+`<media number/>`.
 
 **SASL is PLAIN-only over `wss:`/`https:`** (`stropheClient.resolveSaslMechanisms`). Strophe's
 default SCRAM-SHA-1 runs 10,000 PBKDF2 rounds in pure JS; on a slow device that took 8–27s and the

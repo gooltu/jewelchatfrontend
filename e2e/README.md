@@ -150,7 +150,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Suite | Cases | Covers |
 |---|---|---|
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
-| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app (known issue), long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
+| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
 | Groups (G) | G01–G18 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18) |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
@@ -170,6 +170,8 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   clears bot inboxes and sets `output.bots.<name>.userId`, `output.device`,
   `output.rooms.<key>` and `output.runId`. Use `output.runId` in message text so
   each run's messages are unique.
+  Where the text itself doesn't matter, prefer random content (see "Random
+  message content") and match bubbles on `output.content.pattern`.
 - `ACTION` can be any bot route: `send`, `typing`, `react`, `presence`,
   `subscribe`, `ack`, `auto-receipts`, `wait-message`, `wait-ack`,
   `wait-chatstate`, `wait-reaction`, `inbox`, `burst` (N messages back to
@@ -203,6 +205,97 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   message's id is the device's local `_ID`, which is what goes on the wire and
   what the bot reports back from `wait-message`. Both appear in the bubble's
   testID, `chat-detail.message.<id>`.
+
+## Random message content
+
+Most cases used to send one short line ("Hello <runId>"). Cases whose point
+isn't a particular text now send random messages of every size, so
+bubbles of all shapes get exercised. One generator does it:
+`bot/content.mjs` (unit tests: `bot/content.test.mjs`, run by
+`npm run e2e:test-tools`). The bot server uses it for what the bots send, and
+flows get device-typed text from it through the `content` route
+(`bot/contentRoutes.mjs`).
+
+**Markers.** Every message starts with a marker, `<label> <runId>-<index>`
+(`<label> <runId>` for a one-off), then a space or a newline. Assertions match
+the marker, never the whole text: each generated message comes with `pattern`
+(`(?s)<marker>(\D.*)?`, the bubble's whole text) and `anywhere` (the same with
+`.*` in front, for a chat-list preview). The marker comes first because a long
+message is collapsed behind "Show more" (over 750 characters or 12 lines), and
+only its start is on screen. `(\D.*)?` keeps `Pick 1-1` from matching
+`Pick 1-10`. Markers are letters, digits, spaces and `-`, and escaped anyway.
+
+**Buckets** (weights in `content.mjs`):
+
+| Bucket | What | Who |
+|---|---|---|
+| `word` | marker + one word | bots, device |
+| `line` | marker + a short sentence | bots, device |
+| `lines` | 2–4 sentences, 120–300 characters, wraps | bots, device |
+| `multiline` | 2–8 lines with newlines (some blank) | bots |
+| `long` | 900–1600 characters in paragraphs; collapses behind "Show more" (device: one 780–900 character paragraph) | bots, device (rarely: slow to type) |
+
+Random content is plain text only: no emoji, stickers or GIFs, only the
+length varies. `SIZES` narrows the buckets: a list (`word,line`) or a profile,
+`all`, `fit` (`word,line,lines`: three fit on one screen, for cases that
+select, compare or tap several bubbles) or `compact` (`word,line`).
+
+**Device-typed text is on one line.** A newline isn't a reliable way to get a
+line break into the composer on either platform, so multi-line text comes from
+the bots. The text also avoids what the iOS keyboard rewrites (apostrophes,
+quotes, double spaces, lowercase sentence starts).
+
+**Seed and replay.** `npm run e2e:emu` picks one seed for the whole run,
+prints it (`▸ message content seed: …`) and passes it to every bot server. A
+message depends only on (seed, label, index, options), not on the run id or on
+what ran before it, so
+`E2E_CONTENT_SEED=<seed> E2E_ONLY=<case> npm run e2e:emu` gets the failed
+case's messages back exactly. A standalone bot server picks its own seed and
+logs it.
+
+**Logs.** Each generated message is logged in `bot.log` (`[content] Burst
+1734-4 long 1183ch/7l collapses (burst alice)`), appended with its text to
+`e2e/.out/emu-suite/<platform>/content.jsonl`, and saved per case to
+`<case>/content.json`. When a case fails, the runner prints a one-line summary
+(`content seed 123: 20 messages: 6 line, 4 lines, 3 long (2 collapsed), 7
+word`) and adds it to the report note.
+
+**In a flow** (`maestro/scripts/bot.js` adds the run id itself):
+
+```yaml
+- runScript:   # bot sends one; output.content = { marker, pattern, anywhere, text, bucket, kind }
+    file: ../scripts/bot.js
+    env: { ACTION: send-random, BOT: "${BOT1}", LABEL: "Keep", SIZES: fit }
+- extendedWaitUntil:
+    visible: { id: "chat-detail\\.message\\..*\\.text", text: "${output.content.pattern}" }
+- runScript:   # 20 back to back; output.contents[i]; the last 3 short enough to compare on screen
+    file: ../scripts/bot.js
+    env: { ACTION: burst-random, BOT: "${BOT1}", COUNT: "20", LABEL: "Burst", TAIL_COUNT: "3", TAIL_SIZES: fit }
+- runFlow:     # the device types one (ASCII, one line); waits until the bot has it
+    file: ../subflows/send-random-from-device.yaml
+    env: { BOT: "${BOT1}", LABEL: "Mine", SIZES: fit }
+- runScript:   # bot checks: by marker, and the order of a label's messages
+    file: ../scripts/bot.js
+    env: { ACTION: inbox-order, BOT: "${BOT2}", LABEL: "Pick", FORWARDED: "true" }
+- assertTrue: ${output.bot.order === '1,2,3'}
+```
+
+Routes: `content` (generate only, `COUNT` for several, `TYPED` for the
+device), `send-random`, `burst-random`, `group-send-random`,
+`group-burst-random`, `wait-marker` (`MARKER`, with `ROOM` for a group),
+`inbox-order` and `GET /content-log?since=<ms>`. Pass `output.content.pattern`
+as `TEXT` to the `group/` step flows (`select-start`, `forward`, `star`, …):
+they already treat `TEXT` as a regex.
+
+Cases on random content: D10 (burst, all sizes), D18 (offline
+queue, typed), D21 (forward to two, typed), D22 (background catch-up),
+D25–D27 (multi-select, `fit`), G12 (group catch-up), G14 (interleaved burst),
+G15 (forward in/out of a group) and cross-app X02, X03's quote, X05, X06
+(typed, `fit`: `group/send.yaml` checks the sender's bubble by its whole text).
+Cases that test a specific text keep it: D12 (long/multi-line/emoji/RTL), D24
+(Show more), D13 (whitespace only), the A series (sign-up input), and the rest
+whose text doesn't matter but weren't switched yet (B01–B09, D11, D14–D17,
+D19, D20, D23, G01–G11, G13, G16, G17, U, M, X01, X04, X07).
 
 ## App findings from these tests
 
@@ -244,6 +337,16 @@ Fixed:
   earlier than the recorded background time, so a catch-up starting exactly
   there misses it (`09-reconnect` hit this). The catch-up now starts 5 s
   before the background time (`HISTORY_START_OVERLAP_MS`).
+- **Messages missed while the app was killed could be skipped.** The catch-up
+  started from the last *background* time only. A kill or crash before the
+  first background after signing in left no start point, so nothing was
+  fetched; backgrounding during a catch-up recorded "now" and skipped the
+  rest of it; and the time survived logout. The start point is now "caught up
+  as of" (`services/catchUpCheckpoint.ts`): recorded only while live with no
+  catch-up pending or failed, every 30 s, after each catch-up and on
+  background; cleared on logout. D23 (kill after the open, so a background
+  time existed) already passed; the kill-before-first-background case isn't
+  in the suite yet.
 - **Reaction pills were always drawn at the left edge,** even under your own
   right-aligned messages. They now line up with their bubble.
 
@@ -257,10 +360,6 @@ Fixed:
 
 Not fixed:
 
-- **Messages missed while the app was killed (not backgrounded) are never
-  fetched.** `downloadHistorySinceBackground` only queries MAM from the last
-  *background* time. After a fresh login, a crash or a force-stop there is none,
-  so nothing is fetched.
 - **The reply quote shows the XMPP resource as the sender name.** For an
   incoming 1:1 message, `SENDER_NAME` is the sender's resource (here
   `e2e-alice-…`; on a real phone a random string), and the device's
@@ -277,11 +376,19 @@ Not fixed:
   callback), so there's no device→bot typing flow.
 - The app can't send reactions, so reactions are only tested in the
   bot → device direction (1:1 and group).
-- The group server strips custom attributes when it reflects a message: a
-  bot's `msgtype="0"` came back without it (seen while building the bot's
-  group support). `forwarded="1"` is very likely dropped the same way, so
-  G15 checks that a message forwarded *into* a group arrives, not its flag.
+- **Message kind in groups.** MongooseIM's group module (`mod_muc_light`,
+  6.6.0 `mod_muc_light_codec_modern`) keeps only a group message's `id` and
+  child elements, and rebuilds every copy it delivers or archives with just
+  `id`, `type`, `from` and `to`. Custom attributes such as `msgtype` and
+  `forwarded` are dropped, so every group sticker, GIF, photo, video and voice
+  note used to arrive as text, and nothing forwarded into a group was marked.
+  The app now repeats both in a `<meta xmlns="urn:jewelchat:msg:0" type
+  forwarded/>` child and reads `<meta/>`, then the attributes, then `<media
+  number/>` (`xmlHelpers.readMessageKind`), live and in catch-up. The bots do
+  the same, and G15 now checks the forwarded flag on a message forwarded into
+  a group. Not run on a device yet.
 - Media (photo/video/voice) isn't covered: the bots can't upload to S3.
+  Stickers and GIFs aren't covered either: random content is text only.
 - Multi-select Copy is only checked for being offered (D25): Maestro can't
   read the device clipboard.
 - Dev builds show React Native's LogBox (the warning toast and the full-screen

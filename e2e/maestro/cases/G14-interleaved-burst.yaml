@@ -15,28 +15,35 @@ tags: [group, edge]
     env: { ACTION: reset }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-burst, BOT: "${BOT1}", ROOM: "@busy", COUNT: "5", TEXT: "A ${output.runId}" }
+    env: { ACTION: group-burst-random, BOT: "${BOT1}", ROOM: "@busy", COUNT: "5", LABEL: "A" }
+- evalScript: ${output.a = output.contents}
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-burst, BOT: "${BOT2}", ROOM: "@busy", COUNT: "5", TEXT: "B ${output.runId}" }
+    env: { ACTION: group-burst-random, BOT: "${BOT2}", ROOM: "@busy", COUNT: "5", LABEL: "B" }
+- evalScript: ${output.b = output.contents}
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: group-burst, BOT: "${BOT3}", ROOM: "@busy", COUNT: "5", TEXT: "C ${output.runId}" }
+    env: { ACTION: group-burst-random, BOT: "${BOT3}", ROOM: "@busy", COUNT: "5", LABEL: "C" }
+- evalScript: ${output.c = output.contents}
 - runFlow: ../subflows/to-chat-list.yaml
 - runFlow:
     file: ../subflows/wait-row.yaml
     env: { ROW: "chat-list.row.${output.rooms.busy.node}" }
 - tapOn: { id: "chat-list.row.${output.rooms.busy.node}" }
 - extendedWaitUntil:
-    visible: { text: "C ${output.runId} 5" }
+    visible: { text: "${output.c[4].pattern}" }
     timeout: 30000
-- assertNotVisible: { text: "C ${output.runId} 5", index: 1 }
+- assertNotVisible: { text: "${output.c[4].pattern}", index: 1 }
+# Random sizes: a long message is collapsed, but its preview can still be taller
+# than what's left of the screen, so a third of it counts as found.
 - scrollUntilVisible:
-    element: { text: "B ${output.runId} 5" }
+    element: { text: "${output.b[4].pattern}" }
     direction: UP
-    timeout: 15000
-- assertNotVisible: { text: "B ${output.runId} 5", index: 1 }
+    visibilityPercentage: 30
+    timeout: 20000
+- assertNotVisible: { text: "${output.b[4].pattern}", index: 1 }
 - scrollUntilVisible:
-    element: { text: "A ${output.runId} 1" }
+    element: { text: "${output.a[0].pattern}" }
     direction: UP
-    timeout: 15000
+    visibilityPercentage: 30
+    timeout: 30000

@@ -6,6 +6,20 @@
  * to avoid a circular import between stropheEvents.ts and muclight.ts.
  */
 
+import { MSG_TYPE } from '../types/chat';
+
+/**
+ * Namespace of the app's `<meta type forwarded/>` child element. It carries
+ * the same MSG_TYPE / IS_FORWARD values as the message's top-level `msgtype` /
+ * `forwarded` attributes, because the group server drops those attributes:
+ * MongooseIM's mod_muc_light (6.6.0, mod_muc_light_codec_modern) keeps only a
+ * groupchat message's `id` and child elements, and rebuilds every copy it
+ * delivers or archives with just `id`, `type`, `from` (and `to`). Child
+ * elements survive, so the kind travels in one. 1:1 messages keep their
+ * attributes, which older app versions still read.
+ */
+export const MESSAGE_META_NS = 'urn:jewelchat:msg:0';
+
 export function firstChildByTagName(elem: Element, tagName: string): Element | null {
   const nodes = elem.getElementsByTagName(tagName);
   return nodes.length > 0 ? nodes[0] : null;
@@ -38,4 +52,47 @@ export function readMediaElement(mediaElem: Element | null): {
     thumbnail: attr('thumbnail'),
     durationMs: Number.isFinite(duration) ? Math.round(duration) : null,
   };
+}
+
+const KNOWN_MSG_TYPES = new Set<number>(Object.values(MSG_TYPE));
+
+/** A wire value as a known MSG_TYPE, or null (missing, '' from the polyfill, junk). */
+function asMsgType(value: string | null | undefined): number | null {
+  if (value === null || value === undefined || value.trim() === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && KNOWN_MSG_TYPES.has(n) ? n : null;
+}
+
+/**
+ * The kind of a received `<message/>` (live or archived) and whether it was
+ * forwarded. First match wins:
+ *   1. the `<meta xmlns=MESSAGE_META_NS type forwarded/>` child (survives groups),
+ *   2. the top-level `msgtype` / `forwarded` attributes (1:1, older senders),
+ *   3. for the kind only: `<media number/>`, which every media message has
+ *      carried all along, so group media from older senders still renders.
+ * Falls back to TEXT / not forwarded.
+ */
+export function readMessageKind(message: Element): { msgType: number; isForwarded: boolean } {
+  const meta = firstChildByTagNameNs(message, 'meta', MESSAGE_META_NS);
+  const media = firstChildByTagName(message, 'media');
+  const msgType =
+    asMsgType(meta?.getAttribute('type')) ??
+    asMsgType(message.getAttribute('msgtype')) ??
+    asMsgType(media?.getAttribute('number')) ??
+    MSG_TYPE.TEXT;
+  const isForwarded =
+    meta?.getAttribute('forwarded') === '1' || message.getAttribute('forwarded') === '1';
+  return { msgType, isForwarded };
+}
+
+/**
+ * The quoted parent from a message's bare `<reply id creator/>` element (see
+ * receiptStanzas.withReplyElement): its SENDER_MSG_ID and CREATOR_JID as the
+ * sender stored them. Null when absent or incomplete ('' counts as absent).
+ */
+export function readReplyElement(message: Element): { id: string; creator: string } | null {
+  const reply = firstChildByTagName(message, 'reply');
+  const id = reply?.getAttribute('id') || null;
+  const creator = reply?.getAttribute('creator') || null;
+  return id && creator ? { id, creator } : null;
 }
