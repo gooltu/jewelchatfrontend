@@ -1,0 +1,19 @@
+# Scrolls the chat list until ${ROW} is on screen, looking up first, then down.
+# Not subflows/wait-row.yaml: that waits for a row to arrive and pulls the
+# list back up with swipes that start over the header, which don't move it,
+# so a row above the fold took minutes to find. Here every row already exists.
+appId: net.jewelchat.app
+---
+- scrollUntilVisible:
+    element: { id: "${ROW}" }
+    direction: UP
+    timeout: 10000
+    visibilityPercentage: 60
+    optional: true
+- scrollUntilVisible:
+    element: { id: "${ROW}" }
+    direction: DOWN
+    timeout: 10000
+    visibilityPercentage: 60
+    optional: true
+- assertVisible: { id: "${ROW}" }

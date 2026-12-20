@@ -438,7 +438,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
-- Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
+- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, `.avatar.initials` otherwise: a transparent marker over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
   `group-info.member-sheet` (`.name`, `.phone`, `.remove`, `.make-owner`/`.remove-owner`, `.backdrop`).

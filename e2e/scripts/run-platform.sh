@@ -4,7 +4,7 @@
 # order, filtered to this platform; each one is a single Maestro flow and is
 # reported to the live HTML report as it runs.
 #
-#   e2e/scripts/run-platform.sh emu                        # auth,direct,unknown,group,game
+#   e2e/scripts/run-platform.sh emu                        # auth,direct,unknown,group,game,avatars
 #   E2E_SUITES=group e2e/scripts/run-platform.sh ios
 #   E2E_ONLY=D10,G01 e2e/scripts/run-platform.sh emu       # just these (+ B01 login)
 #
@@ -17,7 +17,7 @@ source e2e/scripts/lib-multi.sh
 
 PLATFORM="${1:?usage: run-platform.sh emu|ios}"
 [[ "$PLATFORM" == emu || "$PLATFORM" == ios ]] || { echo "platform must be emu or ios"; exit 2; }
-SUITES="${E2E_SUITES:-auth,direct,unknown,group,game}"
+SUITES="${E2E_SUITES:-auth,direct,unknown,group,game,avatars}"
 OUT="${E2E_OUT:-e2e/.out}/$PLATFORM"; mkdir -p "$OUT"
 DEV=$(dev_of "$PLATFORM"); PHONE=$(phone_of "$PLATFORM")
 [[ -n "$DEV" ]] || { echo "no $PLATFORM device found (boot it, or set E2E_GROUP_DEVICES)"; exit 1; }
@@ -66,8 +66,11 @@ echo "▸ [$PLATFORM] bot server on :$PORT ($BOTS + strangers${CROWD:+ + ${#CROW
 # Every random message the bots send or the flows type (e2e/bot/content.mjs) is
 # logged to content.jsonl, and per case to <case>/content.json.
 : >"$OUT/content.jsonl"
+# The avatar suite's load times go to avatar-metrics.jsonl.
+: >"$OUT/avatar-metrics.jsonl"
 E2E_DEVICE_PHONE="$PHONE" E2E_BOT_PORT="$PORT" E2E_BOT_PHONES="$BOTS,$STRANGER_SPEC${CROWD:+,$CROWD}" \
   E2E_IOS_SIM="$([[ "$PLATFORM" == ios ]] && echo "$DEV")" E2E_CONTENT_LOG="$OUT/content.jsonl" \
+  E2E_ANDROID_SERIAL="$([[ "$PLATFORM" == emu ]] && echo "$DEV")" E2E_AVATAR_LOG="$OUT/avatar-metrics.jsonl" \
   node e2e/bot/server.mjs >"$OUT/bot.log" 2>&1 &
 BOT_PID=$!
 # The game suite's test gift is public while enabled: switch it off however the
@@ -133,6 +136,13 @@ if [[ ${#CROWD_NAMES[@]} -ge 19 ]]; then
   done
 fi
 
+# Avatar suite (I01-I04): the first AVATAR_COUNT crowd bots get a profile
+# picture; BOT1 never does (the no-picture control).
+AVATAR_COUNT=14
+if [[ ${#CROWD_NAMES[@]} -ge $AVATAR_COUNT ]]; then
+  ENVS+=(-e "AVATAR_BOTS=$(join "${CROWD_NAMES[@]:0:$AVATAR_COUNT}")")
+fi
+
 # iOS keeps the Keychain across clearState, so a previous account would be
 # restored on launch. Reset it before the flows that must start signed out.
 wipe_session() { [[ "$PLATFORM" == ios ]] && xcrun simctl keychain "$DEV" reset >/dev/null 2>&1 </dev/null || true; }
@@ -167,6 +177,11 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
     echo "$ID skipped" >>"$RESULTS"; SKIP=$((SKIP + 1))
     record "$ID" --status skipped --note "needs $NEEDS, which didn't pass"
     echo "  - [$PLATFORM] $ID skipped (needs $NEEDS)"; continue
+  fi
+  if [[ "$ID" == I0* && ${#CROWD_NAMES[@]} -lt $AVATAR_COUNT ]]; then
+    echo "$ID skipped" >>"$RESULTS"; SKIP=$((SKIP + 1))
+    record "$ID" --status skipped --note "needs $AVATAR_COUNT bots in $CROWD_VAR"
+    echo "  - [$PLATFORM] $ID skipped (set $CROWD_VAR)"; continue
   fi
   if [[ "$ID" == G17 && ${#CROWD_NAMES[@]} -lt 19 ]]; then
     echo "$ID skipped" >>"$RESULTS"; SKIP=$((SKIP + 1))

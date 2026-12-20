@@ -158,6 +158,7 @@ const SUITE = {
   unknown: 'Unknown senders',
   group: 'Groups (bots)',
   game: 'Game (admin-controlled)',
+  avatars: 'Profile pictures (load times)',
   'cross-app': 'Cross-app (emulator ↔ simulator)',
   weekly: 'Physical devices',
 };

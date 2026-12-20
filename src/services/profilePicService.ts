@@ -94,15 +94,26 @@ export async function getProfilePicSource(jid: string | null): Promise<ImageSour
   const isSelf = userId === myUserId();
 
   const cacheFile = cacheFileFor(userId, bucketFor(userId, isSelf));
-  if (fileExists(cacheFile)) return { uri: cacheFile.uri };
+  if (fileExists(cacheFile)) {
+    if (__DEV__) console.log(`[avatar] ${userId} cache hit`);
+    return { uri: cacheFile.uri };
+  }
 
+  const startedAt = Date.now();
   try {
     const downloadUrl = await getProfilePicDownloadUrl(isSelf ? undefined : userId);
+    const urlMs = Date.now() - startedAt;
     const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
     evictOtherCacheFilesFor(userId, downloaded);
+    if (__DEV__) {
+      console.log(
+        `[avatar] ${userId} downloaded ${downloaded.size ?? '?'} bytes in ${Date.now() - startedAt}ms (url ${urlMs}ms)`,
+      );
+    }
     return { uri: downloaded.uri };
-  } catch {
+  } catch (error) {
     // Never-uploaded (404-shaped) or network failure — caller falls back to initials/placeholder.
+    if (__DEV__) console.log(`[avatar] ${userId} none after ${Date.now() - startedAt}ms:`, String(error));
     return undefined;
   }
 }
