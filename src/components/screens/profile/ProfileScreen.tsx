@@ -27,6 +27,7 @@ import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
 import * as gameSyncService from '@services/gameSyncService';
+import { withLoading } from '@services/loadingService';
 import { initialsFor } from '../../../utils/initials';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
 import type { DiamondChecklistItem } from '@app-types/game';
@@ -95,7 +96,10 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
     redeemingIdsRef.current.add(userAchievementId);
     setRedeemingIds(new Set(redeemingIdsRef.current));
     try {
-      const failure = await authService.redeemAchievement(userAchievementId);
+      const failure = await withLoading(
+        () => authService.redeemAchievement(userAchievementId),
+        'Claiming diamonds…',
+      );
       if (failure) Alert.alert('Not redeemed', failure);
     } finally {
       redeemingIdsRef.current.delete(userAchievementId);
