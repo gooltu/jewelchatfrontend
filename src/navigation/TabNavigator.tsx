@@ -1,8 +1,9 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ChatListScreen } from '@components/screens/chat/ChatListScreen';
-import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
+import { ProfileScreen } from '@components/screens/profile/ProfileScreen';
 import { GameScreen } from '@components/screens/game/GameScreen';
+import { useIncomingShareRouting } from '@hooks/useIncomingShareRouting';
 import { renderTabBar } from './TabBarAdapter';
 import { renderHeader } from './HeaderAdapter';
 import type { ChatStackParamList, TabParamList } from './types';
@@ -21,6 +22,8 @@ function ChatsStackNavigator() {
 }
 
 export function TabNavigator() {
+  // Always mounted while signed in (it's the root stack's `App` screen).
+  useIncomingShareRouting();
   return (
     <Tab.Navigator tabBar={renderTabBar} screenOptions={{ header: renderHeader }}>
       {/* ChatsTab renders its own header via the nested ChatStack's
@@ -28,7 +31,7 @@ export function TabNavigator() {
           outer tab-level header stacking on top of it. */}
       <Tab.Screen name="ChatsTab" component={ChatsStackNavigator} options={{ headerShown: false }} />
       <Tab.Screen name="GameTab" component={GameScreen} />
-      <Tab.Screen name="ProfileTab" component={SettingsScreen} />
+      <Tab.Screen name="ProfileTab" component={ProfileScreen} />
     </Tab.Navigator>
   );
 }

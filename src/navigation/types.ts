@@ -3,6 +3,7 @@ import type { BottomTabScreenProps, BottomTabNavigationOptions } from '@react-na
 import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
 import type { HeaderProps } from '@components/design-system';
 import type { ChatMessage } from '@app-types/chat';
+import type { SharedMediaItem } from '@services/incomingShareService';
 
 export type AuthStackParamList = {
   Splash: undefined;
@@ -66,12 +67,14 @@ export type RootStackParamList = {
   GiftTaskDetail: { giftTaskId: string };
   Factory: undefined;
   Referrals: undefined;
+  Settings: undefined;
   EditProfilePicture: undefined;
   /**
    * `key`/`thumbnailKey` are this app's own S3 keys (or a still-local
    * file:// placeholder for an own message still uploading), not a
    * resolved URI — durable/serializable as a route param; the viewer
-   * re-resolves independently via useResolvedMediaUri, same as the bubble.
+   * resolves it itself via useViewedMediaUri; opening it is what downloads
+   * a received photo/video.
    */
   MediaViewer:
     | { kind: 'image'; key: string }
@@ -81,6 +84,8 @@ export type RootStackParamList = {
   ForwardMessage: { messages: ChatMessage[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
+  /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
+  ShareToChat: { items: SharedMediaItem[] };
 };
 
 export type AuthScreenProps<T extends keyof AuthStackParamList> = NativeStackScreenProps<

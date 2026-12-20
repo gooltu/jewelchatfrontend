@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { X } from 'lucide-react-native';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStyles, type ThemeColors, spacing } from '@components/design-system';
-import { useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
+import { useViewedMediaUri } from '@hooks/useViewedMediaUri';
 import type { RootScreenProps } from '@navigation/types';
 
 const MAX_SCALE = 4;
@@ -22,9 +22,9 @@ const DISMISS_THRESHOLD = 120;
  * One unified full-screen modal route (navigation/types.ts's RootStackParamList),
  * branching internally on `kind` rather than two separate screens — the
  * route param carries the S3 key/thumbnailKey, not a resolved URI
- * (durable/serializable); this screen re-resolves independently via
- * useResolvedMediaUri, same as the bubble. Video never autoplays inline in
- * the message list, only here.
+ * (durable/serializable). Opening this screen is what downloads a received
+ * photo/video (useViewedMediaUri); bubbles never download them on their
+ * own. Video never autoplays inline in the message list, only here.
  */
 export function MediaViewerScreen({ route, navigation }: RootScreenProps<'MediaViewer'>) {
   const { params } = route;
@@ -50,7 +50,7 @@ export function MediaViewerScreen({ route, navigation }: RootScreenProps<'MediaV
 function ImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
   const styles = useStyles(makeStyles);
   const { width, height } = useWindowDimensions();
-  const uri = useResolvedMediaUri(mediaKey);
+  const uri = useViewedMediaUri(mediaKey, 'image');
 
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -124,6 +124,7 @@ function ImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () 
           contentFit="contain"
           placeholder={null}
         />
+        {uri ? null : <DownloadingIndicator />}
       </Animated.View>
     </GestureDetector>
   );
@@ -133,12 +134,29 @@ function ImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () 
 function VideoViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
   void onDismiss;
   const styles = useStyles(makeStyles);
-  const uri = useResolvedMediaUri(mediaKey);
+  const uri = useViewedMediaUri(mediaKey, 'video');
   const player = useVideoPlayer(uri, (p) => {
     p.play();
   });
 
-  return <VideoView style={styles.flexFill} player={player} nativeControls contentFit="contain" />;
+  return (
+    <View style={styles.flexFill}>
+      <VideoView style={styles.flexFill} player={player} nativeControls contentFit="contain" />
+      {uri ? null : <DownloadingIndicator />}
+    </View>
+  );
+}
+
+function DownloadingIndicator() {
+  return (
+    <View
+      testID="media-viewer.downloading"
+      style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
+      pointerEvents="none"
+    >
+      <ActivityIndicator size="large" color="#FFFFFF" />
+    </View>
+  );
 }
 
 const makeStyles = (_colors: ThemeColors) =>

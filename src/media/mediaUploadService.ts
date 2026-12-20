@@ -311,15 +311,66 @@ function mediaCacheDir(): Directory {
  * cache miss always means "fetch a fresh getDownloadUrl and cache it."
  */
 export async function resolveMediaUri(cloudValue: string | null): Promise<string | null> {
+  return (await downloadMedia(cloudValue))?.uri ?? null;
+}
+
+export interface DownloadedMedia {
+  uri: string;
+  /** True only for the call that actually fetched the file from S3 (not a cache hit, not a file:// passthrough). */
+  fresh: boolean;
+}
+
+/** One fetch per key at a time, so two screens resolving the same key never download (or gallery-save) it twice. */
+const inFlightDownloads = new Map<string, Promise<string>>();
+const mediaCachedListeners = new Set<(key: string) => void>();
+
+/**
+ * resolveMediaUri, plus whether this call is the one that downloaded the
+ * file. Concurrent callers share the download; only the first gets
+ * `fresh: true`.
+ */
+export async function downloadMedia(cloudValue: string | null): Promise<DownloadedMedia | null> {
+  if (!cloudValue) return null;
+  const cached = getCachedMediaUri(cloudValue);
+  if (cached) return { uri: cached, fresh: false };
+
+  const pending = inFlightDownloads.get(cloudValue);
+  if (pending) return { uri: await pending, fresh: false };
+
+  const download = (async () => {
+    const cacheFile = new File(mediaCacheDir(), encodeURIComponent(cloudValue));
+    const downloadUrl = await getDownloadUrl(cloudValue);
+    const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
+    return downloaded.uri;
+  })();
+  inFlightDownloads.set(cloudValue, download);
+  try {
+    const uri = await download;
+    mediaCachedListeners.forEach((listener) => listener(cloudValue));
+    return { uri, fresh: true };
+  } finally {
+    inFlightDownloads.delete(cloudValue);
+  }
+}
+
+/**
+ * Cache-only read: the local URI if this media is already on the device
+ * (or still a file:// placeholder), else null. Never touches the network,
+ * so received photos/videos stay undownloaded until the user opens them.
+ */
+export function getCachedMediaUri(cloudValue: string | null): string | null {
   if (!cloudValue) return null;
   if (cloudValue.startsWith('file://')) return cloudValue;
-
   const cacheFile = new File(mediaCacheDir(), encodeURIComponent(cloudValue));
-  if (fileExists(cacheFile)) return cacheFile.uri;
+  return fileExists(cacheFile) ? cacheFile.uri : null;
+}
 
-  const downloadUrl = await getDownloadUrl(cloudValue);
-  const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
-  return downloaded.uri;
+/** Fires with the key whenever downloadMedia finishes fetching one, so cache-only readers can pick it up. */
+export function subscribeMediaCached(listener: (key: string) => void): () => void {
+  mediaCachedListeners.add(listener);
+  return () => {
+    mediaCachedListeners.delete(listener);
+  };
 }
 
 /**

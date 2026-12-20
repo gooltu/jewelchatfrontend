@@ -19,11 +19,13 @@ import { TaskDetailScreen } from '@components/screens/game/TaskDetailScreen';
 import { FactoryScreen } from '@components/screens/game/FactoryScreen';
 import { GiftTaskDetailScreen } from '@components/screens/game/GiftTaskDetailScreen';
 import { ReferralsScreen } from '@components/screens/profile/ReferralsScreen';
+import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
 import { ForwardMessageScreen } from '@components/screens/chat/ForwardMessageScreen';
 import { StarredMessagesScreen } from '@components/screens/chat/StarredMessagesScreen';
 import { ArchivedChatsScreen } from '@components/screens/chat/ArchivedChatsScreen';
+import { ShareToChatScreen } from '@components/screens/chat/ShareToChatScreen';
 import type { RootStackParamList } from './types';
 
 /** Exposed so notifications/pushNotifications.ts can navigate from outside React (deep links). */
@@ -52,6 +54,7 @@ function SignedInNavigator() {
       <RootStack.Screen name="GiftTaskDetail" component={GiftTaskDetailScreen} />
       <RootStack.Screen name="Factory" component={FactoryScreen} />
       <RootStack.Screen name="Referrals" component={ReferralsScreen} />
+      <RootStack.Screen name="Settings" component={SettingsScreen} />
       <RootStack.Screen name="EditProfilePicture" component={EditProfilePictureScreen} />
       <RootStack.Screen
         name="MediaViewer"
@@ -61,6 +64,7 @@ function SignedInNavigator() {
       <RootStack.Screen name="ForwardMessage" component={ForwardMessageScreen} />
       <RootStack.Screen name="StarredMessages" component={StarredMessagesScreen} />
       <RootStack.Screen name="ArchivedChats" component={ArchivedChatsScreen} />
+      <RootStack.Screen name="ShareToChat" component={ShareToChatScreen} />
     </RootStack.Navigator>
   );
 }

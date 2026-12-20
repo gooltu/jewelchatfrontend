@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, CircleCheck, MoreVertical, Phone } from 'lucide-react-native';
+import { Circle, CircleCheck, Download, MoreVertical, Phone } from 'lucide-react-native';
 import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, {
@@ -43,6 +43,7 @@ import { useDisplayName } from '@hooks/useDisplayName';
 import { setTransientBackgroundExpected } from '@hooks/useAppState';
 import { useCanPickJewel } from '@hooks/useCanPickJewel';
 import { useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
+import { useCachedMediaUri } from '@hooks/useCachedMediaUri';
 import { useVoicePlayback } from '@hooks/useVoicePlayback';
 import { useAppSelector } from '@store/hooks';
 import { typingSelectors, presenceSelectors } from '@store/slices/chatSlice';
@@ -248,13 +249,15 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real
   // resolved URI (MEDIA_CLOUD/_THUMBNAIL is an S3 key, not a loadable uri);
   // sticker/gif/voice/text don't need one, see toQuotedContent's fallback.
-  const replyingToMediaUri = useResolvedMediaUri(
-    replyingTo?.MSG_TYPE === MSG_TYPE.IMAGE
-      ? replyingTo.MEDIA_CLOUD
-      : replyingTo?.MSG_TYPE === MSG_TYPE.VIDEO
-        ? replyingTo.MEDIA_CLOUD_THUMBNAIL
-        : null,
+  // A photo is shown only if already downloaded (never fetched just for a
+  // quote); a video's small poster frame still resolves normally.
+  const replyingToImageUri = useCachedMediaUri(
+    replyingTo?.MSG_TYPE === MSG_TYPE.IMAGE ? replyingTo.MEDIA_CLOUD : null,
   );
+  const replyingToThumbUri = useResolvedMediaUri(
+    replyingTo?.MSG_TYPE === MSG_TYPE.VIDEO ? replyingTo.MEDIA_CLOUD_THUMBNAIL : null,
+  );
+  const replyingToMediaUri = replyingToImageUri ?? replyingToThumbUri;
   const replyingToSenderName = useDisplayName(
     isGroup && replyingTo && replyingTo.CREATOR_JID !== myJid ? replyingTo.CREATOR_JID : null,
   );
@@ -868,10 +871,12 @@ function MessageBubbleRow({
   const [jewelVisible, setJewelVisible] = useState(
     direction === 'incoming' && !!jewelIconType && !message.IS_JEWEL_PICKED,
   );
-  // IMAGE/VIDEO-only (see mediaUploadService.resolveMediaUri) — null args for
-  // every other MSG_TYPE are harmless no-ops, kept unconditional so hook
-  // order never changes across renders.
-  const resolvedImageUri = useResolvedMediaUri(
+  // Null args for every other MSG_TYPE are harmless no-ops, kept
+  // unconditional so hook order never changes across renders. Photos are
+  // cache-only: a received photo downloads only when the user opens it in
+  // MediaViewerScreen (services/mediaVisibilityService.ts). Video poster
+  // frames and voice notes still resolve (download) automatically.
+  const resolvedImageUri = useCachedMediaUri(
     message.MSG_TYPE === MSG_TYPE.IMAGE ? message.MEDIA_CLOUD : null,
   );
   const resolvedThumbUri = useResolvedMediaUri(
@@ -903,13 +908,13 @@ function MessageBubbleRow({
       cancelled = true;
     };
   }, [message.REPLY_PARENT]);
-  const replyParentMediaUri = useResolvedMediaUri(
-    replyParentMessage?.MSG_TYPE === MSG_TYPE.IMAGE
-      ? replyParentMessage.MEDIA_CLOUD
-      : replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO
-        ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL
-        : null,
+  const replyParentImageUri = useCachedMediaUri(
+    replyParentMessage?.MSG_TYPE === MSG_TYPE.IMAGE ? replyParentMessage.MEDIA_CLOUD : null,
   );
+  const replyParentThumbUri = useResolvedMediaUri(
+    replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL : null,
+  );
+  const replyParentMediaUri = replyParentImageUri ?? replyParentThumbUri;
   const replyParentSenderName = useDisplayName(
     isGroup && replyParentMessage && replyParentMessage.CREATOR_JID !== myJid
       ? replyParentMessage.CREATOR_JID
@@ -941,10 +946,13 @@ function MessageBubbleRow({
   // which resolvedImageUri/resolvedThumbUri/resolvedVoiceUri already track.
   const isDownloadingMedia =
     direction === 'incoming' &&
-    ((message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null) ||
-      (message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null) ||
+    ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null) ||
       (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null));
   const showMediaSpinner = isUploadingMedia || isDownloadingMedia;
+  // A received photo that hasn't been opened yet: a download badge instead
+  // of a spinner, since nothing is downloading until the user taps it.
+  const showMediaDownload =
+    !isUploadingMedia && message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null;
   const testID = messageTestID(message);
 
   return (
@@ -1097,6 +1105,17 @@ function MessageBubbleRow({
             >
               <View style={styles.uploadSpinnerBadge}>
                 <ActivityIndicator color="#FFFFFF" />
+              </View>
+            </View>
+          ) : null}
+          {showMediaDownload ? (
+            <View
+              testID={subTestID(testID, 'media-download')}
+              style={styles.uploadSpinnerWrap}
+              pointerEvents="none"
+            >
+              <View style={styles.uploadSpinnerBadge}>
+                <Download size={22} color="#FFFFFF" strokeWidth={2} />
               </View>
             </View>
           ) : null}

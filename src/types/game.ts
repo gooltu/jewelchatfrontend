@@ -58,6 +58,8 @@ export interface GiftTaskUser {
  * level required to unlock the row at all. */
 export interface DiamondChecklistItem {
   id: string;
+  /** UserAchievement row id (`userAchievements.id`), sent to POST /redeemAchievement. */
+  userAchievementId: number;
   jewelIcon?: SVGIconName;
   text: string;
   /** 0–1 fraction toward completing the row. */

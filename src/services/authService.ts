@@ -8,8 +8,10 @@ import { getGameState } from '../gameserver/gameStateApi';
 import { getNewTaskOnTaskCompletion } from '../gameserver/getNewTaskOnTaskCompletionApi';
 import { getTasks } from '../gameserver/tasksApi';
 import { getUserFactory } from '../gameserver/getUserFactoryApi';
+import { getUserProfile } from '../gameserver/getUserProfileApi';
 import { getUsersAchievement } from '../gameserver/userAchievementsApi';
 import * as phoneAuthApi from '../gameserver/phoneAuthApi';
+import { redeemAchievement as redeemAchievementApi } from '../gameserver/redeemAchievementApi';
 import { startFactory as startFactoryApi } from '../gameserver/startFactoryApi';
 import { stopFactory as stopFactoryApi } from '../gameserver/stopFactoryApi';
 import { transferJewelsFromFactory as transferJewelsFromFactoryApi } from '../gameserver/transferJewelsFromFactoryApi';
@@ -17,7 +19,13 @@ import { setAuthTokenProvider, setUnauthorizedHandler, setRefreshHandler } from 
 import { attemptRefreshAndRetry } from '../gameserver/tokenRefresh';
 import { store } from '../store';
 import { achievementsReceived } from '../store/slices/achievementsSlice';
-import { authenticationStarted, authenticationFailed, signedIn, signedOut } from '../store/slices/authSlice';
+import {
+  authenticationStarted,
+  authenticationFailed,
+  displayNameUpdated,
+  signedIn,
+  signedOut,
+} from '../store/slices/authSlice';
 import { factoriesReceived } from '../store/slices/factorySlice';
 import { gameStateReceived, pickedJewelsFlushed } from '../store/slices/gameSlice';
 import { tasksReceived } from '../store/slices/tasksSlice';
@@ -40,6 +48,7 @@ const JID_KEY = 'jewelchat.jid';
 const USER_ID_KEY = 'jewelchat.userId';
 const PHONE_KEY = 'jewelchat.phone';
 const DOMAIN_KEY = 'jewelchat.domain';
+const DISPLAY_NAME_KEY = 'jewelchat.displayName';
 
 export async function getStoredAccessToken(): Promise<string | null> {
   return SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
@@ -51,6 +60,10 @@ export async function getStoredRefreshToken(): Promise<string | null> {
 
 export async function getStoredDomain(): Promise<string | null> {
   return SecureStore.getItemAsync(DOMAIN_KEY);
+}
+
+export async function getStoredPhone(): Promise<string | null> {
+  return SecureStore.getItemAsync(PHONE_KEY);
 }
 
 export async function updateAccessToken(accessToken: string): Promise<void> {
@@ -84,7 +97,26 @@ async function clearSession(): Promise<void> {
     SecureStore.deleteItemAsync(USER_ID_KEY),
     SecureStore.deleteItemAsync(PHONE_KEY),
     SecureStore.deleteItemAsync(DOMAIN_KEY),
+    SecureStore.deleteItemAsync(DISPLAY_NAME_KEY),
   ]);
+}
+
+/** Best-effort: fetches the signed-in user's server profile name into Redux + SecureStore. */
+export async function refreshUserProfile(): Promise<void> {
+  const { status, userId } = store.getState().auth;
+  if (status !== 'signedIn' || !userId) return;
+  const numericUserId = Number(userId);
+  if (!Number.isFinite(numericUserId)) return;
+  try {
+    const result = await getUserProfile(numericUserId);
+    const serverName = result?.user?.name?.trim();
+    if (serverName && !isUnsetName(serverName)) {
+      store.dispatch(displayNameUpdated(serverName));
+      await SecureStore.setItemAsync(DISPLAY_NAME_KEY, serverName);
+    }
+  } catch (err) {
+    if (__DEV__) console.log('[refreshUserProfile] failed', err);
+  }
 }
 
 /** Wires the gameserver client's Authorization header + 401 handling. Call once at startup. */
@@ -193,14 +225,34 @@ export async function refreshAchievements(): Promise<void> {
  * launch and no-ops on every subsequent foreground within the same
  * session.
  */
-export async function refreshUserAchievements(): Promise<void> {
+export async function refreshUserAchievements(force = false): Promise<void> {
   if (store.getState().auth.status !== 'signedIn') return;
-  if (store.getState().userAchievements.userAchievements) return;
+  if (!force && store.getState().userAchievements.userAchievements) return;
   try {
     const userAchievements = await getUsersAchievement();
     if (userAchievements) store.dispatch(userAchievementsReceived(userAchievements));
   } catch (err) {
     if (__DEV__) console.log('[refreshUserAchievements] failed', err);
+  }
+}
+
+/**
+ * POST /redeemAchievement { id } for a completed UserAchievement row.
+ * On success, refreshes game state (newly credited diamonds) and forces a
+ * refetch of userAchievements so the row's level/target advances immediately.
+ */
+export async function redeemAchievement(userAchievementId: number): Promise<boolean> {
+  try {
+    const ok = await redeemAchievementApi(userAchievementId);
+    if (ok) {
+      await Promise.all([refreshGameState(), refreshUserAchievements(true)]);
+    } else if (__DEV__) {
+      console.log('[redeemAchievement] server returned error:true', { userAchievementId });
+    }
+    return ok;
+  } catch (err) {
+    if (__DEV__) console.log('[redeemAchievement] failed', err);
+    return false;
   }
 }
 
@@ -430,8 +482,12 @@ export async function completeAuth(userId: number, displayName?: string): Promis
     SecureStore.getItemAsync(JID_KEY),
     getStoredRefreshToken(),
   ]);
+  const resolvedName = displayName ?? PLACEHOLDER_NAME;
+  if (!isUnsetName(resolvedName)) {
+    await SecureStore.setItemAsync(DISPLAY_NAME_KEY, resolvedName);
+  }
   store.dispatch(
-    signedIn({ userId: String(userId), jid: jid ?? '', displayName: displayName ?? PLACEHOLDER_NAME }),
+    signedIn({ userId: String(userId), jid: jid ?? '', displayName: resolvedName }),
   );
   // Best-effort: a hiccup seeding the welcome bot contact/messages must
   // never block sign-in itself (this used to be awaited ahead of the
@@ -464,6 +520,8 @@ export async function saveProfileName(name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Please enter your name.');
   await phoneAuthApi.updateProfileName(trimmed);
+  await SecureStore.setItemAsync(DISPLAY_NAME_KEY, trimmed);
+  store.dispatch(displayNameUpdated(trimmed));
 }
 
 /**
@@ -531,11 +589,12 @@ export function logout(): Promise<void> {
 
 /** Call at app startup: if a session exists, restore it locally without prompting for login. */
 export async function restoreSession(): Promise<void> {
-  const [accessToken, refreshToken, jid, userId] = await Promise.all([
+  const [accessToken, refreshToken, jid, userId, storedDisplayName] = await Promise.all([
     getStoredAccessToken(),
     getStoredRefreshToken(),
     SecureStore.getItemAsync(JID_KEY),
     SecureStore.getItemAsync(USER_ID_KEY),
+    SecureStore.getItemAsync(DISPLAY_NAME_KEY),
   ]);
   if (!accessToken || !refreshToken || !jid || !userId) {
     // Covers both "never signed in" and a partial/interrupted write.
@@ -548,7 +607,8 @@ export async function restoreSession(): Promise<void> {
   // users. Token validity is checked lazily: the first authenticated
   // gameserverClient request either succeeds or 401s into tokenRefresh.ts's
   // attemptRefreshAndRetry, which refreshes-and-retries or calls logout().
-  store.dispatch(signedIn({ userId, jid, displayName: PLACEHOLDER_NAME }));
+  store.dispatch(signedIn({ userId, jid, displayName: storedDisplayName || PLACEHOLDER_NAME }));
+  void refreshUserProfile();
   // Runs the exact same catch-up as a background->foreground transition
   // (see useAppState.ts/reconnectChat): connects, flushes the outgoing
   // queue, resumes any media upload interrupted mid-upload, and backfills

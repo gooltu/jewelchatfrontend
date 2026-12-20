@@ -50,7 +50,7 @@ const CHILD_LEVEL_THRESHOLD_BY_ACHIEVEMENT_ID: Record<number, number> = {
  *        for that id — computable now via childrenSlice.ts, though it'll
  *        read as 0 until that array is actually populated by a real flow.
  *  - id 3-17: max = level * 10; current_value is
- *    game.jewels[jeweltype_id===id].total_count * 10 — id lines up
+ *    game.jewels[jeweltype_id===id].total_count — id lines up
  *    1:1 with jeweltype_id (both range 3-17, see PICKABLE_JEWEL_TYPES).
  *
  * Anything not yet wired up renders as not-started (progress 0) rather
@@ -79,7 +79,7 @@ function computeCurrentAndMax(
   }
   if (achievementId >= 3 && achievementId <= 17) {
     const totalCount = jewels?.find((j) => j.jeweltype_id === achievementId)?.total_count ?? 0;
-    return { current: totalCount * 10, max: level * 10 };
+    return { current: totalCount, max: level * 10 };
   }
   return { current: 0, max: 0 };
 }
@@ -131,6 +131,7 @@ export function useAchievementChecklist(): DiamondChecklistItem[] {
     const { text, jewelIcon } = extractJewelIcon(substituted);
     items.push({
       id: String(achievement.achievement_id),
+      userAchievementId: userAchievement.id,
       jewelIcon: jewelIcon ?? undefined,
       text,
       progress,

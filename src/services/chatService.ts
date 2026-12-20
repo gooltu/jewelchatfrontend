@@ -1387,7 +1387,7 @@ async function sendPreparedMediaMessage(
   });
   notifyRoom(params.chatRoomJid);
 
-  void uploadAndSendMedia(message, kind);
+  void queueMediaUpload(message, kind);
   return message;
 }
 
@@ -1453,6 +1453,32 @@ export async function uploadAndSendMedia(message: ChatMessage, kind: 'image' | '
   }
 }
 
+/** Tail of each chat's media-upload chain, see queueMediaUpload. */
+const mediaUploadChains = new Map<string, Promise<void>>();
+
+/**
+ * Runs uploadAndSendMedia one message at a time per chat, in the order the
+ * rows were written. The stanza is only enqueued once its upload finishes,
+ * so parallel uploads let a small photo overtake a video shared before it
+ * and the peer received them in the wrong order (several files shared into
+ * JewelChat at once, see incomingShareService).
+ */
+function queueMediaUpload(message: ChatMessage, kind: 'image' | 'video' | 'voice'): Promise<void> {
+  const room = message.CHAT_ROOM_JID ?? '';
+  const next = (mediaUploadChains.get(room) ?? Promise.resolve()).then(async () => {
+    // resumePendingMediaUploads can queue a row that's already further up
+    // this chain; by its turn that earlier run may have uploaded it.
+    const current = await getMessageById(message._ID);
+    if (!current || current.MEDIA_UPLOADED === 1) return;
+    await uploadAndSendMedia(current, kind);
+  });
+  mediaUploadChains.set(room, next);
+  void next.finally(() => {
+    if (mediaUploadChains.get(room) === next) mediaUploadChains.delete(room);
+  });
+  return next;
+}
+
 /**
  * Resumes anything still sitting at MEDIA_UPLOADED = 0 — the only recovery
  * path for an upload interrupted by the app being backgrounded/killed
@@ -1466,7 +1492,7 @@ export async function resumePendingMediaUploads(): Promise<void> {
   for (const message of pending) {
     const kind =
       message.MSG_TYPE === MSG_TYPE.VIDEO ? 'video' : message.MSG_TYPE === MSG_TYPE.VOICE ? 'voice' : 'image';
-    void uploadAndSendMedia(message, kind);
+    void queueMediaUpload(message, kind);
   }
 }
 

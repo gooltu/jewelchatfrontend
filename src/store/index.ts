@@ -22,6 +22,7 @@ import giftTasksReducer from './slices/giftTasksSlice';
 import inviteesReducer from './slices/inviteesSlice';
 import jewelPoolReducer from './slices/jewelPoolSlice';
 import loadingReducer from './slices/loadingSlice';
+import mediaVisibilityReducer from './slices/mediaVisibilitySlice';
 import rosterReducer from './slices/rosterSlice';
 import consentReducer from './slices/consentSlice';
 import taskElementsReducer from './slices/taskElementsSlice';
@@ -41,6 +42,7 @@ const rootReducer = combineReducers({
   invitees: inviteesReducer,
   jewelPool: jewelPoolReducer,
   loading: loadingReducer,
+  mediaVisibility: mediaVisibilityReducer,
   roster: rosterReducer,
   consent: consentReducer,
   taskElements: taskElementsReducer,
@@ -118,6 +120,8 @@ const persistConfig = {
   //  - `consent` records accepted in-app disclosures (the contacts
   //    prominent disclosure). It must survive relaunch so the user isn't
   //    asked again on every contact-picker visit.
+  //  - `mediaVisibility` holds the user's "save received media to the
+  //    gallery" choice, a setting that must survive relaunch.
   whitelist: [
     'theme',
     'game',
@@ -128,6 +132,7 @@ const persistConfig = {
     'roster',
     'jewelPool',
     'consent',
+    'mediaVisibility',
   ],
 };
 
