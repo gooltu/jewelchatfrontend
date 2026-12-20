@@ -17,6 +17,7 @@ import {
   type ArchivedMessage,
 } from '../chatserver/messageArchive';
 import { resolveReplyParentId } from '../chatserver/replyParent';
+import { cancelOwnGroupExit, expectOwnGroupExit, recordGroupExit } from '../chatserver/groupLeave';
 import {
   createGroupRoom,
   renameGroupRoom,
@@ -64,9 +65,11 @@ import {
   updateGroupName,
   updateGroupAdminFlag,
   deleteContact,
+  clearGroupLeft,
   setArchived,
   setPinned,
 } from '../database/contactRepository';
+import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 import { replaceGroupMembers } from '../database/groupMemberRepository';
 import * as contactLookupApi from '../gameserver/contactLookupApi';
 import { enqueueOutgoingMessage, flushPendingMessages, setSubmittedListener } from './syncService';
@@ -575,8 +578,9 @@ export async function resyncAfterForeground(jid: string, password: string): Prom
  * device was offline (no live notification to replay), mirroring
  * ChatServerConf/xmpp/app.js's own `refreshMucRooms`. Best-effort, matching
  * every other step in resyncAfterForeground/connect's status-change handler.
+ * Exported for tests only.
  */
-async function syncGroupRooms(): Promise<void> {
+export async function syncGroupRooms(): Promise<void> {
   try {
     const serverRooms = await fetchGroupRooms();
     const serverJids = new Set(serverRooms.map((room) => room.jid));
@@ -615,13 +619,17 @@ async function syncGroupRooms(): Promise<void> {
         if (room.name && existing && existing.CONTACT_NAME !== room.name) {
           await updateGroupName(room.jid, room.name);
         }
+        // Re-added while offline to a room we had left.
+        if (existing?.IS_GROUP_LEFT === 1) await clearGroupLeft(room.jid);
       }
       notifyRoom(room.jid);
     }
 
+    // Rooms we're no longer in (left, removed or deleted while offline) stay
+    // listed, read-only, instead of disappearing (chatserver/groupLeave.ts).
     for (const contact of localGroups) {
-      if (contact.JID && !serverJids.has(contact.JID)) {
-        await deleteContact(contact.JID);
+      if (contact.JID && !serverJids.has(contact.JID) && contact.IS_GROUP_LEFT !== 1) {
+        await recordGroupExit(contact.JID);
         notifyRoom(contact.JID);
       }
     }
@@ -875,7 +883,6 @@ export function disconnect(): void {
   store.dispatch(connectionStatusChanged('disconnected'));
 }
 
-const WELCOME_CONTACT_JID = '1@jewelchat.net';
 const WELCOME_CONTACT_NUMBER = 910000000000;
 const WELCOME_CONTACT_NAME = 'Team Jewel Chat';
 const WELCOME_MESSAGES = [
@@ -1183,10 +1190,17 @@ export async function setConversationPinned(jid: string, pinned: boolean): Promi
  * normally — with no earlier history — the moment a new message is sent or
  * received, same as any contact with no LAST_MSG_CREATED_TIME yet. Distinct
  * from "Leave group" (GroupInfoScreen), which is server-side and explicit.
+ * The one exception is a group we're no longer in: nothing can arrive in it
+ * again, and every group row is listed, so its row goes too.
  */
 export async function deleteConversation(jid: string): Promise<void> {
+  const contact = await getContactByJid(jid);
   await deleteAllMessagesInRoom(jid);
-  await recomputeLastMessagePreview(jid);
+  if (contact?.IS_GROUP === 1 && contact.IS_GROUP_LEFT === 1) {
+    await deleteContact(jid);
+  } else {
+    await recomputeLastMessagePreview(jid);
+  }
   notifyRoom(jid);
 }
 
@@ -1647,17 +1661,39 @@ export async function removeMember(groupJid: string, memberJid: string): Promise
   await setGroupAffiliation(groupJid, memberJid, 'none');
 }
 
-/** Self-kick — the mod_muc_light way to leave a room you're a member of. */
+/**
+ * Self-kick — the mod_muc_light way to leave a room you're a member of. The
+ * chat stays listed, read-only, with "You left the group"
+ * (chatserver/groupLeave.ts); the live notification may write it first.
+ */
 export async function leaveGroup(groupJid: string, myJid: string): Promise<void> {
-  await setGroupAffiliation(groupJid, myJid, 'none');
+  await exitGroup(groupJid, 'left', () => setGroupAffiliation(groupJid, myJid, 'none'));
 }
 
 export async function destroyGroup(groupJid: string): Promise<void> {
-  await destroyGroupRoom(groupJid);
+  await exitGroup(groupJid, 'deleted', () => destroyGroupRoom(groupJid));
+}
+
+async function exitGroup(
+  groupJid: string,
+  kind: 'left' | 'deleted',
+  sendIq: () => Promise<unknown>,
+): Promise<void> {
+  expectOwnGroupExit(groupJid, kind);
+  try {
+    await sendIq();
+  } catch (error) {
+    cancelOwnGroupExit(groupJid);
+    throw error;
+  }
+  await recordGroupExit(groupJid);
+  notifyRoom(groupJid);
 }
 
 /** Re-fetches the live roster from the server and replaces the local `GroupMembers` cache — used by GroupInfoScreen on mount. */
 export async function refreshGroupMembers(groupJid: string): Promise<void> {
+  // We're no longer in this room: the server won't give us its roster.
+  if ((await getContactByJid(groupJid))?.IS_GROUP_LEFT === 1) return;
   const members = await fetchGroupAffiliations(groupJid);
   await replaceGroupMembers(
     groupJid,

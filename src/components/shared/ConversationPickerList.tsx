@@ -15,7 +15,7 @@ import {
 import { ContactAvatar } from '@components/shared/ContactAvatar';
 import { conversationRowTestID } from '@components/shared/testIDs';
 import type { Conversation } from '@app-types/chat';
-import { conversationDisplayName } from '../../utils/contactDisplay';
+import { conversationDisplayName, isWelcomeContact } from '../../utils/contactDisplay';
 
 interface ConversationPickerListProps {
   /** Screen prefix for testIDs: `<prefix>.list`, `<prefix>.empty`, `<prefix>.row.<jid-node>` (+ `.selected`/`.unselected`). */
@@ -31,7 +31,8 @@ interface ConversationPickerListProps {
 
 /**
  * Multi-select list of conversations (groups included) with a round radio
- * per row. Shared by ForwardMessageScreen and ShareToChatScreen.
+ * per row. Shared by ForwardMessageScreen and ShareToChatScreen. The Team
+ * Jewel Chat welcome conversation is never offered as a target.
  */
 export function ConversationPickerList({
   testIDPrefix,
@@ -44,6 +45,11 @@ export function ConversationPickerList({
   ListHeaderComponent,
 }: ConversationPickerListProps) {
   const styles = useStyles(makeStyles);
+  // Never the welcome contact, and never a group we're no longer in (nothing
+  // can be sent there).
+  const targets = conversations.filter(
+    (conversation) => !isWelcomeContact(conversation) && conversation.IS_GROUP_LEFT !== 1,
+  );
 
   if (loading) {
     return (
@@ -56,7 +62,7 @@ export function ConversationPickerList({
     );
   }
 
-  if (conversations.length === 0) {
+  if (targets.length === 0) {
     return (
       <View style={styles.list}>
         {ListHeaderComponent}
@@ -68,7 +74,7 @@ export function ConversationPickerList({
   return (
     <FlatList
       testID={`${testIDPrefix}.list`}
-      data={conversations}
+      data={targets}
       keyExtractor={(item) => String(item._ID)}
       contentContainerStyle={styles.listContent}
       ListHeaderComponent={ListHeaderComponent}

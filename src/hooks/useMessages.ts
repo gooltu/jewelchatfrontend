@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getMessagesPage } from '@database/messageRepository';
+import { getMessageById, getMessagesPage } from '@database/messageRepository';
 import { subscribeToRoom } from '@services/chatService';
 import type { ChatMessage } from '@app-types/chat';
 
@@ -9,6 +9,10 @@ interface UseMessagesResult {
   loadingMore: boolean;
   hasMore: boolean;
   loadMore: () => Promise<void>;
+  /** Loads older pages until the message with this local `_ID` is in
+   * `messages`. Resolves false when it isn't in this chat any more (deleted
+   * for me, or the conversation was cleared). */
+  loadThrough: (messageId: number) => Promise<boolean>;
 }
 
 /**
@@ -23,6 +27,10 @@ export function useMessages(chatRoomJid: string | null, pageSize = 30): UseMessa
   const [hasMore, setHasMore] = useState(true);
   const cursorRef = useRef<number | null>(null);
   const hasMoreRef = useRef(true);
+  const loadedIdsRef = useRef<ReadonlySet<number>>(new Set());
+  useEffect(() => {
+    loadedIdsRef.current = new Set(messages.map((m) => m._ID));
+  }, [messages]);
 
   const loadFirstPage = useCallback(async () => {
     if (!chatRoomJid) {
@@ -60,6 +68,37 @@ export function useMessages(chatRoomJid: string | null, pageSize = 30): UseMessa
     setHasMore(hasMoreRef.current);
     setLoadingMore(false);
   }, [chatRoomJid, pageSize, loadingMore]);
+
+  const loadThrough = useCallback(
+    async (messageId: number) => {
+      if (loadedIdsRef.current.has(messageId)) return true;
+      if (!chatRoomJid) return false;
+      // Bail out before paging through the whole history for a row that's gone.
+      const target = await getMessageById(messageId);
+      if (!target || target.CHAT_ROOM_JID !== chatRoomJid) return false;
+      const older: ChatMessage[] = [];
+      let found = false;
+      while (!found && hasMoreRef.current) {
+        const page = await getMessagesPage(chatRoomJid, {
+          beforeSequence: cursorRef.current ?? undefined,
+          limit: pageSize,
+        });
+        older.push(...page.messages);
+        found = page.messages.some((m) => m._ID === messageId);
+        cursorRef.current = page.nextCursor;
+        hasMoreRef.current = page.nextCursor !== null;
+      }
+      setHasMore(hasMoreRef.current);
+      // Same dedupe as loadMore: a concurrent loadMore/mergeNewest may have
+      // added some of these already.
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m._ID));
+        return [...prev, ...older.filter((m) => !existingIds.has(m._ID))];
+      });
+      return found;
+    },
+    [chatRoomJid, pageSize],
+  );
 
   // On a room mutation (new/updated message, reaction, status flag), merge
   // just the newest page into what's already loaded rather than reloading
@@ -102,5 +141,5 @@ export function useMessages(chatRoomJid: string | null, pageSize = 30): UseMessa
     });
   }, [chatRoomJid, mergeNewest]);
 
-  return { messages, loading, loadingMore, hasMore, loadMore };
+  return { messages, loading, loadingMore, hasMore, loadMore, loadThrough };
 }

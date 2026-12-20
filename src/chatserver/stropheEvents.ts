@@ -34,7 +34,7 @@ import {
   isBlockedJid,
   updateGroupName,
   updateGroupAdminFlag,
-  deleteContact,
+  clearGroupLeft,
 } from '../database/contactRepository';
 import {
   upsertGroupMember,
@@ -44,6 +44,7 @@ import {
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
+import { recordGroupExit } from './groupLeave';
 import {
   firstChildByTagName,
   firstChildByTagNameNs,
@@ -536,9 +537,10 @@ async function reconcileGroupReceiptAggregate(
  * kick, promote, and destroy — it's the one mechanism covering all of them
  * (see ChatServerConf/CLAUDE.md). Lists every affected
  * `<user affiliation='member'|'owner'|'none'>jid</user>`; `'none'` for our
- * own JID means we were removed/left/the room was destroyed.
+ * own JID means we were removed/left/the room was destroyed. Exported for
+ * tests only; registerStanzaHandlers is its one caller.
  */
-async function handleGroupAffiliationsNotification(
+export async function handleGroupAffiliationsNotification(
   groupJid: string,
   xEl: Element,
   myJid: string,
@@ -566,7 +568,9 @@ async function handleGroupAffiliationsNotification(
   }
 
   if (myEntry?.affiliation === 'none') {
-    await deleteContact(groupJid);
+    // We left, were removed, or the room was deleted: keep the chat listed,
+    // read-only, with a line saying so (chatserver/groupLeave.ts).
+    await recordGroupExit(groupJid, stanzaId);
     callbacks.onGroupRosterChanged?.(groupJid);
     return;
   }
@@ -605,8 +609,10 @@ async function handleGroupAffiliationsNotification(
     await recomputeLastMessagePreview(groupJid);
   } else if (myEntry) {
     // Contact already existed: this notification is a live promote/demote of
-    // us within a room we're already in, not a first-seen upsert — keep the
-    // mirrored flag in sync with the same affiliation check.
+    // us within a room we're already in, or a re-invite into a room we had
+    // left (its row stayed, read-only) — keep the mirrored flag in sync with
+    // the same affiliation check, and make a left room writable again.
+    if (existingContact.IS_GROUP_LEFT === 1) await clearGroupLeft(groupJid);
     await updateGroupAdminFlag(groupJid, myEntry.affiliation === 'owner');
   }
 
@@ -616,6 +622,8 @@ async function handleGroupAffiliationsNotification(
     oldAffiliations,
     isFirstSeenRoom,
     stanzaId,
+    myJid,
+    myEntry?.affiliation ?? null,
   );
 
   callbacks.onGroupRosterChanged?.(groupJid);
@@ -636,14 +644,22 @@ async function recordAffiliationSystemMessages(
   oldAffiliations: Map<string, string | null>,
   isFirstSeenRoom: boolean,
   stanzaId: string | null,
+  myJid: string,
+  myAffiliation: string | null,
 ): Promise<void> {
   const now = Date.now();
 
   if (isFirstSeenRoom) {
+    // A room this device has no row for is either one we just created, or
+    // one we were invited into: a new group, an existing one, or one we left
+    // and then deleted the chat of. The stanza looks the same for all of
+    // them, but this app creates groups with the creator as the only owner
+    // and invites everyone else as a member, so our own affiliation tells.
+    const created = myAffiliation === 'owner';
     await insertSystemMessage({
       chatRoomJid: groupJid,
-      senderMsgId: `sys-created-${stanzaId ?? now}`,
-      text: 'Group created',
+      senderMsgId: `sys-${created ? 'created' : 'added'}-${stanzaId ?? now}`,
+      text: created ? 'Group created' : 'You were added to the group',
       createdTime: now,
     });
     return;
@@ -655,8 +671,12 @@ async function recordAffiliationSystemMessages(
     if (oldAffiliation === newAffiliation) continue; // redundant re-notification of unchanged state
 
     let text: string | null = null;
+    const isMe = user.jid.toLowerCase() === myJid.toLowerCase();
     if (oldAffiliation === null && newAffiliation !== 'none') {
-      text = `${await resolveDisplayName(user.jid)} was added to the group`;
+      // Only reachable for us on a re-invite into a room we had left.
+      text = isMe
+        ? 'You were added to the group'
+        : `${await resolveDisplayName(user.jid)} was added to the group`;
     } else if (oldAffiliation !== null && newAffiliation === 'none') {
       text = `${await resolveDisplayName(user.jid)} was removed from the group`;
     } else if (oldAffiliation === 'member' && newAffiliation === 'owner') {

@@ -117,6 +117,23 @@ export function BlockedBanner({ busy = false, onUnblock, testID }: BlockedBanner
   );
 }
 
+interface LeftGroupBannerProps {
+  /** Root id; the text gets `.text`. */
+  testID?: string;
+}
+
+/** Replaces the composer in a group the user is no longer a member of. */
+export function LeftGroupBanner({ testID }: LeftGroupBannerProps) {
+  const styles = useStyles(makeStyles);
+  return (
+    <View testID={testID} style={styles.container}>
+      <Text testID={subTestID(testID, 'text')} style={[styles.caption, styles.leftText]}>
+        {"You can't send messages to this group because you're no longer a member."}
+      </Text>
+    </View>
+  );
+}
+
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: {
@@ -135,4 +152,5 @@ const makeStyles = (colors: ThemeColors) =>
     action: { flex: 1 },
     blockedRow: { flexDirection: 'row', alignItems: 'center' },
     blockedText: { flex: 1 },
+    leftText: { textAlign: 'center' },
   });

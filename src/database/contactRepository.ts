@@ -1,5 +1,6 @@
 import { getDatabase } from './index';
 import type { Contact } from '../types/chat';
+import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 
 /** CRUD for the Contact table — also the source of the conversation list. */
 
@@ -53,11 +54,16 @@ export async function insertBareContactIfMissing(jid: string): Promise<void> {
   );
 }
 
-/** Contacts eligible for the Select Contact picker — no groups, no blocked contacts. */
+/**
+ * Contacts eligible for the contact pickers (new chat, new group, add group
+ * member) — no groups, no blocked contacts, and never the Team Jewel Chat
+ * welcome contact, which isn't a person you can chat with or add to a group.
+ */
 export async function getAllContactsForPicker(): Promise<Contact[]> {
   const db = await getDatabase();
   return db.getAllAsync<Contact>(
-    `SELECT * FROM Contact WHERE IS_GROUP = 0 AND IS_BLOCKED = 0;`,
+    `SELECT * FROM Contact WHERE IS_GROUP = 0 AND IS_BLOCKED = 0 AND (JID IS NULL OR JID != ?);`,
+    [WELCOME_CONTACT_JID],
   );
 }
 
@@ -105,7 +111,13 @@ export async function getContactByNumber(contactNumber: number): Promise<Contact
 export async function upsertContact(
   contact: Omit<
     Contact,
-    '_ID' | 'UNREAD_COUNT' | 'IS_ARCHIVED' | 'IS_PINNED' | 'PINNED_TIME' | 'IS_UNKNOWN_ACCEPTED'
+    | '_ID'
+    | 'UNREAD_COUNT'
+    | 'IS_ARCHIVED'
+    | 'IS_PINNED'
+    | 'PINNED_TIME'
+    | 'IS_UNKNOWN_ACCEPTED'
+    | 'IS_GROUP_LEFT'
   >,
 ): Promise<void> {
   const db = await getDatabase();
@@ -237,6 +249,28 @@ export async function updateLastMessagePreview(
     `UPDATE Contact SET MSG_TEXT = ?, MSG_TYPE = ?, LAST_MSG_CREATED_TIME = ? WHERE JID = ?;`,
     [args.msgText, args.msgType, args.createdTime, jid],
   );
+}
+
+/**
+ * Flags a group as one we're no longer in (it stays listed, read-only) and
+ * drops the admin mirror. Only acts once: returns false if the row was
+ * already flagged or doesn't exist, so the live notification and the leave
+ * IQ's own success path can both call it without writing two system lines.
+ */
+export async function markGroupLeft(jid: string): Promise<boolean> {
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `UPDATE Contact SET IS_GROUP_LEFT = 1, IS_GROUP_ADMIN = 0
+     WHERE JID = ? AND IS_GROUP = 1 AND IFNULL(IS_GROUP_LEFT, 0) = 0;`,
+    [jid],
+  );
+  return result.changes > 0;
+}
+
+/** We're in this group again (re-added): the composer comes back. */
+export async function clearGroupLeft(jid: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`UPDATE Contact SET IS_GROUP_LEFT = 0 WHERE JID = ?;`, [jid]);
 }
 
 /** Renames a group room locally — driven by a live `#configuration` notification or a `disco#items` reconcile. */

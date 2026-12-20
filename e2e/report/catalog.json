@@ -842,7 +842,7 @@
     "ios"
    ],
    "title": "Device leaves a group",
-   "description": "Leaving removes the row and the members see the device leave.",
+   "description": "Leaving keeps the chat listed, read-only, with \"You left the group\", and the members see the device leave.",
    "edge": false,
    "flow": "maestro/cases/G08-device-leaves.yaml",
    "needs": "G06"

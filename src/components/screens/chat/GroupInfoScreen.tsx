@@ -16,6 +16,7 @@ import {
 import { ContactAvatar } from '@components/shared/ContactAvatar';
 import { GroupMemberSheet, type GroupMemberSheetMember } from '@components/shared/GroupMemberSheet';
 import { groupMemberTestID } from '@components/shared/testIDs';
+import { useContact } from '@hooks/useContact';
 import { useGroupMembers } from '@hooks/useGroupMembers';
 import { useSelectableContacts } from '@hooks/useSelectableContacts';
 import { useAppSelector } from '@store/hooks';
@@ -78,7 +79,9 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
     };
   }, [members, nameByJid, resolvedNames, myJid]);
 
-  const isOwner = members.some((m) => m.MEMBER_JID === myJid && m.AFFILIATION === 'owner');
+  const hasLeft = useContact(chatRoomJid)?.IS_GROUP_LEFT === 1;
+  const isOwner =
+    !hasLeft && members.some((m) => m.MEMBER_JID === myJid && m.AFFILIATION === 'owner');
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: 'Group Info' });
@@ -126,13 +129,14 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
     void runAction(async () => {
       if (!myJid) return;
       await chatService.leaveGroup(chatRoomJid, myJid);
-      navigation.popToTop();
+      // Back to the chat, which now shows "You left the group" read-only.
+      navigation.goBack();
     }, "Couldn't leave the group. Check your connection and try again.");
 
   const handleDestroy = () =>
     void runAction(async () => {
       await chatService.destroyGroup(chatRoomJid);
-      navigation.popToTop();
+      navigation.goBack();
     }, "Couldn't delete the group. Check your connection and try again.");
 
   const renderMember = ({ item }: { item: GroupMember }) => {
@@ -205,8 +209,14 @@ export function GroupInfoScreen({ navigation, route }: RootScreenProps<'GroupInf
       />
 
       <View style={styles.footer}>
-        <ButtonGhost testID="group-info.leave" label="Leave group" onPress={handleLeave} disabled={busy} />
-        {isOwner && <ButtonGhost testID="group-info.delete" label="Delete group" onPress={handleDestroy} disabled={busy} />}
+        {hasLeft ? (
+          <Text testID="group-info.left" style={styles.sectionTitle}>{"You're no longer a member of this group"}</Text>
+        ) : (
+          <>
+            <ButtonGhost testID="group-info.leave" label="Leave group" onPress={handleLeave} disabled={busy} />
+            {isOwner && <ButtonGhost testID="group-info.delete" label="Delete group" onPress={handleDestroy} disabled={busy} />}
+          </>
+        )}
       </View>
 
       <GroupMemberSheet
