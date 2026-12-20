@@ -1,22 +1,27 @@
-import { getAllContacts, getArchivedContacts } from './contactRepository';
+import { getAllContacts, getAllContactsForPicker, getArchivedContacts } from './contactRepository';
+import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 
 // Runs the repository's real SQL against an in-memory SQLite, with only the
 // columns these queries touch.
 // The project has no @types/node, so type the one bit of node:sqlite used here.
-type Statement = { run: (...params: unknown[]) => unknown; all: () => { JID: string | null }[] };
+type Statement = {
+  run: (...params: unknown[]) => unknown;
+  all: (...params: unknown[]) => { JID: string | null }[];
+};
 const { DatabaseSync } = jest.requireActual<{
   DatabaseSync: new (path: string) => { exec: (sql: string) => void; prepare: (sql: string) => Statement };
 }>('node:sqlite');
 const mockDb = new DatabaseSync(':memory:');
 jest.mock('./index', () => ({
   getDatabase: async () => ({
-    getAllAsync: async (sql: string) => mockDb.prepare(sql).all(),
+    getAllAsync: async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params),
   }),
 }));
 
 beforeAll(() => {
   mockDb.exec(`CREATE TABLE Contact (
-    JID TEXT PRIMARY KEY, IS_GROUP INTEGER, IS_ARCHIVED INTEGER, LAST_MSG_CREATED_TIME INTEGER
+    JID TEXT PRIMARY KEY, IS_GROUP INTEGER, IS_ARCHIVED INTEGER, LAST_MSG_CREATED_TIME INTEGER,
+    IS_BLOCKED INTEGER DEFAULT 0
   );`);
   const insert = mockDb.prepare(
     'INSERT INTO Contact (JID, IS_GROUP, IS_ARCHIVED, LAST_MSG_CREATED_TIME) VALUES (?, ?, ?, ?);',
@@ -28,6 +33,29 @@ beforeAll(() => {
   insert.run('phonebook-only', 0, 0, null);
   insert.run('archived-quiet-group', 1, 1, null);
   insert.run('archived-chat', 0, 1, 500);
+});
+
+describe('getAllContactsForPicker', () => {
+  beforeAll(() => {
+    // Rows only this block needs; the welcome contact has no messages here,
+    // so getAllContacts above stays unaffected.
+    const insert = mockDb.prepare(
+      'INSERT INTO Contact (JID, IS_GROUP, IS_ARCHIVED, LAST_MSG_CREATED_TIME, IS_BLOCKED) VALUES (?, 0, 0, NULL, ?);',
+    );
+    insert.run(WELCOME_CONTACT_JID, 0);
+    insert.run('blocked-person', 1);
+    insert.run(null, 0);
+  });
+
+  it('offers people only: no groups, no blocked contacts, never Team Jewel Chat', async () => {
+    const offered = jids(await getAllContactsForPicker());
+    expect(offered).not.toContain(WELCOME_CONTACT_JID);
+    expect(offered).not.toContain('blocked-person');
+    expect(offered).not.toContain('busy-group');
+    // A phonebook contact not yet resolved to a JID is still offered.
+    expect(offered).toContain(null);
+    expect(offered).toEqual(expect.arrayContaining(['old-chat', 'new-chat', 'phonebook-only']));
+  });
 });
 
 const jids = (rows: { JID: string | null }[]) => rows.map((row) => row.JID);

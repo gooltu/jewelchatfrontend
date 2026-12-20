@@ -2,7 +2,9 @@ import {
   conversationDisplayName,
   formatPhoneNumber,
   isUnknownSender,
+  isWelcomeContact,
   needsUnknownSenderPrompt,
+  WELCOME_CONTACT_JID,
 } from './contactDisplay';
 
 const unknown = {
@@ -47,5 +49,13 @@ describe('needsUnknownSenderPrompt', () => {
     expect(needsUnknownSenderPrompt({ ...unknown, PHONEBOOK_CONTACT_NAME: 'Asha' })).toBe(false);
     expect(needsUnknownSenderPrompt({ ...unknown, IS_BLOCKED: 1 })).toBe(false);
     expect(needsUnknownSenderPrompt({ ...unknown, IS_UNKNOWN_ACCEPTED: 1 })).toBe(false);
+  });
+});
+
+describe('isWelcomeContact', () => {
+  it('is true only for the Team Jewel Chat JID', () => {
+    expect(isWelcomeContact({ JID: WELCOME_CONTACT_JID })).toBe(true);
+    expect(isWelcomeContact({ JID: '2@jewelchat.net' })).toBe(false);
+    expect(isWelcomeContact({ JID: null })).toBe(false);
   });
 });
