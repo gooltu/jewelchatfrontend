@@ -1,4 +1,6 @@
-# Group suite step: in the open group chat, leave it; it must drop off the list.
+# Group suite step: in the open group chat, leave it. The chat stays listed,
+# read-only: "You left the group" in the chat and as the row's preview, and a
+# banner in place of the composer.
 appId: net.jewelchat.app
 ---
 # Foreground the app (keeps its screen): a phone may have slept since.
@@ -18,12 +20,18 @@ appId: net.jewelchat.app
       - tapOn: "(?i)not now"
 - tapOn:
     id: "group-info.leave"
+# Back in the chat, which is now read-only.
 - extendedWaitUntil:
     visible:
-      id: "tabbar.tab.ChatsTab"
+      id: "left-group-banner"
     timeout: 15000
+- assertNotVisible:
+    id: "chat-detail.composer.input"
+- assertVisible: "You left the group"
+- runFlow: ../subflows/to-chat-list.yaml
 - extendedWaitUntil:
-    notVisible:
+    visible:
       id: "chat-list\\.row\\..*"
       text: "(?i).*${GROUP}.*"
     timeout: 15000
+- assertVisible: "You left the group"

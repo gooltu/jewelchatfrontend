@@ -77,7 +77,11 @@ import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
-import { BlockedBanner, UnknownSenderPrompt } from '@components/shared/UnknownSenderPrompt';
+import {
+  BlockedBanner,
+  LeftGroupBanner,
+  UnknownSenderPrompt,
+} from '@components/shared/UnknownSenderPrompt';
 import {
   UNKNOWN_SENDER_LABEL,
   conversationDisplayName,
@@ -317,6 +321,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   );
   const showUnknownSenderPrompt = !isGroup && !!contact && needsUnknownSenderPrompt(contact);
   const isBlocked = !isGroup && contact?.IS_BLOCKED === 1;
+  const hasLeftGroup = isGroup && contact?.IS_GROUP_LEFT === 1;
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
   const resolveRequestedRef = useRef(false);
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real
@@ -836,6 +841,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             })
           }
         />
+      ) : hasLeftGroup ? (
+        <LeftGroupBanner testID="left-group-banner" />
       ) : isBlocked ? (
         <BlockedBanner
           testID="blocked-banner"

@@ -45,7 +45,11 @@ export function ConversationPickerList({
   ListHeaderComponent,
 }: ConversationPickerListProps) {
   const styles = useStyles(makeStyles);
-  const targets = conversations.filter((conversation) => !isWelcomeContact(conversation));
+  // Never the welcome contact, and never a group we're no longer in (nothing
+  // can be sent there).
+  const targets = conversations.filter(
+    (conversation) => !isWelcomeContact(conversation) && conversation.IS_GROUP_LEFT !== 1,
+  );
 
   if (loading) {
     return (

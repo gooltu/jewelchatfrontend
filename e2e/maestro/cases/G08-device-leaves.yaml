@@ -1,4 +1,4 @@
-# G08: the device leaves a group: the row goes away and the members see it leave.
+# G08: the device leaves a group: the chat stays listed read-only and the members see it leave.
 appId: net.jewelchat.app
 name: G08
 tags: [group]

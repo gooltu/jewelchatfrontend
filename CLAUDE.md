@@ -39,6 +39,26 @@ access to the database, the chat server, and the game server — screens never i
 | Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
+## Leaving a group
+
+A group we're no longer in (left, removed, or the owner deleted it) **stays in the chat list**,
+read-only, instead of its `Contact` row being deleted. `chatserver/groupLeave.recordGroupExit` sets
+`Contact.IS_GROUP_LEFT` and writes a system line, also used as the row's preview. It runs from
+three places: the live affiliations notification (our affiliation became `none`),
+`chatService.leaveGroup`/`destroyGroup` after their IQ succeeds, and `syncGroupRooms` for rooms gone
+while offline. `markGroupLeft` only acts once, so only one line is written. The notification can't
+tell leave, kick and delete apart, so `leaveGroup`/`destroyGroup` call `expectOwnGroupExit` before
+the IQ to pick the wording ("You left the group" / "You deleted this group"). Without that, the line
+is "You're no longer a member of this group".
+
+`ChatDetailScreen` shows `LeftGroupBanner` (`left-group-banner`) instead of the composer.
+`GroupInfoScreen` hides Leave/Delete and admin controls, and skips the roster refresh. The forward
+and share pickers leave the group out. A re-invite clears the flag in the same row. Live, it
+also writes "You were added to the group". Found by `syncGroupRooms` on reconnect, it writes no line.
+A room with no local row (a new invite, or re-added after deleting the left chat) gets "Group
+created" only when we're its owner, otherwise "You were added to the group": the notification looks
+the same for both, and this app always creates a group with the creator as its only owner. Deleting a left group's conversation removes the row too.
+
 ## Media attachments (photo / video / voice note)
 
 Gallery-only picking (no camera) for photo/video; in-app recording for voice notes. All three ride
@@ -227,7 +247,8 @@ hidden. Message-less groups sort last. Contact pickers (`getAllContactsForPicker
 Archive/pin (`Contact.IS_ARCHIVED`/`IS_PINNED`/`PINNED_TIME`, migration 005) and delete-conversation
 (`deleteConversation` — clears local `ChatMessage` rows + the `Contact` row's preview fields; does
 **not** touch group membership, deliberately distinct from `GroupInfoScreen`'s existing "Leave
-group," which is server-side, so a deleted group stays listed as an empty row) are surfaced via `ConversationActionSheet` on a long-press in
+group," which is server-side, so a deleted group stays listed as an empty row; a group already
+left is the exception, its row is removed too) are surfaced via `ConversationActionSheet` on a long-press in
 `ChatListScreen`, which now also renders a "Pinned" section divider and an "Archived (N)" row
 linking to `ArchivedChatsScreen`. No swipe-to-reveal gestures — long-press only, in both cases.
 
@@ -392,7 +413,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
-  `.add`, `.block`, `.continue`) and `blocked-banner.unblock`.
+  `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
 - Lists: `chat-list.row.<jid-node>`, `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
@@ -429,9 +450,8 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
-`008_received_media_repair.ts`, a data-only fix (clears the false `IS_ERROR` that the upload-resume pass
-put on received media). The latest schema change is still `007_unknown_sender.ts` (adds
-`Contact.IS_UNKNOWN_ACCEPTED`, see "Unknown senders & blocking").
+`009_group_left.ts` (adds `Contact.IS_GROUP_LEFT`, see "Leaving a group"). `008_received_media_repair.ts`
+was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).
 
 ## Conventions
 

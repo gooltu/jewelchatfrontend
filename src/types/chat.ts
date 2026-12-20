@@ -29,6 +29,8 @@ export interface Contact {
   PINNED_TIME: number | null;
   /** 1 once the user chose Continue/Add on the unknown-sender prompt (migration 007). */
   IS_UNKNOWN_ACCEPTED: number;
+  /** 1 once we left, were removed from, or lost (deleted) this group; the chat stays listed read-only (migration 009). */
+  IS_GROUP_LEFT: number;
 }
 
 /** A `Contact` row rendered as a chat-list entry — same shape, different lens. */
