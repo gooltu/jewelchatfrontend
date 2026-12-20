@@ -194,6 +194,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
             value={saveToGallery}
             onValueChange={(enabled) => void mediaVisibilityService.setSaveToGallery(enabled)}
             trackColor={{ true: colors.primary, false: colors.outlineVariant }}
+            thumbColor={saveToGallery ? colors.primaryContainer : colors.onSurfaceVariant}
             accessibilityLabel="Media visibility"
           />
         </View>
