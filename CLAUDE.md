@@ -448,7 +448,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   "Add" in add mode / "Next" when creating a group).
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
-- Settings: `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
+- Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
 - Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`), `game.gift.<gift id>`;

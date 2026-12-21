@@ -557,6 +557,11 @@ export async function saveProfileName(name: string): Promise<void> {
   store.dispatch(displayNameUpdated(trimmed));
 }
 
+/** Saves the signed-in user's status line (shown to others on their profile). Empty clears it. */
+export async function saveProfileStatus(status: string): Promise<void> {
+  await phoneAuthApi.updateProfileStatus(status.trim());
+}
+
 /**
  * First-time users only. /initialDetails overwrites `name` with whatever it's
  * sent, so the name saved on the previous screen is sent again alongside the
