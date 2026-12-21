@@ -55,7 +55,7 @@ export interface GiftTaskUser {
  * omitted for the referral rows, which have no collectible-jewel art.
  * `reward` is either a diamond payout (claimable once `progress` reaches 1)
  * or, for rows gated behind a higher level than the user has reached yet, the
- * level required to unlock the row at all. */
+ * level required to unlock the row at all, with the diamonds it will pay. */
 export interface DiamondChecklistItem {
   id: string;
   /** UserAchievement row id (`userAchievements.id`), sent to POST /redeemAchievement. */
@@ -64,7 +64,7 @@ export interface DiamondChecklistItem {
   text: string;
   /** 0–1 fraction toward completing the row. */
   progress: number;
-  reward: { kind: 'diamonds'; amount: number } | { kind: 'level'; required: number };
+  reward: { kind: 'diamonds'; amount: number } | { kind: 'level'; required: number; amount: number };
 }
 
 export interface ProfileSummary {
