@@ -60,6 +60,9 @@ tags: [chat]
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: "Device reply ${output.runId}"
+- runFlow:
+    file: ../subflows/wait-typed.yaml
+    env: { TYPED: "Device reply ${output.runId}" }
 - runFlow: ../subflows/tap-send.yaml
 - runScript:
     file: ../scripts/bot.js

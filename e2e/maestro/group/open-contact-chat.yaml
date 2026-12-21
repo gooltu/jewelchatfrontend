@@ -9,9 +9,17 @@ appId: net.jewelchat.app
     id: "chat-list.new-message"
 - waitForAnimationToEnd:
     timeout: 3000
+# The contacts disclosure, usually not up (`notVisible` first: see "Fast
+# checks" in e2e/README.md).
+- evalScript: ${output.disclosureUp = true}
 - runFlow:
     when:
-      visible: "Find friends on Jewel Chat"
+      notVisible: "Find friends on Jewel Chat"
+    commands:
+      - evalScript: ${output.disclosureUp = false}
+- runFlow:
+    when:
+      true: ${output.disclosureUp}
     commands:
       - tapOn: "Continue"
 # The list has loaded (the row itself may be below the fold).

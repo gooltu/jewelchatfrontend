@@ -26,6 +26,9 @@ tags: [chat, android-only]
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: "Offline ${output.runId}"
+- runFlow:
+    file: ../subflows/wait-typed.yaml
+    env: { TYPED: "Offline ${output.runId}" }
 - runFlow: ../subflows/tap-send.yaml
 - runScript:
     file: ../scripts/bot.js

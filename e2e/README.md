@@ -232,6 +232,28 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 - A group's chat-list row is `chat-list.row.<room node>` (`output.rooms.<key>.node`).
 - Compare a field's text by its id (Maestro matches the whole text): a
   screen-wide text check also sees the keyboard's suggestion strip.
+- **Fast checks.** Maestro (2.12) waits for an element that isn't there for up
+  to 7 s counted from the last tap, typing or launch (its optional-lookup
+  timeout, not configurable). A `notVisible` check of an element that *is*
+  there always waits the full 7 s. Measured per check:
+
+  | Check | Element absent | Element present |
+  |---|---|---|
+  | `when`/`while`: `visible` | up to 7 s (until 7 s after the last action) | instant |
+  | `when`/`while`: `notVisible` | ~1 s | 7 s |
+  | `extendedWaitUntil` | its `timeout` | instant |
+  | `when: true: ${…}` / `platform:` | instant | instant |
+
+  So for "handle X if it's showing" where X is usually absent (LogBox, an
+  alert, a prompt), check `notVisible` first and keep a flag:
+  `evalScript: ${output.xUp = true}`, then `when: notVisible: X` sets it
+  false, then `when: true: ${output.xUp}` runs the handling
+  (`subflows/dismiss-logbox.yaml`). To wait for something to go away, use
+  `notVisible` (it answers as soon as it's gone; `subflows/tap-send.yaml`).
+  To learn which screen is up, read its header title with `copyTextFrom`
+  (`subflows/to-chat-list.yaml`). These took a 1:1 `send` step from ~50 s to
+  ~11 s on iOS. `waitForAnimationToEnd` never ends early while a GIF or
+  sticker animates, so it always costs its full timeout on such screens.
 - Keep the app process alive. Flows foreground it with
   `launchApp: { stopApp: false }` and move between screens with
   `subflows/to-chat-list.yaml`, which taps the header's back button rather

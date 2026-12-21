@@ -103,6 +103,7 @@ if [[ "$PLATFORM" == emu ]]; then
   done
   ANDROID_SERIAL="$DEV" E2E_BOT_PHONES="$SEED" e2e/scripts/seed-contacts.sh >"$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
 else
+  ios_plain_keyboard "$DEV"
   VCF="$OUT/contacts.vcf"; : >"$VCF"
   # addmedia always adds a new contact, so only send numbers the simulator's
   # address book doesn't have yet (re-adding every run piled up duplicates).

@@ -11,6 +11,9 @@ appId: net.jewelchat.app
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: ${TEXT}
+- runFlow:
+    file: ../subflows/wait-typed.yaml
+    env: { TYPED: "${TEXT}" }
 - runFlow: ../subflows/tap-send.yaml
 - extendedWaitUntil:
     visible:

@@ -53,7 +53,28 @@ require_devices() { # require_devices emu ios pixel samsung
     [[ "$who" == ios ]] || adb -s "$(dev_of "$who")" reverse tcp:8081 tcp:8081 >/dev/null
   done
   [[ " $* " == *" emu "* ]] && warn_software_gpu "$(dev_of emu)"
+  [[ " $* " == *" ios "* ]] && ios_plain_keyboard "$(dev_of ios)"
   return 0
+}
+
+# The simulator's keyboard with autocorrect, predictions and smart punctuation
+# off. With them on, the first tap after typing went to the keyboard (it
+# committed a correction) instead of the send button, and could drop a
+# trailing "." from the message (X02). SpringBoard restarts, which also
+# relaunches the app, only when a setting actually changed (first run).
+ios_plain_keyboard() { # ios_plain_keyboard <simulator udid>
+  local udid="$1" k changed=""
+  for k in KeyboardAutocorrection KeyboardPrediction KeyboardAutocapitalization KeyboardCheckSpelling \
+           KeyboardShowPredictionBar KeyboardInlinePrediction SmartQuotesEnabled SmartDashesEnabled KeyboardPeriodShortcut; do
+    if [[ "$(xcrun simctl spawn "$udid" defaults read com.apple.Preferences "$k" 2>/dev/null </dev/null)" != 0 ]]; then
+      xcrun simctl spawn "$udid" defaults write com.apple.Preferences "$k" -bool NO </dev/null; changed=1
+    fi
+  done
+  if [[ -n "$changed" ]]; then
+    echo "▸ $udid: keyboard autocorrect/predictions turned off (restarting SpringBoard)"
+    xcrun simctl spawn "$udid" launchctl stop com.apple.SpringBoard </dev/null 2>/dev/null || true
+    sleep 8
+  fi
 }
 
 # An emulator started without a host GPU renders with SwiftShader (software).
