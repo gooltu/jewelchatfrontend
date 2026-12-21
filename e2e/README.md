@@ -254,6 +254,20 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   (`subflows/to-chat-list.yaml`). These took a 1:1 `send` step from ~50 s to
   ~11 s on iOS. `waitForAnimationToEnd` never ends early while a GIF or
   sticker animates, so it always costs its full timeout on such screens.
+- **Paste, don't type, message text.** `subflows/paste-text.yaml` (`TEXT`,
+  `INPUT` = the field's id) asks the bot server (`POST /device-clipboard`,
+  `e2e/bot/deviceClipboard.mjs`) to put the text on the device's own
+  clipboard, then long-presses the empty field and taps Paste. The emulator's
+  clipboard is set through its gRPC control server (port and token from its
+  `avd/running/pid_*.ini`); the simulator's with `xcrun simctl pbcopy` in a
+  UTF-8 locale. Maestro's own `setClipboard` + `pasteText` doesn't help: it
+  just types the text. Pasting skips the keyboard: no autocorrect, no lost
+  characters, and emoji and accents work on Android, where `inputText`
+  can't type them. On a physical phone or without a bot server it falls back
+  to typing. `maestro_run` passes every flow `DEVICE_ID` and the script's
+  `BOT_URL` for this. Used for chat messages, replies and the group name.
+  Fields whose test is the typing itself (sign-up validation cases, OTP,
+  login) still use `inputText`.
 - Keep the app process alive. Flows foreground it with
   `launchApp: { stopApp: false }` and move between screens with
   `subflows/to-chat-list.yaml`, which taps the header's back button rather

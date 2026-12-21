@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto';
 // SASL-PLAIN-only build of @xmpp/client — see plainClient.cjs for why.
 import plainClientPkg from './plainClient.cjs';
 import { gameRoutes } from './gameAdmin.mjs';
+import { setDeviceClipboard } from './deviceClipboard.mjs';
 import { contentRoutes } from './contentRoutes.mjs';
 import { avatarRoutes } from './avatars.mjs';
 
@@ -774,6 +775,10 @@ const routes = {
     const { userId, domain } = await lookupIdentity(String(b.phone));
     return { userId, jid: `${userId}@${domain}` };
   },
+
+  /** { device, text } -> { ok, via | reason }: puts text on an emulator's or
+   * simulator's clipboard for subflows/paste-text.yaml (deviceClipboard.mjs). */
+  'POST /device-clipboard': (b) => setDeviceClipboard(String(b.device ?? ''), String(b.text ?? '')),
 
   /** { bot } -> full inbox, for debugging a failing flow. */
   'POST /inbox': (b) => ({ inbox: getBot(b.bot).inbox }),

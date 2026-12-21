@@ -114,6 +114,10 @@ maestro_session_start() {
 }
 maestro_run() {
   local dev="$1" out="$2" log="$3" flow="$4"; shift 4
+  # Every flow learns its device and the script's bot server, so
+  # subflows/paste-text.yaml can have the bot put text on this device's
+  # clipboard (a flow's own -e BOT_URL, passed after these, wins).
+  set -- -e DEVICE_ID="$dev" ${PORT:+-e BOT_URL="http://127.0.0.1:$PORT"} "$@"
   if [[ "${E2E_MAESTRO:-session}" == cli ]]; then
     maestro --device "$dev" test --no-reinstall-driver "$@" --test-output-dir "$out" "$flow" >"$log" 2>&1 </dev/null
     return
