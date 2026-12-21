@@ -35,6 +35,36 @@ appId: net.jewelchat.app
     direction: UP
     centerElement: true
     timeout: 15000
+# A marker already on screen isn't centered (nothing to scroll), so it can sit
+# at the bottom edge with the bubble under it hidden behind the composer, and
+# the long-press below misses (X12 on iOS). Bring that bubble fully in view.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "chat-detail\\.message\\..*\\.${PART}"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          direction: DOWN
+          visibilityPercentage: 100
+          timeout: 10000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "chat-detail\\.message\\.[^.]+"
+            text: "(?is)${LABEL}\\b.*"
+            below:
+              id: "chat-detail\\.message\\..*\\.text"
+              text: "(?i)${FENCE}"
+          direction: DOWN
+          visibilityPercentage: 100
+          timeout: 10000
 - repeat:
     while:
       notVisible:
@@ -71,14 +101,23 @@ appId: net.jewelchat.app
     id: "chat-detail.selection.copy"
 - tapOn:
     id: "chat-detail.selection.forward"
-- runFlow:
-    file: forward-pick.yaml
-    env:
-      TARGET: ${TARGET}
+# forward-pick.yaml's steps, minus its closing "picker gone" wait: that check
+# is slow on iOS and used up the toast's 4 s before the wait below began
+# (X12 missed it twice). The toast showing means we're back in the chat.
+- extendedWaitUntil:
+    visible:
+      id: "forward-message\\.row\\..*"
+      text: "(?i).*${TARGET}.*"
+    timeout: 15000
+- tapOn:
+    id: "forward-message\\.row\\..*"
+    text: "(?i).*${TARGET}.*"
+- tapOn:
+    id: "forward-message.header.action.forward"
 - extendedWaitUntil:
     visible:
       id: "chat-detail.toast.forwarded"
-    timeout: 4000
+    timeout: 15000
 - takeScreenshot: forwarded-toast
 - tapOn:
     id: "chat-detail.toast.forwarded.dismiss"

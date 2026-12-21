@@ -10,7 +10,7 @@
 // and the bubble's onLongPress never ran.
 import 'react-native-gesture-handler/jestSetup';
 import { FlatList } from 'react-native';
-import { act, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, userEvent, waitFor, within } from '@testing-library/react-native';
 import { ThemeProvider } from '@nocturnalflow/design-system';
 import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import type { RootScreenProps } from '@navigation/types';
@@ -56,7 +56,8 @@ function msg(fields: Partial<ChatMessage> & Pick<ChatMessage, '_ID'>): ChatMessa
   } as ChatMessage;
 }
 
-const older = msg({ _ID: 5, MSG_TEXT: 'from last week' });
+// A 1:1 message's SENDER_NAME is the sender's XMPP resource, never a name.
+const older = msg({ _ID: 5, MSG_TEXT: 'from last week', SENDER_NAME: '1797-807439-606468-17d5a4c1028f9c5a' });
 const photo = msg({
   _ID: 10,
   MSG_TYPE: MSG_TYPE.IMAGE,
@@ -248,6 +249,14 @@ describe('ChatDetailScreen reply quotes', () => {
       }),
     );
     expect(screen.getByTestId(`${bubbleID(older)}.row`)).toBeOnTheScreen();
+  });
+
+  it("names a 1:1 peer's quoted message by the chat's name, not its XMPP resource", async () => {
+    await renderScreen();
+    const quote = await screen.findByTestId(`${bubbleID(replyToOlder)}.quote`);
+
+    await waitFor(() => expect(within(quote).getByText('Asha')).toBeOnTheScreen());
+    expect(within(quote).queryByText(/1797-807439/)).toBeNull();
   });
 
   it('says so when the original was deleted', async () => {

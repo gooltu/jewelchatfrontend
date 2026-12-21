@@ -2,7 +2,9 @@
 # Every-run E2E tier: the Android emulator and the iOS simulator, each with
 # its own bot peers, then the two apps together. No physical phones.
 #
-#   npm run e2e:emu                                   # everything, both platforms
+#   npm run e2e:emu                                   # every suite on Android, cross-app on both
+#   E2E_FULL=ios npm run e2e:emu                      # every suite on iOS, cross-app on both
+#   E2E_FULL=all npm run e2e:emu                      # every suite on both, then cross-app
 #   E2E_PLATFORMS=emu npm run e2e:emu                 # Android emulator only
 #   E2E_SUITES=group,cross-app npm run e2e:emu        # some suites
 #   E2E_ONLY=A01,D10,G01 E2E_PLATFORMS=emu npm run e2e:emu
@@ -13,7 +15,11 @@
 # 2. Opens the live report: e2e/.out/report/index.html (refreshes itself).
 # 3. Runs run-platform.sh for emu and ios in parallel (auth, 1:1, unknown
 #    senders, groups — all against bots — and the game, controlled through
-#    the admin API).
+#    the admin API). Only the E2E_FULL platform (emu by default; ios, or all
+#    for both) runs every case. The other one only signs in (B01, which also
+#    seeds its phonebook) for the cross-app cases, and its other cases are
+#    reported as skipped. A run with one platform in E2E_PLATFORMS runs every
+#    case there.
 # 4. Runs run-cross-app.sh (emulator <-> simulator) when both platforms ran.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -44,14 +50,39 @@ echo "▸ live report: file://$REPORT_HTML"
 [[ -n "${E2E_OPEN_REPORT:-}" ]] && open "$REPORT_HTML"
 
 PLATFORM_SUITES=$(echo "$SUITES" | tr ',' '\n' | grep -v '^cross-app$' | paste -sd, -)
-PIDS=(); FAILED=0
-if [[ -n "$PLATFORM_SUITES" ]]; then
-  for p in ${PLATFORMS//,/ }; do
-    ( E2E_SUITES="$PLATFORM_SUITES" e2e/scripts/run-platform.sh "$p" 2>&1 | while IFS= read -r line; do echo "[$p] $line"; done ) &
-    PIDS+=($!)
+# Only the E2E_FULL platform runs every case; the other just signs in for cross-app.
+FULL="${E2E_FULL:-emu}"
+[[ "$FULL" == emu || "$FULL" == ios || "$FULL" == all ]] || { echo "E2E_FULL must be emu, ios or all"; exit 2; }
+[[ ",$PLATFORMS," == *",emu,"* && ",$PLATFORMS," == *",ios,"* ]] || FULL=all
+WANT_CROSS=$([[ ",$SUITES," == *",cross-app,"* ]] && echo 1)
+is_full() { [[ "$FULL" == all || "$FULL" == "$1" ]]; }
+for p in ${PLATFORMS//,/ }; do
+  is_full "$p" || [[ -z "$PLATFORM_SUITES" ]] && continue
+  # Every case of these suites on $p except the sign-in the cross-app cases need.
+  node -e '
+    const [plat, suites, keep] = process.argv.slice(1);
+    const want = new Set(suites.split(","));
+    for (const c of require("./e2e/report/catalog.json").cases)
+      if (c.flow && want.has(c.suite) && c.platforms.includes(plat) && c.id !== keep) console.log(c.id);
+  ' "$p" "$PLATFORM_SUITES" "$([[ -n "$WANT_CROSS" ]] && echo B01)" | while read -r id; do
+    node e2e/report/report.mjs case "$id" --platform "$p" --status skipped --note "$p runs only cross-app (E2E_FULL=$p or all to run it)" >/dev/null
   done
-  for pid in "${PIDS[@]}"; do wait "$pid" || FAILED=1; done
-fi
+done
+
+PIDS=(); FAILED=0
+for p in ${PLATFORMS//,/ }; do
+  if is_full "$p"; then
+    [[ -n "$PLATFORM_SUITES" ]] || continue
+    run_suites="$PLATFORM_SUITES" only="${E2E_ONLY:-}"
+  else
+    # Sign in and seed the phonebook for run-cross-app.sh, nothing else.
+    [[ -n "$WANT_CROSS" ]] || continue
+    run_suites=direct only=B01
+  fi
+  ( E2E_SUITES="$run_suites" E2E_ONLY="$only" e2e/scripts/run-platform.sh "$p" 2>&1 | while IFS= read -r line; do echo "[$p] $line"; done ) &
+  PIDS+=($!)
+done
+for pid in ${PIDS[@]+"${PIDS[@]}"}; do wait "$pid" || FAILED=1; done
 
 if [[ ",$SUITES," == *",cross-app,"* ]]; then
   signed_in() { grep -q '^B01 passed$' "$E2E_OUT/$1/.results" 2>/dev/null; }

@@ -1160,9 +1160,12 @@ function MessageBubbleRow({
                     senderName:
                       replyParentMessage?.CREATOR_JID === myJid
                         ? 'You'
-                        : (isGroup
+                        : // 1:1: anything not ours is the peer's. Its SENDER_NAME
+                          // is the sender's XMPP resource (e.g.
+                          // "1797-807439-606468-17d5…"), never a name.
+                          (isGroup
                             ? replyParentSenderName ?? replyParentMessage?.SENDER_NAME
-                            : replyParentMessage?.SENDER_NAME) ?? 'Unknown',
+                            : peerName) ?? 'Unknown',
                     content: toQuotedContent(replyParentMessage, replyParentMediaUri),
                     onPress: selectionMode
                       ? undefined

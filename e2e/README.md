@@ -4,7 +4,7 @@ Two tiers, so the slow physical-phone runs are rare:
 
 | Tier | Command | Devices | When |
 |---|---|---|---|
-| **Emulator** | `npm run e2e:emu` | Android emulator + iOS simulator, each with its own bot peers, then the two apps together | Every run |
+| **Emulator** | `npm run e2e:emu` | Every suite on the Android emulator with its bot peers, then the emulator and the iOS simulator together (cross-app) | Every run |
 | **Weekly** | `npm run e2e:weekly` | Pixel + Samsung, with the emulator and simulator as their peers | Once a week or less |
 
 Bot peers are Node processes (`bot/server.mjs`, `@xmpp/client` — deliberately
@@ -114,7 +114,9 @@ and `run-platform.sh` disables it again when the run exits.
 ## Running
 
 ```bash
-npm run e2e:emu                                    # everything on emulator + simulator
+npm run e2e:emu                                    # every suite on the emulator, cross-app on both
+E2E_FULL=ios npm run e2e:emu                       # every suite on the simulator, cross-app on both
+E2E_FULL=all npm run e2e:emu                       # every suite on both, then cross-app
 E2E_PLATFORMS=emu npm run e2e:emu                  # Android emulator only
 E2E_SUITES=group,cross-app npm run e2e:emu         # some suites (auth, direct, unknown, group, game, cross-app)
 E2E_ONLY=D10,G01 E2E_PLATFORMS=emu npm run e2e:emu # some cases, plus what they need (B01 sign-in always runs first)
@@ -126,7 +128,11 @@ npm run e2e:test-tools                             # unit tests for the report g
 What `e2e:emu` does: resets the accounts, starts the report, runs
 `scripts/run-platform.sh emu` and `… ios` **in parallel** (each with its own
 bot server and its own bots and strangers), then `scripts/run-cross-app.sh`
-(the two apps together, plus bots). Each case is one Maestro flow; logs,
+(the two apps together, plus bots). Only the `E2E_FULL` platform (`emu` by
+default, `ios`, or `all`) runs every case. The other one only signs in (B01,
+which also seeds its phonebook) so the cross-app cases can run, and its other
+cases show as skipped in the report. With one platform in `E2E_PLATFORMS`,
+that platform runs every case. Each case is one Maestro flow; logs,
 screenshots and the hierarchy dumps go to `e2e/.out/emu-suite/<platform>/<case>/`.
 
 With both devices already signed in, `E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh`

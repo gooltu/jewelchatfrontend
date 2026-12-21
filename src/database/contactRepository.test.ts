@@ -21,7 +21,7 @@ jest.mock('./index', () => ({
 beforeAll(() => {
   mockDb.exec(`CREATE TABLE Contact (
     JID TEXT PRIMARY KEY, IS_GROUP INTEGER, IS_ARCHIVED INTEGER, LAST_MSG_CREATED_TIME INTEGER,
-    IS_BLOCKED INTEGER DEFAULT 0
+    IS_BLOCKED INTEGER DEFAULT 0, IS_PHONEBOOK_CONTACT INTEGER DEFAULT 1
   );`);
   const insert = mockDb.prepare(
     'INSERT INTO Contact (JID, IS_GROUP, IS_ARCHIVED, LAST_MSG_CREATED_TIME) VALUES (?, ?, ?, ?);',
@@ -45,13 +45,19 @@ describe('getAllContactsForPicker', () => {
     insert.run(WELCOME_CONTACT_JID, 0);
     insert.run('blocked-person', 1);
     insert.run(null, 0);
+    // Someone who messaged us but isn't in the phonebook.
+    mockDb
+      .prepare('INSERT INTO Contact (JID, IS_GROUP, IS_ARCHIVED, LAST_MSG_CREATED_TIME, IS_PHONEBOOK_CONTACT) VALUES (?, 0, 0, NULL, 0);')
+      .run('stranger-chat');
   });
 
-  it('offers people only: no groups, no blocked contacts, never Team Jewel Chat', async () => {
+  it('offers phonebook people only: no groups, strangers or blocked contacts, never Team Jewel Chat', async () => {
     const offered = jids(await getAllContactsForPicker());
     expect(offered).not.toContain(WELCOME_CONTACT_JID);
     expect(offered).not.toContain('blocked-person');
     expect(offered).not.toContain('busy-group');
+    // Mirrors the phonebook: a stranger's chat stays in the chat list only.
+    expect(offered).not.toContain('stranger-chat');
     // A phonebook contact not yet resolved to a JID is still offered.
     expect(offered).toContain(null);
     expect(offered).toEqual(expect.arrayContaining(['old-chat', 'new-chat', 'phonebook-only']));
