@@ -266,7 +266,7 @@ selected state, so the tint + check live on the app-side row.
 The chat list (`contactRepository.getAllContacts`) shows every row with a message **and every
 group**, even one with no messages yet: `chatService.syncGroupRooms` inserts all joined rooms on
 each `connected`, and a fresh login backfills no history, so a quiet group would otherwise stay
-hidden. Message-less groups sort last. Contact pickers (`getAllContactsForPicker`) never show groups.
+hidden. Message-less groups sort last. Contact pickers (`getAllContactsForPicker`) mirror the phonebook (`IS_PHONEBOOK_CONTACT = 1`): never groups, and never a stranger who messaged us, who is listed in the chat list only.
 
 Archive/pin (`Contact.IS_ARCHIVED`/`IS_PINNED`/`PINNED_TIME`, migration 005) and delete-conversation
 (`deleteConversation` — clears local `ChatMessage` rows + the `Contact` row's preview fields; does
