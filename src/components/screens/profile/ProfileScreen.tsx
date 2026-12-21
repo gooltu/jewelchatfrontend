@@ -32,6 +32,14 @@ import { initialsFor } from '../../../utils/initials';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
 import type { DiamondChecklistItem } from '@app-types/game';
 
+const NAME_MAX_CHARS = 15;
+
+/** Cuts the name to NAME_MAX_CHARS characters (emoji-safe) and adds "..." when longer. */
+function truncateName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length > NAME_MAX_CHARS ? `${chars.slice(0, NAME_MAX_CHARS).join('')}...` : name;
+}
+
 const crateIcon = require('../../../../assets/jewelbox.png');
 const gemIcon = require('../../../../assets/factory.png');
 
@@ -134,17 +142,17 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.statRow}>
           <View style={styles.statPill}>
-            <SVGImageIcon icon="diamond" size={22} />
+            <SVGImageIcon icon="diamond" size={34} />
             <Text style={styles.statValue}>{wallet.diamonds}</Text>
           </View>
           <View style={styles.identity}>
             <Pressable onPress={() => navigation.navigate('EditProfilePicture')} hitSlop={8}>
               <Avatar source={avatarSource} initials={initialsFor(username)} size={72} />
             </Pressable>
-            <Text style={styles.username}>{username}</Text>
+            <Text style={styles.username}>{truncateName(username)}</Text>
           </View>
           <View style={styles.statPill}>
-            <SVGImageIcon icon="coin" size={22} />
+            <SVGImageIcon icon="coin" size={34} />
             <Text style={styles.statValue}>{wallet.coins}</Text>
           </View>
         </View>
@@ -230,19 +238,14 @@ function ChecklistRow({
       </View>
       <View style={styles.checklistReward}>
         {item.reward.kind === 'diamonds' ? (
-          <>
-            <View style={styles.checklistDiamond}>
-              <Text style={styles.checklistDiamondValue}>{item.reward.amount}</Text>
-              <SVGImageIcon icon="diamond" size={16} />
-            </View>
-            <ButtonGhost
-              label="Win"
-              disabled={!complete || redeeming}
-              onPress={() => void onRedeem(item.userAchievementId)}
-            />
-          </>
+          <ButtonGhost
+            label={String(item.reward.amount)}
+            icon="diamond"
+            disabled={!complete || redeeming}
+            onPress={() => void onRedeem(item.userAchievementId)}
+          />
         ) : (
-          <ButtonGhost label={`Level ${item.reward.required}`} disabled />
+          <ButtonGhost label={`Level ${item.reward.required} · ${item.reward.amount}`} icon="diamond" disabled />
         )}
       </View>
     </View>
@@ -325,6 +328,4 @@ const makeStyles = (colors: ThemeColors) =>
     checklistTextRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     checklistText: { ...typography.bodyMd, color: colors.onSurface, flexShrink: 1 },
     checklistReward: { alignItems: 'center', gap: spacing.xs },
-    checklistDiamond: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    checklistDiamondValue: { ...typography.bodyMd, color: colors.onSurface },
   });
