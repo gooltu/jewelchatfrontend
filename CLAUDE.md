@@ -73,7 +73,8 @@ Cold launch, foreground and sign-up do chat work first and almost no game-server
 - Everything else loads on screen open via `gameSyncService` (stale at process start, after each foreground, and
   for a different account): Game tab and Factory (`gameScreenFocused`: flush picks, `/getGameState`,
   `/getGameServerTime`, `/getTasks` + overdue bombs, `/getFactories`, `/getUserFactory`), the jewel store
-  (`refreshForJewelStore`), and the Profile tab (`profileScreenFocused`: `/getUserProfile`, achievements). A game or
+  (`refreshForJewelStore`), and the Profile tab (`profileScreenFocused`: `/getUserProfile`, achievements, and `/getGameState` for its
+  diamond and coin counts, which would show 0 right after sign-up otherwise). A game or
   profile screen already open when the app returns to the foreground refreshes once the chat sync is done.
 - **Sign-up:** `verifyOtp` starts XMPP and seeds the welcome chat (`/getJewels`) while the user is on the
   name/referral screens (`startChatWarmup`); `completeAuth` reuses it (`connectIfIdle`), then registers push.

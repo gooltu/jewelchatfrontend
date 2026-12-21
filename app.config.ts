@@ -90,7 +90,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Play reviews every declared sensitive permission, so drop the unused one.
     blockedPermissions: ['android.permission.WRITE_CONTACTS'],
     adaptiveIcon: {
-      backgroundColor: '#E6F4FE',
+      backgroundColor: '#FAF9F7',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
@@ -159,7 +159,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-notifications',
       {
-        icon: './assets/android-icon-monochrome.png',
+        icon: './assets/notification-icon.png',
         color: '#6D28D9',
         defaultChannel: 'messages',
       },
