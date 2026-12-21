@@ -41,8 +41,15 @@ re-renders and opens it.
 2. `cp e2e/.env.example e2e/.env.local` and fill in the **admin login**
    (`E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`, a JewelChat Admin account). The
    account pool is already filled in (below).
-3. Boot one Android emulator (headless if you can:
-   `emulator -avd <name> -no-window -no-boot-anim`) and one iOS simulator.
+3. Boot one Android emulator **on the host GPU**:
+   `emulator -avd <name> -no-boot-anim -gpu host`, and one iOS simulator.
+   With `hw.gpu.mode=auto` the emulator can come up on SwiftShader (software
+   rendering; `adb shell dumpsys SurfaceFlinger | grep GLES` names it). The app
+   then draws an animated GIF at about 4 fps (250 ms a frame, qemu at 400%
+   CPU), and every Maestro command on a screen with a GIF waits 10–30 s for the
+   view hierarchy: X14 timed out on it. On the host GPU the same screen draws
+   at 60 fps and a hierarchy read takes about 3 s. The runners warn when the
+   emulator is on SwiftShader.
 4. Install the dev build on both: `npm run android`; for iOS there's no
    `GoogleService-Info.plist` yet, so `JC_NO_FIREBASE=1 npx expo prebuild -p ios --clean`
    then `JC_NO_FIREBASE=1 npx expo run:ios --device "<simulator>" --no-bundler`
@@ -132,11 +139,33 @@ bot server and its own bots and strangers), then `scripts/run-cross-app.sh`
 default, `ios`, or `all`) runs every case. The other one only signs in (B01,
 which also seeds its phonebook) so the cross-app cases can run, and its other
 cases show as skipped in the report. With one platform in `E2E_PLATFORMS`,
-that platform runs every case. Each case is one Maestro flow; logs,
-screenshots and the hierarchy dumps go to `e2e/.out/emu-suite/<platform>/<case>/`.
+that platform runs every case. Each case is one Maestro flow; logs and
+screenshots (and on a failure the screen and view hierarchy) go to
+`e2e/.out/emu-suite/<platform>/<case>/`.
 
 With both devices already signed in, `E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh`
 runs only X08–X10 (they set up their own group; X01–X07 build on each other).
+
+### One Maestro session per script
+
+The runners don't start `maestro test` per flow. Each script keeps one
+long-lived Maestro session (`scripts/maestro-session.mjs`, a small HTTP
+wrapper around `maestro mcp`, Maestro's MCP server) and runs every flow in it
+(`maestro_run` in `scripts/lib-multi.sh`). A fresh `maestro test` spent
+13–30 s on the emulator and 9–21 s on the simulator starting the JVM and
+reconnecting to the device before the first command, on every case and every
+cross-app step. In the session, only the first flow per device pays that
+(about 8–12 s), and later flows start in under a second.
+
+- Per flow: `<case>.log` (flow, env, PASSED/FAILED and Maestro's error),
+  screenshots the flow takes, and on a failure `failure.jpg` (the screen) and
+  `failure-hierarchy.txt` (the view hierarchy) in the case's directory.
+- The session's own log: `e2e/.out/…/<platform>/.maestro-session/session.<pid>.log`.
+- The session exits with the script. A flow that gets no answer in
+  `E2E_STEP_TIMEOUT_S` (900 s) fails and the session restarts Maestro.
+- `E2E_MAESTRO=cli` goes back to one `maestro test --no-reinstall-driver` per
+  flow, which writes Maestro's full per-command log and hierarchy dumps to the
+  case directory. Use it to debug one failing flow.
 
 Platform notes:
 - iOS simulator: airplane mode and the system Contacts form don't exist, so
@@ -449,7 +478,8 @@ answer first, and their sender labels come from the game server. On iOS,
 `clearState` keeps the Keychain, so `login` accepts a restored session.
 
 Logs and Maestro output per step: `e2e/.out/{direct,group}/<nn>-<device>-<step>.log`
-and the matching directory. `SKIP_LOGIN=1` reuses logged-in devices.
+and the matching directory. Steps run in one Maestro session per script (see
+"One Maestro session per script"). `SKIP_LOGIN=1` reuses logged-in devices.
 
 ### App findings from the multi-device suites
 

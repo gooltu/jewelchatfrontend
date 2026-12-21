@@ -1,88 +1,107 @@
 # Gets back to the Chats tab from wherever a previous flow left the app.
+#
+# Speed: Maestro waits up to 7 s for an element that isn't there after the last
+# tap/launch, and a `notVisible` check of one that *is* there always waits 7 s.
+# This used to take 16–50 s per call, almost all of it in those waits. Now:
+#  - one `notVisible` guard (instant when nothing is in the way) decides whether
+#    any leftover of a failed step (alert, sheet, selection bar, disclosure)
+#    needs handling at all;
+#  - the current screen is read from its header title (`copyTextFrom`, a lookup
+#    that finds something, so no wait), and the header's back button is tapped
+#    until it reads "Chats", waiting only for the old title to go away.
+# See "Fast checks" in e2e/README.md.
 appId: net.jewelchat.app
 ---
 - runFlow: allow-contacts.yaml
-# Wait for a known screen first, and only navigate back while a root-stack
-# screen is positively showing — a blind Android `back` on the chat list exits
-# the app (and backgrounding currently breaks its XMPP handlers; README).
 - runFlow: dismiss-logbox.yaml
-# An alert left open by a failed step (e.g. a Block confirmation) blocks every
-# tap: cancel it. No screen this subflow walks through has a "Cancel" button.
+# Leftovers of a failed step, all usually absent:
+# - an alert (e.g. a Block confirmation) blocks every tap: cancel it. No
+#   screen this subflow walks through has a "Cancel" button;
+# - the contacts disclosure;
+# - a game sheet (jewel store), which hides the tab bar;
+# - multi-select, which hides the chat's header (and its back button).
+- evalScript: ${output.tclLeftover = true}
 - runFlow:
     when:
-      visible: "Cancel"
+      notVisible: "Cancel|Find friends on Jewel Chat"
     commands:
-      - tapOn: "Cancel"
-# A game sheet (jewel store) left open by a failed game case hides the tab bar:
-# close it by tapping its backdrop.
+      - runFlow:
+          when:
+            notVisible:
+              id: "jewel-store|chat-detail\\.selection\\.cancel"
+          commands:
+            - evalScript: ${output.tclLeftover = false}
 - runFlow:
     when:
-      visible:
-        id: "jewel-store"
+      true: ${output.tclLeftover}
     commands:
-      - tapOn:
-          point: "50%,12%"
-      - waitForAnimationToEnd:
-          timeout: 2000
-# A contacts disclosure left open by an earlier step blocks every tap.
-- runFlow:
-    when:
-      visible: "Find friends on Jewel Chat"
-    commands:
-      - tapOn: "(?i)not now"
-# Multi-select left on by a failed step hides the chat's header (and its back
-# button): leave selection mode first.
-- runFlow:
-    when:
-      visible:
-        id: "chat-detail.selection.cancel"
-    commands:
-      - tapOn:
-          id: "chat-detail.selection.cancel"
-# Deeper screens (group info, new group, …) have a header back button too:
-# step back through them until a screen handled below is showing.
+      - runFlow:
+          when:
+            visible: "Cancel"
+          commands:
+            - tapOn: "Cancel"
+      - runFlow:
+          when:
+            visible:
+              id: "jewel-store"
+          commands:
+            - tapOn:
+                point: "50%,12%"
+            - waitForAnimationToEnd:
+                timeout: 2000
+      - runFlow:
+          when:
+            visible: "Find friends on Jewel Chat"
+          commands:
+            - tapOn: "(?i)not now"
+      - runFlow:
+          when:
+            visible:
+              id: "chat-detail.selection.cancel"
+          commands:
+            - tapOn:
+                id: "chat-detail.selection.cancel"
+# Every screen's header has `<route>.header.title` (iOS: as its label); the
+# chat list's reads "Chats". Elsewhere tap the header's back button — never
+# Android `back`: with no keyboard up, an extra back exits the app — until it
+# does. A tab root (Game, Profile) has no back button: tap the Chats tab.
+# A tap made while a message is arriving can be lost (e2e G15 on iOS): the
+# loop just tries again.
+- evalScript: ${output.tclAtChats = false}
 - repeat:
     while:
-      notVisible:
-        id: "tabbar\\.tab\\.ChatsTab|chat-detail\\.composer\\.input|select-contact\\.list"
-    times: 4
+      true: ${!output.tclAtChats}
+    times: 5
     commands:
-      - tapOn:
-          id: ".*\\.header\\.back"
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 1500
-- extendedWaitUntil:
-    visible:
-      id: "tabbar\\.tab\\.ChatsTab|chat-detail\\.composer\\.input|select-contact\\.list"
-    timeout: 15000
-# The header's back button, not Android `back` (Maestro's hideKeyboard is a
-# `back` too) — with no keyboard up, an extra back exits the app. A tap made
-# while a message is arriving can be lost (e2e G15 on iOS): tap until the
-# chat has closed.
-- repeat:
-    while:
-      visible:
-        id: "chat-detail.composer.input"
-    times: 3
-    commands:
-      - tapOn:
-          id: "chat-detail.header.back"
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 1500
-# Same for Contacts: a lost back tap left B01 on this screen (iOS, 2026-12-21).
-- repeat:
-    while:
-      visible:
-        id: "select-contact.list"
-    times: 3
-    commands:
-      - tapOn:
-          id: "select-contact.header.back"
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 1500
+      - copyTextFrom:
+          id: ".*\\.header\\.title"
+      - runScript: ../scripts/screen-title.js
+      - runFlow:
+          when:
+            true: ${!output.tclAtChats}
+          commands:
+            - evalScript: ${output.tclBack = false}
+            - runFlow:
+                when:
+                  visible:
+                    id: ".*\\.header\\.back"
+                commands:
+                  - evalScript: ${output.tclBack = true}
+                  - tapOn:
+                      id: ".*\\.header\\.back"
+            - runFlow:
+                when:
+                  true: ${!output.tclBack}
+                commands:
+                  - tapOn:
+                      id: "tabbar.tab.ChatsTab"
+            # Returns as soon as the old screen's title is gone.
+            - extendedWaitUntil:
+                notVisible:
+                  id: ".*\\.header\\.title"
+                  text: ${output.tclTitleRe}
+                timeout: 5000
+                optional: true
 - extendedWaitUntil:
     visible:
       id: "tabbar.tab.ChatsTab"

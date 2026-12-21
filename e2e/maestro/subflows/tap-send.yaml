@@ -7,27 +7,53 @@
 # translateY, and the accessibility tree keeps the untransformed bounds (under
 # the keyboard), so the whole composer drops out of Maestro's view while the
 # keyboard is open (since 2c58d4c). Closing the keyboard keeps the typed text
-# and brings the ids back.
+# and brings the ids back. iOS keeps the composer in view, so it skips that.
+#
+# Speed: no `visible` check of a missing element (Maestro waits up to 7 s for
+# one after a tap) and no `notVisible` check of a present one on iOS (always
+# 7 s). Waiting for `.send` to go away returns as soon as it does. See "Fast
+# checks" in e2e/README.md.
 appId: net.jewelchat.app
 ---
 - runFlow:
     when:
+      platform: Android
       notVisible:
         id: "chat-detail.composer.send"
     commands:
       - hideKeyboard
-      - waitForAnimationToEnd:
-          timeout: 1500
-- tapOn:
-    id: "chat-detail.composer.send"
-- repeat:
-    while:
-      visible:
-        id: "chat-detail.composer.send"
-    times: 2
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail.composer.send"
+          timeout: 5000
+# iOS: let the keyboard and its suggestion strip finish opening first. A tap
+# aimed while they still moved hit the keyboard instead (an "l" ended up in
+# the message); the old flow hid that behind a 7 s `notVisible` check here.
+- runFlow:
+    when:
+      platform: iOS
     commands:
       - waitForAnimationToEnd:
-          timeout: 1500
-      - tapOn:
-          id: "chat-detail.composer.send"
-          optional: true
+          timeout: 3000
+- tapOn:
+    id: "chat-detail.composer.send"
+- evalScript: ${output.sendLanded = false}
+- repeat:
+    while:
+      true: ${!output.sendLanded}
+    times: 3
+    commands:
+      # Answers as soon as the button turns back into the mic (up to ~7 s).
+      - runFlow:
+          when:
+            notVisible:
+              id: "chat-detail.composer.send"
+          commands:
+            - evalScript: ${output.sendLanded = true}
+      - runFlow:
+          when:
+            true: ${!output.sendLanded}
+          commands:
+            - tapOn:
+                id: "chat-detail.composer.send"
+                optional: true
