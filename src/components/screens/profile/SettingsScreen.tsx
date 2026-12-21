@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, Images, Phone, ShieldCheck, Trash2, User } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
+import { ChevronRight, FileText, Images, MessageSquareText, Phone, ShieldCheck, Trash2, User } from 'lucide-react-native';
+import type { LucideIcon, LucideProps } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -10,7 +10,6 @@ import {
   ButtonGhost,
   ButtonPrimary,
   InputField,
-  Toast,
   spacing,
   states,
   typography,
@@ -18,6 +17,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@store/hooks';
 import { setThemeMode, type ThemeMode } from '@store/slices/themeSlice';
 import { useUserProfile } from '@hooks/useUserProfile';
+import { useAutoSave, type AutoSaveState } from '@hooks/useAutoSave';
 import * as authService from '@services/authService';
 import * as mediaVisibilityService from '@services/mediaVisibilityService';
 import { formatPhoneNumber } from '../../../utils/contactDisplay';
@@ -26,6 +26,7 @@ import type { RootScreenProps } from '@navigation/types';
 
 const SHOW_APPEARANCE = false;
 const MAX_NAME_LENGTH = 50;
+const MAX_STATUS_LENGTH = 140;
 const THEME_MODES: ThemeMode[] = ['light', 'dark', 'system'];
 
 interface LinkRow {
@@ -63,8 +64,11 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const [savedName, setSavedName] = useState(initialName);
   const hydratedFromProfile = useRef(false);
   const nameDirtyRef = useRef(false);
-  const [savingName, setSavingName] = useState(false);
-  const [saveFeedback, setSaveFeedback] = useState<{ variant: 'success' | 'error'; title: string; description?: string } | null>(null);
+
+  const [status, setStatus] = useState('');
+  const [savedStatus, setSavedStatus] = useState('');
+  const statusHydrated = useRef(false);
+  const statusDirtyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -86,35 +90,45 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
     }
   }, [profileUser?.name]);
 
+  useEffect(() => {
+    if (statusHydrated.current || !profileUser) return;
+    statusHydrated.current = true;
+    if (!statusDirtyRef.current) {
+      const fetchedStatus = (profileUser.status ?? '').slice(0, MAX_STATUS_LENGTH);
+      setSavedStatus(fetchedStatus);
+      setStatus(fetchedStatus);
+    }
+  }, [profileUser]);
+
   useLayoutEffect(() => {
     navigation.setOptions({ title: 'Settings' });
   }, [navigation]);
 
-  const formattedPhone = formatPhoneNumber(storedPhone ?? profileUser?.phone) ?? '—';
-  const trimmedName = name.trim();
-  const canSaveName = !savingName && trimmedName.length > 0 && trimmedName !== savedName;
+  const nameAutoSave = useAutoSave({
+    value: name.trim(),
+    savedValue: savedName,
+    save: authService.saveProfileName,
+    isValid: (value) => value.length > 0,
+  });
+  const statusAutoSave = useAutoSave({
+    value: status.trim(),
+    savedValue: savedStatus.trim(),
+    save: authService.saveProfileStatus,
+  });
+  const flushName = nameAutoSave.flush;
+  const flushStatus = statusAutoSave.flush;
 
-  const handleSaveName = async () => {
-    if (!canSaveName) return;
-    setSavingName(true);
-    setSaveFeedback(null);
-    try {
-      await authService.saveProfileName(trimmedName);
-      hydratedFromProfile.current = true;
-      nameDirtyRef.current = false;
-      setName(trimmedName);
-      setSavedName(trimmedName);
-      setSaveFeedback({ variant: 'success', title: 'Name updated' });
-    } catch (err) {
-      setSaveFeedback({
-        variant: 'error',
-        title: 'Could not save name',
-        description: err instanceof Error ? err.message : 'Please try again.',
-      });
-    } finally {
-      setSavingName(false);
-    }
-  };
+  // Another screen pushed on top (unmount and backgrounding are handled in the hook).
+  useEffect(
+    () =>
+      navigation.addListener('blur', () => {
+        void flushName();
+        void flushStatus();
+      }),
+    [navigation, flushName, flushStatus],
+  );
+
+  const formattedPhone = formatPhoneNumber(storedPhone ?? profileUser?.phone) ?? '—';
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
@@ -130,42 +144,57 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
           </View>
         </View>
 
-        <View style={styles.nameSection}>
+        <View style={styles.fieldSection}>
           <Text style={styles.fieldLabel}>Name</Text>
-          <View style={styles.nameRow}>
-            <View style={styles.nameInputWrap}>
-              <InputField
-                testID="settings.name"
-                icon={User}
-                placeholder="Your name"
-                autoCapitalize="words"
-                maxLength={MAX_NAME_LENGTH}
-                value={name}
-                onChangeText={(text) => {
-                  setName(text);
-                  nameDirtyRef.current = true;
-                  if (saveFeedback) setSaveFeedback(null);
-                }}
-                onSubmitEditing={() => void handleSaveName()}
-              />
-            </View>
-            <ButtonPrimary
-              testID="settings.save-name"
-              label="Save"
-              onPress={() => void handleSaveName()}
-              disabled={!canSaveName}
-            />
-          </View>
-          {saveFeedback ? (
-            <View style={styles.toastWrap}>
-              <Toast
-                variant={saveFeedback.variant}
-                title={saveFeedback.title}
-                description={saveFeedback.description}
-                onDismiss={() => setSaveFeedback(null)}
-              />
-            </View>
-          ) : null}
+          <InputField
+            testID="settings.name"
+            icon={User}
+            placeholder="Your name"
+            autoCapitalize="words"
+            returnKeyType="done"
+            maxLength={MAX_NAME_LENGTH}
+            value={name}
+            onChangeText={(text) => {
+              setName(text);
+              nameDirtyRef.current = true;
+            }}
+            onSubmitEditing={() => void flushName()}
+            onBlur={() => void flushName()}
+          />
+          <FieldFooter
+            testID="settings.name"
+            length={name.length}
+            max={MAX_NAME_LENGTH}
+            saveState={nameAutoSave.state}
+            error={name.trim().length === 0 ? "Name can't be empty" : nameAutoSave.error}
+            onRetry={() => void flushName()}
+          />
+        </View>
+
+        <View style={styles.fieldSection}>
+          <Text style={styles.fieldLabel}>Status</Text>
+          <InputField
+            testID="settings.status"
+            icon={TopAlignedStatusIcon}
+            placeholder="What's on your mind?"
+            multiline
+            maxLength={MAX_STATUS_LENGTH}
+            style={styles.statusInput}
+            value={status}
+            onChangeText={(text) => {
+              setStatus(text);
+              statusDirtyRef.current = true;
+            }}
+            onBlur={() => void flushStatus()}
+          />
+          <FieldFooter
+            testID="settings.status"
+            length={status.length}
+            max={MAX_STATUS_LENGTH}
+            saveState={statusAutoSave.state}
+            error={statusAutoSave.error}
+            onRetry={() => void flushStatus()}
+          />
         </View>
 
         {SHOW_APPEARANCE && (
@@ -233,6 +262,63 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   );
 }
 
+/**
+ * InputField centres its icon vertically, which in a multi-line field puts it
+ * mid-box. This pins it to the top-left instead, level with the first line:
+ * the input's 8px top padding + (24px line height - 20px icon) / 2.
+ */
+const TopAlignedStatusIcon = ((props: LucideProps) => (
+  <MessageSquareText {...props} style={[props.style, { alignSelf: 'flex-start', marginTop: 10 }]} />
+)) as LucideIcon;
+
+interface FieldFooterProps {
+  testID: string;
+  length: number;
+  max: number;
+  saveState: AutoSaveState;
+  /** Shown in place of the save state; tapping it retries the save. */
+  error: string | null;
+  onRetry: () => void;
+}
+
+/** Under an autosaved field: "Saving…" / "Saved" / an error on the left, "12/50" on the right. */
+function FieldFooter({ testID, length, max, saveState, error, onRetry }: FieldFooterProps) {
+  const styles = useStyles(makeStyles);
+  const colors = useThemeColors();
+  const failed = saveState === 'error';
+  const showError = Boolean(error) && saveState !== 'saving';
+  const label = showError
+    ? failed
+      ? `Couldn't save. Tap to retry`
+      : error
+    : saveState === 'saving'
+      ? 'Saving…'
+      : saveState === 'saved'
+        ? 'Saved'
+        : '';
+  return (
+    <View style={styles.footer}>
+      <Pressable
+        testID={`${testID}.save-state`}
+        disabled={!failed}
+        onPress={onRetry}
+        accessibilityRole={failed ? 'button' : undefined}
+        accessibilityLiveRegion="polite"
+        style={styles.footerStateWrap}
+      >
+        <Text style={[styles.footerText, showError && { color: colors.error }]}>{label}</Text>
+      </Pressable>
+      <Text
+        testID={`${testID}.count`}
+        accessibilityLabel={`${length} of ${max} characters used`}
+        style={[styles.footerText, length >= max && { color: colors.error }]}
+      >
+        {length}/{max}
+      </Text>
+    </View>
+  );
+}
+
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
@@ -257,19 +343,21 @@ const makeStyles = (colors: ThemeColors) =>
     readOnlyTextWrap: { flex: 1, gap: spacing.xs },
     fieldLabel: { ...typography.labelSm, color: colors.onSurfaceVariant },
     readOnlyValue: { ...typography.bodyLg, color: colors.onSurface },
-    nameSection: {
+    fieldSection: {
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
       gap: spacing.xs,
     },
-    nameRow: {
+    statusInput: { minHeight: 72, maxHeight: 140, textAlignVertical: 'top' },
+    footer: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
+      marginTop: spacing.xs,
     },
-    nameInputWrap: { flex: 1 },
-    toastWrap: { marginTop: spacing.sm },
+    footerStateWrap: { flex: 1 },
+    footerText: { ...typography.labelSm, color: colors.onSurfaceVariant },
     section: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
     row: { flexDirection: 'row', gap: spacing.sm },
     modeButton: { flex: 1 },

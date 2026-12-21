@@ -85,6 +85,12 @@ export async function updateProfileName(name: string): Promise<UpdateProfileName
   return data;
 }
 
+export async function updateProfileStatus(status: string): Promise<UpdateProfileNameResponse> {
+  const { data } = await gameserverClient.post<UpdateProfileNameResponse>('/updateProfileStatus', { status });
+  if (data.error) throw new Error(data.message || 'updateProfileStatus failed');
+  return data;
+}
+
 export async function resendVcode(userId: number): Promise<ResendVcodeResponse> {
   const { data } = await gameserverClient.post<ResendVcodeResponse>('/resendVcode', { userId });
   if (data.error) throw new Error(data.message || 'resendVcode failed');
