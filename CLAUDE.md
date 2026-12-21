@@ -502,9 +502,10 @@ was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put
   that mapping.
 - `npm run typecheck` — `tsc --noEmit`
 - `npm run e2e:emu` — the every-run E2E tier: resets the test accounts through the JewelChat admin
-  API, then runs auth, 1:1, unknown-sender, group and game cases on the Android emulator and the
-  iOS simulator in parallel against XMPP bot peers (`e2e/bot/server.mjs`, `@xmpp/client` — deliberately
-  not the app's own strophe code; it speaks MUC Light too), then emulator↔simulator cases. Game
+  API, then runs auth, 1:1, unknown-sender, group and game cases on the Android emulator against
+  XMPP bot peers (`e2e/bot/server.mjs`, `@xmpp/client` — deliberately not the app's own strophe
+  code; it speaks MUC Light too), then emulator↔simulator cases. The iOS simulator only signs in
+  for those; `E2E_FULL=ios` swaps the roles, `E2E_FULL=all` runs every case on both. Game
   cases set jewels and start tasks through the admin API (`e2e/bot/gameAdmin.mjs`). Live
   report: `e2e/.out/report/index.html`. Case list, order, dependencies and descriptions:
   `e2e/report/catalog.json`. `npm run e2e [-- <case id or flow>]` is the quick 1:1-only variant.
