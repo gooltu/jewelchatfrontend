@@ -22,10 +22,13 @@ appId: net.jewelchat.app
         id: "chat-detail.composer.send"
     commands:
       - hideKeyboard
+      # Returns as soon as it's back. The composer can stay lifted where the
+      # keyboard was for several seconds after it closes, and Maestro only
+      # sees the button once it has dropped (tapOn's own wait is 17 s).
       - extendedWaitUntil:
           visible:
             id: "chat-detail.composer.send"
-          timeout: 5000
+          timeout: 17000
 # iOS: let the keyboard and its suggestion strip finish opening first. A tap
 # aimed while they still moved hit the keyboard instead (an "l" ended up in
 # the message); the old flow hid that behind a 7 s `notVisible` check here.
