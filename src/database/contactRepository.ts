@@ -55,6 +55,24 @@ export async function insertBareContactIfMissing(jid: string): Promise<void> {
 }
 
 /**
+ * 1:1 chats whose sender was never resolved: a row with messages but no
+ * JEWELCHAT_ID and no name (the bare row a first message inserts). Normally
+ * resolved as the message is stored; these are the ones that failed then
+ * (offline, server error), for chatService to retry on the next connect.
+ */
+export async function getUnresolvedChatJids(): Promise<string[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ JID: string }>(
+    `SELECT JID FROM Contact
+      WHERE JID IS NOT NULL AND IFNULL(IS_GROUP, 0) = 0 AND JEWELCHAT_ID IS NULL
+        AND CONTACT_NAME IS NULL AND PHONEBOOK_CONTACT_NAME IS NULL
+        AND LAST_MSG_CREATED_TIME IS NOT NULL AND JID != ?;`,
+    [WELCOME_CONTACT_JID],
+  );
+  return rows.map((row) => row.JID);
+}
+
+/**
  * Contacts eligible for the contact pickers (new chat, new group, add group
  * member): a mirror of the phonebook. No strangers, no groups, no blocked
  * contacts, and never the Team Jewel Chat
@@ -112,7 +130,12 @@ export async function getContactByNumber(contactNumber: number): Promise<Contact
   return row ?? null;
 }
 
-/** Insert a new contact, or update the mutable fields if the JID already exists. */
+/**
+ * Insert a new contact, or update the mutable fields if the JID already exists.
+ * JEWELCHAT_ID is set when given and kept when not: resolveUnknownSender's
+ * upsert onto a bare row is what marks it resolved (resolveSenderIfBare and
+ * getUnresolvedChatJids skip rows that have one).
+ */
 export async function upsertContact(
   contact: Omit<
     Contact,
@@ -134,6 +157,7 @@ export async function upsertContact(
       SMALL_IMAGE, IMAGE_PATH
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (JID) DO UPDATE SET
+      JEWELCHAT_ID = COALESCE(excluded.JEWELCHAT_ID, Contact.JEWELCHAT_ID),
       CONTACT_NAME = excluded.CONTACT_NAME,
       PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
       STATUS_MSG = excluded.STATUS_MSG,

@@ -69,6 +69,7 @@ const RECOVERABLE_METHODS = [
  * skips, so recovery never races into two concurrent reopens.
  */
 function withReleaseRecovery(db: SQLiteDatabase, ownPromise: Promise<SQLiteDatabase>): SQLiteDatabase {
+  serializeTransactions(db);
   for (const method of RECOVERABLE_METHODS) {
     const original = db[method].bind(db) as (...args: unknown[]) => Promise<unknown>;
     (db[method] as unknown) = (...args: unknown[]) =>
@@ -80,6 +81,26 @@ function withReleaseRecovery(db: SQLiteDatabase, ownPromise: Promise<SQLiteDatab
       });
   }
   return db;
+}
+
+/**
+ * expo-sqlite's withTransactionAsync is plain BEGIN … COMMIT on the one shared
+ * connection, with no queue: a second call while one is open fails with
+ * "cannot start a transaction within a transaction", and its ROLLBACK then
+ * undoes or breaks the first. A burst of 15 new senders, each resolved at
+ * once (chatService.resolveUnknownSender → mergePhonebookContactIntoJid),
+ * lost nearly every write that way, so most stayed "Unknown User". Every
+ * transaction now waits for the previous one to finish. A transaction must
+ * not start another one inside it (that would wait for itself); none does.
+ */
+function serializeTransactions(db: SQLiteDatabase): void {
+  const original = db.withTransactionAsync.bind(db);
+  let tail: Promise<unknown> = Promise.resolve();
+  db.withTransactionAsync = (task: () => Promise<void>): Promise<void> => {
+    const run = tail.then(() => original(task));
+    tail = run.catch(() => undefined);
+    return run;
+  };
 }
 
 /**

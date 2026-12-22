@@ -54,6 +54,7 @@ import {
   upsertContact,
   incrementUnreadCount,
   getContactByJid,
+  getUnresolvedChatJids,
   getContactByNumber,
   getGroupContacts,
   insertBareContactIfMissing,
@@ -363,6 +364,21 @@ export async function resolveSenderIfBare(jid: string): Promise<void> {
   }
 }
 
+/**
+ * Retries every 1:1 sender whose lookup failed when their message arrived
+ * (getUnresolvedChatJids), on each connect. One at a time: a backlog is
+ * usually short, and it keeps a reconnect from firing a burst of requests.
+ */
+async function resolveUnresolvedSenders(): Promise<void> {
+  try {
+    for (const jid of await getUnresolvedChatJids()) {
+      await resolveUnknownSender(jid);
+    }
+  } catch (error) {
+    if (__DEV__) console.log('[chatService] resolveUnresolvedSenders failed:', error);
+  }
+}
+
 async function resolveUnknownSenderOnce(jid: string): Promise<void> {
   const userId = Number(Strophe.getNodeFromJid(jid));
   if (!Number.isFinite(userId)) return;
@@ -534,6 +550,7 @@ export function connect(jid: string, password: string): void {
           );
         }
         void backfillRosterSubscriptions();
+        void resolveUnresolvedSenders();
         flushRosterChanges();
         // Send the read markers a chat opened while offline held back.
         const activeJid = store.getState().chat.activeConversationJid;

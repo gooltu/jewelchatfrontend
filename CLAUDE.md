@@ -252,7 +252,10 @@ as soon as their message is stored (`resolveSenderIfBare`, live and MAM), so a p
 first message lists under their name, not "Unknown User". `ChatListScreen` and `ChatDetailScreen`
 also call it when a chat opens, since push deep links skip the list. It looks the
 JID's userId up via `/downloadContact`. A stranger's number goes onto the JID row with
-`contactRepository.setContactNumberIfUnset`, which is UNIQUE-safe. The re-upsert keeps the row's
+`contactRepository.setContactNumberIfUnset`, which is UNIQUE-safe. The upsert records
+`JEWELCHAT_ID`, which marks the row resolved. A lookup that failed (offline, server error) is
+retried on every `connected` for chats still without an id or name
+(`getUnresolvedChatJids` → `resolveUnresolvedSenders`, one at a time). The re-upsert keeps the row's
 existing `IS_BLOCKED` and names. Until the user answers, `ChatDetailScreen` shows
 `UnknownSenderPrompt` in place of the composer: avatar, formatted number ("+91 90000 00004"), and
 Add to contacts / Block / Continue. Titles fall back name → phonebook name → number → "Unknown
@@ -535,6 +538,12 @@ schema is base DDL + every migration applied in order, not `schema.ts` alone. La
 was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).
 
 ## Conventions
+
+- **Transactions are queued.** expo-sqlite's `withTransactionAsync` is a bare BEGIN … COMMIT on the
+  one shared connection; two at once failed with "cannot start a transaction within a
+  transaction" and the ROLLBACK broke the other (a burst of new senders stayed "Unknown User").
+  `database/index.ts` (`serializeTransactions`) runs them one at a time. Never start a
+  transaction inside another one: it would wait for itself.
 
 - Path aliases (tsconfig + jest, Metro resolves tsconfig paths natively on SDK 57): `@assets`,
   `@database`, `@navigation`, `@gameserver`, `@chatserver`, `@services`, `@hooks`,
