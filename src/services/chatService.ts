@@ -79,6 +79,7 @@ import * as timeSyncService from './timeSyncService';
 import * as catchUpCheckpoint from './catchUpCheckpoint';
 import * as chatSyncTracker from './chatSyncTracker';
 import * as pushService from './pushService';
+import { knownPersonChanged } from './profilePicService';
 import { store } from '../store';
 import {
   activeConversationSet,
@@ -254,6 +255,7 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
         jid: fromJid,
         statusMsg: result.status,
       });
+      knownPersonChanged(fromJid);
     }
   } catch (error) {
     if (__DEV__) console.log('[chatService] handleIncomingSubscriptionRequest failed:', error);
@@ -285,7 +287,10 @@ export function addToRosterAndSubscribe(jid: string, name?: string): void {
  */
 export function queueRosterChanges(changes: { jid: string; change: RosterChange }[]): void {
   if (changes.length === 0) return;
-  for (const change of changes) store.dispatch(rosterChangeQueued(change));
+  for (const change of changes) {
+    store.dispatch(rosterChangeQueued(change));
+    knownPersonChanged(change.jid);
+  }
   flushRosterChanges();
 }
 
@@ -428,6 +433,7 @@ async function resolveUnknownSenderOnce(jid: string): Promise<void> {
       }
     }
     notifyRoom(jid);
+    knownPersonChanged(jid);
   } catch (error) {
     if (__DEV__) console.log('[chatService] resolveUnknownSender failed:', error);
   }

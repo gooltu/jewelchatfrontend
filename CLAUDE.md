@@ -173,6 +173,13 @@ download) with an index (`index.json`: userId + variant → version, file, check
   subscribes to. One check per user + variant runs at a time, however many rows show them.
 - A first run with no index deletes the files of the old hourly-bucket scheme.
 
+**Only people you know.** A photo is fetched and shown only for yourself, Team Jewel Chat, a
+phonebook contact (`IS_PHONEBOOK_CONTACT = 1` or a phonebook name on the JID row), or someone whose
+presence you receive (`chatSlice` presence, which the server only sends once they accepted you).
+The roster only ever holds phonebook contacts, so that covers it. Anyone else (a stranger who
+messaged you, a group member not in your phonebook) shows initials and costs no request
+(`isKnownPerson`). `useAvatarSource` re-resolves when that person's presence first arrives.
+
 Other devices see a new or removed photo within a day, or as soon as they open that person's chat.
 Why: the hourly re-download of full-size photos made data transfer out the bulk of the S3 bill.
 

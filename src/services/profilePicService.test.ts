@@ -7,11 +7,13 @@ import { getProfilePicUploadUrl } from '@gameserver/getProfilePicUploadUrlApi';
 import { deleteProfilePic } from '@gameserver/deleteProfilePicApi';
 import { prepareAvatarThumbnail, prepareImageForUpload } from '@media/mediaUploadService';
 import { putFileToSignedUrl } from '@media/s3Upload';
+import { getContactByJid } from '@database/contactRepository';
 import {
   CHECK_INTERVAL_MS,
   OPEN_REFRESH_MIN_GAP_MS,
   RETRY_AFTER_FAILURE_MS,
   getProfilePicSource,
+  knownPersonChanged,
   refreshProfilePic,
   removeMyProfilePic,
   resetProfilePicCacheForTests,
@@ -82,7 +84,14 @@ jest.mock('react-native-strophe', () => ({
   Strophe: { getNodeFromJid: (jid: string) => jid.split('@')[0] },
 }));
 
-jest.mock('../store', () => ({ store: { getState: () => ({ auth: { userId: '7' } }) } }));
+const mockPresence: Record<string, unknown> = {};
+jest.mock('../store', () => ({
+  store: {
+    getState: () => ({ auth: { userId: '7' }, chat: { presence: { entities: mockPresence } } }),
+  },
+}));
+
+jest.mock('@database/contactRepository', () => ({ getContactByJid: jest.fn() }));
 
 jest.mock('@gameserver/getProfilePicDownloadUrlApi', () => {
   class NoProfilePictureError extends Error {}
@@ -97,6 +106,7 @@ jest.mock('@media/mediaUploadService', () => ({
 jest.mock('@media/s3Upload', () => ({ putFileToSignedUrl: jest.fn() }));
 
 const getUrl = getProfilePicDownloadUrl as jest.Mock;
+const getContact = getContactByJid as jest.Mock;
 const download = (File as unknown as { downloadFileAsync: jest.Mock }).downloadFileAsync;
 const CACHE = 'file:///doc/profilePicCache';
 const BOB = '42@jewelchat.net';
@@ -114,6 +124,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   now = 1_000_000_000_000;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
+  for (const jid of Object.keys(mockPresence)) delete mockPresence[jid];
+  // Everyone below is a phonebook contact unless a test says otherwise.
+  getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 1, PHONEBOOK_CONTACT_NAME: 'Bob' });
 });
 
 afterEach(() => {
@@ -248,6 +261,68 @@ describe('getProfilePicSource', () => {
     answer('"me"');
     await getProfilePicSource('7@jewelchat.net');
     expect(getUrl).toHaveBeenCalledWith(undefined, 'thumb');
+  });
+});
+
+describe('only people you know', () => {
+  it('fetches nothing for a stranger who messaged you', async () => {
+    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    refreshProfilePic(BOB);
+    await flush();
+    expect(getUrl).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('fetches nothing for someone with no contact row (a group member you lack)', async () => {
+    getContact.mockResolvedValue(null);
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    expect(getUrl).not.toHaveBeenCalled();
+  });
+
+  it('fetches for someone outside the phonebook whose presence you can see', async () => {
+    getContact.mockResolvedValue(null);
+    mockPresence[BOB] = { jid: BOB, isOnline: true, lastSeenMs: null };
+    answer('"v1"');
+    expect(await getProfilePicSource(BOB)).toEqual({ uri: expect.any(String) });
+  });
+
+  it('always fetches your own photo and Team Jewel Chat\'s', async () => {
+    getContact.mockResolvedValue(null);
+    answer('"me"');
+    expect(await getProfilePicSource('7@jewelchat.net')).toEqual({ uri: expect.any(String) });
+    answer('"team"');
+    expect(await getProfilePicSource('1@jewelchat.net')).toEqual({ uri: expect.any(String) });
+  });
+
+  it('tells views to check again when a chat is matched to a phonebook contact', async () => {
+    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    const changed: number[] = [];
+    const unsubscribe = subscribeProfilePicChanges((userId) => changed.push(userId));
+    // The sender lookup merged the phonebook entry into the chat's row.
+    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 1, PHONEBOOK_CONTACT_NAME: 'Bob' });
+    knownPersonChanged(BOB);
+    expect(changed).toEqual([42]);
+    answer('"v1"');
+    expect(await getProfilePicSource(BOB)).toEqual({ uri: expect.any(String) });
+    unsubscribe();
+  });
+
+  it('ignores a jid with no user id', () => {
+    const changed: number[] = [];
+    const unsubscribe = subscribeProfilePicChanges((userId) => changed.push(userId));
+    knownPersonChanged('muclight.jewelchat.net');
+    knownPersonChanged(null);
+    expect(changed).toEqual([]);
+    unsubscribe();
+  });
+
+  it('stops showing a cached photo once they leave the phonebook', async () => {
+    answer('"v1"');
+    expect(await getProfilePicSource(BOB)).toBeDefined();
+    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
   });
 });
 

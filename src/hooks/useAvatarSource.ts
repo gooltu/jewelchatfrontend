@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 import * as profilePicService from '@services/profilePicService';
 import type { ProfilePicVariant } from '@services/profilePicService';
+import { useAppSelector } from '@store/hooks';
 
 interface Resolution {
   jid: string | null;
@@ -21,7 +22,8 @@ interface Resolution {
  * where the photo is shown large (the full-screen viewer, your own photo
  * editor). Re-resolves when the jid changes, when profilePicService reports
  * that this user's cached photo changed (a background check found a new one,
- * or you uploaded/removed yours), and when `refreshKey` changes.
+ * or you uploaded/removed yours), when `refreshKey` changes, and when this
+ * person's presence first arrives (sharing it makes their photo allowed).
  *
  * Keyed by its inputs rather than resetting state synchronously in the
  * effect body (same pattern as useResolvedMediaUri.ts): a stale resolution
@@ -33,6 +35,7 @@ export function useAvatarSource(
   variant: ProfilePicVariant = 'thumb',
 ): ImageSourcePropType | undefined {
   const [changeCount, setChangeCount] = useState(0);
+  const sharesPresence = useAppSelector((state) => !!jid && !!state.chat.presence.entities[jid]);
   const [resolution, setResolution] = useState<Resolution>({
     jid: null,
     refreshKey: undefined,
@@ -58,7 +61,7 @@ export function useAvatarSource(
     return () => {
       cancelled = true;
     };
-  }, [jid, refreshKey, variant, changeCount]);
+  }, [jid, refreshKey, variant, changeCount, sharesPresence]);
 
   if (
     !jid ||

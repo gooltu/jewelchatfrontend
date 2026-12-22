@@ -6,6 +6,7 @@ import { addContactsChangeListener } from 'expo-contacts';
 import { startPhonebookAutoSync, syncPhonebook, syncPhonebookSilently } from './contactSyncService';
 
 // jest.mock calls are hoisted above these imports by babel-jest.
+jest.mock('./profilePicService', () => ({ knownPersonChanged: jest.fn() }));
 jest.mock('expo-contacts/legacy', () => ({
   Fields: { PhoneNumbers: 'phoneNumbers', Name: 'name' },
   requestPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),

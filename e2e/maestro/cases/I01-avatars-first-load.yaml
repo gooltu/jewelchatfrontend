@@ -1,9 +1,10 @@
-# I01: fifteen chats, fourteen with a profile picture, load their pictures on
-# an empty cache. 14 crowd bots upload a picture each (256 px clean, 512 px and 768 px grainy,
+# I01: fifteen chats, fourteen with a profile picture, on an empty cache.
+# 14 crowd bots upload a picture each (256 px clean, 512 px and 768 px grainy,
 # about 3 KB to 900 KB), the app's avatar cache is wiped and the
 # app relaunched, then each bot and BOT1 (no picture, the control) send a
-# message. Every picture must show within 15 s of its row; BOT1 keeps its
-# initials. Load times: bot.log and avatar-metrics.jsonl.
+# message. The 5 in the phonebook must show theirs within 15 s of their row;
+# the 9 strangers and BOT1 keep initials (the app never fetches a stranger's).
+# Load times: bot.log and avatar-metrics.jsonl.
 appId: net.jewelchat.app
 name: I01
 tags: [avatars]
@@ -12,7 +13,7 @@ tags: [avatars]
 - runFlow: ../avatars/setup-rows.yaml
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: avatar-set, BOTS: "${AVATAR_BOTS}" }
+    env: { ACTION: avatar-set, BOTS: "${AVATAR_BOTS},${AVATAR_STRANGERS}" }
 # Cold start with nothing cached: every picture is a network download.
 - runScript:
     file: ../scripts/bot.js
@@ -23,7 +24,7 @@ tags: [avatars]
 - runFlow: ../subflows/to-chat-list.yaml
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: send-each, BOTS: "${AVATAR_BOTS},${BOT1}", TEXT: "Avatar ${output.runId}" }
+    env: { ACTION: send-each, BOTS: "${AVATAR_BOTS},${AVATAR_STRANGERS},${BOT1}", TEXT: "Avatar ${output.runId}" }
 - evalScript: ${output.avatarStart = Date.now()}
 # BOT1 sends last: once its chat is in the list, the others are too.
 - runFlow:

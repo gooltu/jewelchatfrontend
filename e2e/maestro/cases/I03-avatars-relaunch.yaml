@@ -14,3 +14,4 @@ tags: [avatars]
 - runFlow:
     file: ../avatars/check-rows.yaml
     env: { PHASE: relaunch, BUDGET_MS: "4000" }
+- runFlow: ../avatars/expect-initials.yaml

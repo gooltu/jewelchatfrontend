@@ -5,6 +5,7 @@ import { flushRosterChanges, queueRosterChanges } from './chatService';
 
 // Same module stubs as chatService.resolveSender.test.ts: chatService pulls in
 // the whole app, and the real Strophe package can't load under jest.
+jest.mock('./profilePicService', () => ({ knownPersonChanged: jest.fn() }));
 jest.mock('react-native-strophe', () => ({ Strophe: {}, $msg: jest.fn(), $pres: jest.fn() }));
 jest.mock('../config/env', () => ({ env: {} }));
 jest.mock('@config/env', () => ({ env: {} }));

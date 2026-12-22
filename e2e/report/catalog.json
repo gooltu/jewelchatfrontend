@@ -1010,7 +1010,7 @@
     "ios"
    ],
    "title": "Fourteen profile pictures on an empty cache",
-   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. Each of the 14 chat-list rows shows its picture within 15 s; a 15th chat from a contact with no picture keeps its initials. Load times go to avatar-metrics.jsonl.",
+   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. The 5 in the phonebook show their picture within 15 s; the 9 strangers keep initials, since the app only fetches the photos of people you know, and so does a 15th chat from a contact with no picture. Load times go to avatar-metrics.jsonl.",
    "edge": false,
    "flow": "maestro/cases/I01-avatars-first-load.yaml",
    "needs": "B01"
@@ -1024,7 +1024,7 @@
     "ios"
    ],
    "title": "Pictures after fast scrolling",
-   "description": "The chat list is flung to the bottom and back three times, remounting rows; every picture shows again from the cache within 4 s and the no-picture contact keeps its initials.",
+   "description": "The chat list is flung to the bottom and back three times, remounting rows; every picture shows again from the cache within 4 s; the no-picture contact and the strangers keep initials.",
    "edge": true,
    "flow": "maestro/cases/I02-avatars-scroll.yaml",
    "needs": "I01"
@@ -1038,7 +1038,7 @@
     "ios"
    ],
    "title": "Pictures from cache after relaunch",
-   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row. Cached pictures are trusted for a day, so none is downloaded.",
+   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row, and the strangers still show initials. Cached pictures are trusted for a day, so none is downloaded.",
    "edge": false,
    "flow": "maestro/cases/I03-avatars-relaunch.yaml",
    "needs": "I01"
@@ -1051,7 +1051,7 @@
     "emu"
    ],
    "title": "Pictures with no network",
-   "description": "In airplane mode a relaunched app still shows all 14 pictures from its disk cache within 4 s, and the no-picture contact shows initials.",
+   "description": "In airplane mode a relaunched app still shows all 5 pictures from its disk cache within 4 s, and the no-picture contact and the strangers show initials.",
    "edge": true,
    "flow": "maestro/cases/I04-avatars-offline.yaml",
    "needs": "I01"
