@@ -23,6 +23,7 @@ import inviteesReducer from './slices/inviteesSlice';
 import jewelPoolReducer from './slices/jewelPoolSlice';
 import loadingReducer from './slices/loadingSlice';
 import mediaVisibilityReducer from './slices/mediaVisibilitySlice';
+import purchasesReducer from './slices/purchasesSlice';
 import rosterReducer from './slices/rosterSlice';
 import consentReducer from './slices/consentSlice';
 import taskElementsReducer from './slices/taskElementsSlice';
@@ -43,6 +44,7 @@ const rootReducer = combineReducers({
   jewelPool: jewelPoolReducer,
   loading: loadingReducer,
   mediaVisibility: mediaVisibilityReducer,
+  purchases: purchasesReducer,
   roster: rosterReducer,
   consent: consentReducer,
   taskElements: taskElementsReducer,
@@ -96,6 +98,10 @@ const persistConfig = {
   //    wasted on relaunch, and `lastFetchedAt` must survive a kill for its
   //    15-minute minimum gap between /getJewels calls to actually hold as a
   //    rate limit rather than just a same-session guard.
+  //  - `purchases` (Google Play prices + the in-flight purchase, see
+  //    purchaseService.ts) is NOT persisted: prices are re-read from Play on
+  //    the first Profile open of each launch, and a purchase in flight never
+  //    survives a relaunch (an unfinished one is recovered from Play itself).
   //  - `loading` (FloatingLoadingPanel's activeCount/message — see
   //    loadingService.ts) is transient by definition: persisting a stuck
   //    "loading" state across an app relaunch would show a permanent

@@ -106,6 +106,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // gameserver/client.ts). After changing anything here, run
     // `expo prebuild --clean`.
     ...(NO_FIREBASE ? [] : ['@react-native-firebase/app', '@react-native-firebase/app-check']),
+    // Google Play Billing for the Profile tab's diamond/coin packs
+    // (purchaseService.ts). Adds com.android.vending.BILLING; Play Console only
+    // lets you create products once a build with it is on a track. Pinned to
+    // Play: unpinned, a debug build follows the connected device's store.
+    ['expo-iap', { android: { store: 'play' } }],
     'expo-font',
     'expo-asset',
     'expo-sqlite',

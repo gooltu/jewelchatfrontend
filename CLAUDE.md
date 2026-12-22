@@ -40,6 +40,7 @@ access to the database, the chat server, and the game server — screens never i
 | Phonebook → `Contact` sync (every number per contact; diffed, one transaction; deleted contacts dropped; automatic on phonebook change + throttled foreground) | `services/contactSyncService.ts` (`syncPhonebook` interactive, `syncPhonebookSilently`, `startPhonebookAutoSync` via `hooks/usePhonebookAutoSync.ts` in `TabNavigator`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
 | Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
+| Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
 ## Leaving a group
@@ -345,6 +346,16 @@ back for every jewel collected from it.
   `POST /bulkPickJewelVerified` (renamed from `/bulkPickJewel` — the backend now verifies `code`
   before crediting a pick).
 
+## Google Play purchases
+
+The Profile tab's six "Buy Jewels" buttons sell consumable Play products (`diamond_1`, `diamonds_5/10`, `coins_50/100/500`; `diamonds_1` was deleted in Play Console and can never be reused), Android only. The ids must match Play Console and ServerProjextX `utils/iapCatalog.js`, which decides what each credits. Play Console setup, test plan and policy notes: `docs/play-store-release.md` §9.
+
+- **The server credits and consumes; the app never does.** `purchaseService` sends each Play purchase token to `POST /iap/google/verify` (`gameserver/verifyPlayPurchaseApi.ts`), then refreshes `/getGameState`. It never calls `finishTransaction`: until the server has credited a purchase it stays unconsumed in Play, so nothing is lost if the app dies or the server is unreachable.
+- **Recovery:** `prepareStore` (on every Profile focus) loads prices once per launch and runs `recoverUnfinishedPurchases`, which re-sends whatever `getAvailablePurchases` still holds for this user. That covers a kill mid-purchase, a network failure, and a pending (cash) payment that completed later. Play's `already-owned` error on a buy triggers the same recovery.
+- **Account binding:** every purchase carries `obfuscatedAccountId = auth.userId`. The server rejects a token whose id doesn't match, and its RTDN webhook uses the id to credit a purchase the app never reported. Recovery skips purchases another signed-in user made on the same device.
+- One purchase at a time (`purchases.buyingProductId` disables every button). iOS, no Play, or no products returned → `status: 'unavailable'` and the buttons show "Unavailable".
+- `expo-iap` is native and pinned to the Play store (`app.config.ts`, `android.store: 'play'`): it needs a dev or release build, and testing a real purchase needs a license tester installing from a Play track. Jest mocks it (`purchaseService.test.ts`).
+
 ## Firebase App Check
 
 App Check gates `POST /registerPhoneNumber`, `/verifyCode` and `/getAccessToken` on the server, but only once ServerProjextX sets `APP_CHECK_ENABLED=true`. It is **enabled in the app**:
@@ -491,6 +502,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   "Add" in add mode / "Next" when creating a group).
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
+- Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
 - Profile picture: `edit-profile-picture.change`, `edit-profile-picture.remove`.
 - Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
