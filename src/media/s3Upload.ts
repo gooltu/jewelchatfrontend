@@ -14,7 +14,7 @@ export async function putFileToSignedUrl(
   localUri: string,
   uploadUrl: string,
   mimeType: string,
-): Promise<void> {
+): Promise<{ etag: string | null }> {
   const file = new File(localUri);
   const response = await file.upload(uploadUrl, {
     httpMethod: 'PUT',
@@ -24,4 +24,10 @@ export async function putFileToSignedUrl(
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`S3 PUT failed with status ${response.status}`);
   }
+  // S3's ETag for the stored object: profilePicService records it as the
+  // version, so this device never re-downloads a photo it just uploaded.
+  const etagHeader = Object.entries(response.headers ?? {}).find(
+    ([name]) => name.toLowerCase() === 'etag',
+  );
+  return { etag: etagHeader?.[1] ?? null };
 }

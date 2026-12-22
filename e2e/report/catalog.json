@@ -1038,7 +1038,7 @@
     "ios"
    ],
    "title": "Pictures from cache after relaunch",
-   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row. The cache is keyed by the hour, so a run crossing the hour after I01 downloads them again.",
+   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row. Cached pictures are trusted for a day, so none is downloaded.",
    "edge": false,
    "flow": "maestro/cases/I03-avatars-relaunch.yaml",
    "needs": "I01"

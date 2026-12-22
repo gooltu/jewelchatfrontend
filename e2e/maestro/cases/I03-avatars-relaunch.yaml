@@ -1,6 +1,6 @@
 # I03: after a kill and relaunch, every picture comes back from the disk cache
-# (no download) within 4 s of its row showing. The cache is keyed by the hour,
-# so a run that crosses the hour between I01 and I03 downloads them again.
+# (no download) within 4 s of its row showing. Cached pictures are trusted for
+# a day (profilePicService), so nothing is downloaded or even checked here.
 appId: net.jewelchat.app
 name: I03
 tags: [avatars]

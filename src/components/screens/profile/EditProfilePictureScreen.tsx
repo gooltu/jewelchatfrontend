@@ -38,7 +38,7 @@ export function EditProfilePictureScreen({ navigation }: RootScreenProps<'EditPr
   // myJid itself doesn't change, only the underlying photo does, so the
   // hook's own jid-change detection wouldn't otherwise re-trigger it.
   const [refreshKey, setRefreshKey] = useState(0);
-  const avatarSource = useAvatarSource(myJid, refreshKey);
+  const avatarSource = useAvatarSource(myJid, refreshKey, 'full');
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: 'Profile Picture' });

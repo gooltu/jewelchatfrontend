@@ -112,7 +112,10 @@ jest.mock('@hooks/useMessageReactions', () => ({ useMessageReactions: () => [] }
 jest.mock('@hooks/useMediaPicker', () => ({
   useMediaPicker: () => ({ items: [], loading: false, error: null, query: '', onSearch: jest.fn() }),
 }));
-jest.mock('@hooks/useAvatarSource', () => ({ useAvatarSource: () => undefined }));
+jest.mock('@hooks/useAvatarSource', () => ({
+  useAvatarSource: () => undefined,
+  useRefreshProfilePicOnOpen: () => undefined,
+}));
 jest.mock('@hooks/useContact', () => ({ useContact: () => null }));
 jest.mock('@hooks/useDisplayName', () => ({ useDisplayName: () => null }));
 jest.mock('@hooks/useAppState', () => ({ setTransientBackgroundExpected: jest.fn() }));

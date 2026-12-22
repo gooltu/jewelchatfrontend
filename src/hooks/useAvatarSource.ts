@@ -1,47 +1,84 @@
 import { useEffect, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 import * as profilePicService from '@services/profilePicService';
+import type { ProfilePicVariant } from '@services/profilePicService';
 
 interface Resolution {
   jid: string | null;
   refreshKey: number | undefined;
+  variant: ProfilePicVariant;
+  changeCount: number;
   source: ImageSourcePropType | undefined;
 }
 
 /**
- * Resolves a user's profile picture by jid, re-resolving whenever `jid`
- * changes. `undefined` means "no confirmed photo" (never uploaded, or load
- * failed) — every consumer already has a graceful initials/placeholder
- * fallback for that case, so there's no separate loading/error state here.
+ * Resolves a user's profile picture by jid. `undefined` means "no confirmed
+ * photo" (none, or nothing cached and the check failed); every consumer
+ * already falls back to initials/placeholder for that, so there's no separate
+ * loading/error state.
  *
- * `refreshKey` (optional) forces a re-resolve without the jid itself
- * changing — e.g. EditProfilePictureScreen bumping it after a successful
- * upload, so the just-uploaded photo appears without needing a jid change
- * to re-trigger the effect.
+ * `variant` defaults to `thumb`, the small list-size copy; use `full` only
+ * where the photo is shown large (the full-screen viewer, your own photo
+ * editor). Re-resolves when the jid changes, when profilePicService reports
+ * that this user's cached photo changed (a background check found a new one,
+ * or you uploaded/removed yours), and when `refreshKey` changes.
  *
- * Keyed by (jid, refreshKey) rather than resetting state synchronously in
- * the effect body (same pattern as useResolvedMediaUri.ts) — a stale
- * resolution from a since-changed jid/refreshKey is simply never returned,
- * with no cascading-render setState call.
+ * Keyed by its inputs rather than resetting state synchronously in the
+ * effect body (same pattern as useResolvedMediaUri.ts): a stale resolution
+ * is simply never returned, with no cascading-render setState call.
  */
-export function useAvatarSource(jid: string | null, refreshKey?: number): ImageSourcePropType | undefined {
+export function useAvatarSource(
+  jid: string | null,
+  refreshKey?: number,
+  variant: ProfilePicVariant = 'thumb',
+): ImageSourcePropType | undefined {
+  const [changeCount, setChangeCount] = useState(0);
   const [resolution, setResolution] = useState<Resolution>({
     jid: null,
     refreshKey: undefined,
+    variant,
+    changeCount: 0,
     source: undefined,
   });
 
   useEffect(() => {
+    const userId = profilePicService.profilePicUserId(jid);
+    if (userId === null) return;
+    return profilePicService.subscribeProfilePicChanges((changedUserId) => {
+      if (changedUserId === userId) setChangeCount((count) => count + 1);
+    });
+  }, [jid]);
+
+  useEffect(() => {
     if (!jid) return;
     let cancelled = false;
-    void profilePicService.getProfilePicSource(jid).then((source) => {
-      if (!cancelled) setResolution({ jid, refreshKey, source });
+    void profilePicService.getProfilePicSource(jid, variant).then((source) => {
+      if (!cancelled) setResolution({ jid, refreshKey, variant, changeCount, source });
     });
     return () => {
       cancelled = true;
     };
-  }, [jid, refreshKey]);
+  }, [jid, refreshKey, variant, changeCount]);
 
-  if (!jid || resolution.jid !== jid || resolution.refreshKey !== refreshKey) return undefined;
+  if (
+    !jid ||
+    resolution.jid !== jid ||
+    resolution.refreshKey !== refreshKey ||
+    resolution.variant !== variant
+  ) {
+    return undefined;
+  }
+  // A re-resolve after a change notification keeps the previous source until the new one is ready (no initials flash).
   return resolution.source;
+}
+
+/**
+ * Checks this person's photo with the server once when a screen about them
+ * opens (their chat, their profile), whatever the cache's age, so a photo
+ * you're looking at updates quickly. Views showing it update by themselves.
+ */
+export function useRefreshProfilePicOnOpen(jid: string | null): void {
+  useEffect(() => {
+    profilePicService.refreshProfilePic(jid);
+  }, [jid]);
 }

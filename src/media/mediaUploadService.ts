@@ -127,6 +127,44 @@ function extensionFromUri(uri: string, fallback: string): string {
   return match?.[1]?.toLowerCase() ?? fallback;
 }
 
+/** Short edge of the small list-size profile picture: crisp at a 96 dp avatar on a 3x screen. */
+export const AVATAR_THUMB_SHORT_EDGE = 320;
+
+/**
+ * The small copy of a profile picture that lists show (profilePicService),
+ * about 15–35 KB: its short edge scaled to AVATAR_THUMB_SHORT_EDGE (never up),
+ * since avatars are a centred circle crop. `source` is the already-prepared
+ * full photo, which is kept.
+ */
+export async function prepareAvatarThumbnail(source: {
+  localUri: string;
+  width: number | null;
+  height: number | null;
+}): Promise<PreparedUpload> {
+  const context = ImageManipulator.manipulate(source.localUri);
+  if (source.width === null || source.height === null) {
+    context.resize({ width: AVATAR_THUMB_SHORT_EDGE });
+  } else if (Math.min(source.width, source.height) > AVATAR_THUMB_SHORT_EDGE) {
+    if (source.width <= source.height) {
+      context.resize({ width: AVATAR_THUMB_SHORT_EDGE });
+    } else {
+      context.resize({ height: AVATAR_THUMB_SHORT_EDGE });
+    }
+  }
+  const rendered = await context.renderAsync();
+  const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
+  const localUri = await persistToPendingUploads(saved.uri, 'jpg');
+  return {
+    localUri,
+    thumbnailLocalUri: null,
+    width: saved.width,
+    height: saved.height,
+    durationMs: null,
+    sizeBytes: new File(localUri).size,
+    mimeType: 'image/jpeg',
+  };
+}
+
 /**
  * Downscales to IMAGE_MAX_DIMENSION's long edge when needed (no-op if
  * already small) and persists the result to documentDirectory.

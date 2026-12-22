@@ -3,48 +3,83 @@ import type { ImageSourcePropType } from 'react-native';
 import { Strophe } from 'react-native-strophe';
 import { store } from '../store';
 import { getProfilePicUploadUrl } from '@gameserver/getProfilePicUploadUrlApi';
-import { getProfilePicDownloadUrl } from '@gameserver/getProfilePicDownloadUrlApi';
+import {
+  getProfilePicDownloadUrl,
+  NoProfilePictureError,
+  type ProfilePicVariant,
+} from '@gameserver/getProfilePicDownloadUrlApi';
 import { deleteProfilePic } from '@gameserver/deleteProfilePicApi';
-import { prepareImageForUpload, type PickedMedia } from '@media/mediaUploadService';
+import {
+  prepareAvatarThumbnail,
+  prepareImageForUpload,
+  type PickedMedia,
+} from '@media/mediaUploadService';
 import { putFileToSignedUrl } from '@media/s3Upload';
 
-/**
- * Orchestrates the profile-pic upload/download endpoints against an
- * on-disk cache, keyed by a stable per-user "bucket" id — not by the
- * signed download URL itself. getProfilePicDownloadUrl mints a brand-new
- * signed URL on every call even when the underlying photo hasn't changed,
- * so a cache keyed by that URL (e.g. expo-image's Image.prefetch, or RN
- * Image's own URL-keyed cache) can never hit — every resolve would
- * silently re-download the bytes from S3. Caching here instead by
- * `profile-<userId>-<bucket>` and checking the local file *before* ever
- * minting a download URL means a cache hit costs zero network calls, not
- * just zero redundant image decodes. See "cache-key freshness" in
- * profile-picture-upload-and-display plan for why the bucket itself is
- * hourly (other users) or an in-memory override (yourself, right after
- * upload) rather than a single permanently-stable key.
- */
-
-const CACHE_BUCKET_MS = 60 * 60 * 1000; // 1 hour — stale-photo tolerance for *other* users' pics
-
-/** In-memory only — resets on relaunch, which just falls back to the hourly bucket (self-corrects within the hour). */
-let myProfilePicVersionOverride: number | null = null;
+export type { ProfilePicVariant };
 
 /**
- * In-memory only, like the override above: set once you remove your photo,
- * so your own avatar resolves to "none" without a network call until you
- * upload again. On relaunch the download simply fails (the S3 object is gone).
+ * Profile pictures, cached on disk by version so an unchanged photo is
+ * downloaded once per device, not once per hour.
+ *
+ * - Two variants: `thumb` (the small list-size copy, ~15–35 KB, for rows,
+ *   headers and pickers) and `full` (the whole photo, only when someone
+ *   opens it). The server falls back to the full photo for `thumb` when a
+ *   user has no small copy (uploaded by an older app).
+ * - Each answer from /getProfilePicDownloadUrl carries `version` (the S3
+ *   ETag). The cached file is kept while the version matches; a check that
+ *   finds the same version costs no download.
+ * - Every cached answer, "no picture" included, is trusted for
+ *   CHECK_INTERVAL_MS. After that it is still shown, and checked again in
+ *   the background (stale-while-revalidate); views re-render through
+ *   subscribeProfilePicChanges if it changed. A failed check keeps showing
+ *   the cached photo and is retried after RETRY_AFTER_FAILURE_MS.
+ * - Opening a chat or profile checks that person's photo at once
+ *   (refreshProfilePic), so a photo you're looking at updates quickly.
+ * - Your own upload or removal updates this device's cache directly.
+ *
+ * The index (userId + variant → version, file, checkedAt) is a JSON file in
+ * the cache directory, so it survives relaunches. Files are named per
+ * download, never by version, because an ETag has quote characters.
  */
-let removedProfilePicUserId: number | null = null;
+
+export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const RETRY_AFTER_FAILURE_MS = 5 * 60 * 1000;
+/** refreshProfilePic skips a photo checked this recently, so reopening a chat doesn't re-check it. */
+export const OPEN_REFRESH_MIN_GAP_MS = 60 * 1000;
+
+const INDEX_FILE_NAME = 'index.json';
+
+interface CacheEntry {
+  /** S3 ETag of the cached object; null when the server sent none, or for "no picture". */
+  version: string | null;
+  /** File name in the cache directory; null means the user has no profile picture. */
+  file: string | null;
+  checkedAt: number;
+}
+
+type CacheIndex = Record<string, CacheEntry>;
+
+let cacheIndex: CacheIndex | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const inFlight = new Map<string, Promise<void>>();
+const lastFailureAt = new Map<string, number>();
+const listeners = new Set<(userId: number) => void>();
 
 function myUserId(): number | null {
   const userId = Number(store.getState().auth.userId);
   return Number.isFinite(userId) ? userId : null;
 }
 
-function bucketFor(userId: number, isSelf: boolean): number {
-  return isSelf && myProfilePicVersionOverride !== null
-    ? myProfilePicVersionOverride
-    : Math.floor(Date.now() / CACHE_BUCKET_MS);
+/** JIDs are minted as `${userId}@${domain}`, so no network call is needed. */
+function userIdFromJid(jid: string | null): number | null {
+  if (!jid) return null;
+  const userId = Number(Strophe.getNodeFromJid(jid));
+  return Number.isFinite(userId) && userId > 0 ? userId : null;
+}
+
+function entryKey(userId: number, variant: ProfilePicVariant): string {
+  return `${userId}:${variant}`;
 }
 
 function profilePicCacheDir(): Directory {
@@ -53,15 +88,7 @@ function profilePicCacheDir(): Directory {
   return dir;
 }
 
-function cacheFileFor(userId: number, bucket: number): File {
-  return new File(profilePicCacheDir(), `profile-${userId}-${bucket}.jpg`);
-}
-
-/**
- * `.exists` itself can throw for a malformed URI, same gotcha as
- * mediaUploadService.ts's identical helper — every read goes through here
- * instead of a bare property access.
- */
+/** `.exists` itself can throw for a malformed URI (same as mediaUploadService.ts's helper). */
 function fileExists(file: File): boolean {
   try {
     return file.exists;
@@ -70,99 +97,268 @@ function fileExists(file: File): boolean {
   }
 }
 
-/** Each new bucket mints a new filename, so without this, every hourly rollover (or self re-upload) would leave the previous bucket's file behind forever. Pass `null` to evict every cached file for the user. */
-function evictOtherCacheFilesFor(userId: number, keepFile: File | null): void {
-  const prefix = `profile-${userId}-`;
-  for (const entry of profilePicCacheDir().list()) {
-    if (entry instanceof File && entry.name !== keepFile?.name && entry.name.startsWith(prefix)) {
-      try {
-        entry.delete();
-      } catch {
-        // Best-effort cleanup — a leftover stale file is a disk-space nit, not a correctness issue.
+function deleteQuietly(file: File): void {
+  try {
+    file.delete();
+  } catch {
+    // A leftover file is a disk-space nit, not a correctness issue.
+  }
+}
+
+function isCacheIndex(value: unknown): value is CacheIndex {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Loaded once per process. With no index yet, the directory still holds the
+ * old hourly-bucket files (`profile-<userId>-<bucket>.jpg`), which nothing
+ * reads any more, so they are deleted.
+ */
+function loadIndex(): CacheIndex {
+  if (cacheIndex) return cacheIndex;
+  const dir = profilePicCacheDir();
+  const indexFile = new File(dir, INDEX_FILE_NAME);
+  try {
+    if (fileExists(indexFile)) {
+      const parsed: unknown = JSON.parse(indexFile.textSync());
+      if (isCacheIndex(parsed)) {
+        cacheIndex = parsed;
+        return cacheIndex;
       }
     }
+  } catch {
+    // Unreadable or corrupt: start over, below.
+  }
+  for (const entry of dir.list()) {
+    if (entry instanceof File && entry.name !== INDEX_FILE_NAME) deleteQuietly(entry);
+  }
+  cacheIndex = {};
+  return cacheIndex;
+}
+
+function saveIndexSoon(): void {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      new File(profilePicCacheDir(), INDEX_FILE_NAME).write(JSON.stringify(cacheIndex ?? {}));
+    } catch (error) {
+      if (__DEV__) console.log('[avatar] index save failed:', String(error));
+    }
+  }, 300);
+}
+
+function cachedFile(entry: CacheEntry | undefined): File | null {
+  if (!entry?.file) return null;
+  const file = new File(profilePicCacheDir(), entry.file);
+  return fileExists(file) ? file : null;
+}
+
+/** An entry we can answer from: "no picture", or a photo whose file is still on disk. */
+function isUsable(entry: CacheEntry | undefined): entry is CacheEntry {
+  return entry !== undefined && (entry.file === null || cachedFile(entry) !== null);
+}
+
+function notify(userId: number): void {
+  for (const listener of listeners) {
+    try {
+      listener(userId);
+    } catch (error) {
+      if (__DEV__) console.log('[avatar] listener failed:', String(error));
+    }
   }
 }
 
-/**
- * Derives userId from jid with Strophe.getNodeFromJid (no network call —
- * JIDs are minted as `${userId}@${domain}`, same confirmed pattern as
- * identityService.ts). Cache hit short-circuits before any network call at
- * all; a miss mints a signed download URL and streams it straight to the
- * cache file (which also doubles as "did this actually load" validation —
- * downloadFileAsync rejects on a non-2xx response). Callers only ever see
- * a known-good local source, so every consumer's existing
- * initials/placeholder fallback stays correct with no extra onError
- * plumbing.
- */
-export async function getProfilePicSource(jid: string | null): Promise<ImageSourcePropType | undefined> {
-  if (!jid) return undefined;
-  const userId = Number(Strophe.getNodeFromJid(jid));
-  if (!Number.isFinite(userId)) return undefined;
-  const isSelf = userId === myUserId();
-  if (isSelf && removedProfilePicUserId === userId) return undefined;
-
-  const cacheFile = cacheFileFor(userId, bucketFor(userId, isSelf));
-  if (fileExists(cacheFile)) {
-    if (__DEV__) console.log(`[avatar] ${userId} cache hit`);
-    return { uri: cacheFile.uri };
+/** Records a new answer; deletes the replaced file and tells views when what they show changed. */
+function replaceEntry(userId: number, variant: ProfilePicVariant, entry: CacheEntry): void {
+  const index = loadIndex();
+  const key = entryKey(userId, variant);
+  const previous = index[key];
+  index[key] = entry;
+  saveIndexSoon();
+  lastFailureAt.delete(key);
+  if (previous?.file && previous.file !== entry.file) {
+    deleteQuietly(new File(profilePicCacheDir(), previous.file));
   }
+  if ((previous?.file ?? null) !== entry.file) notify(userId);
+}
 
+function newFileName(userId: number, variant: ProfilePicVariant): string {
+  return `${userId}-${variant}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+}
+
+async function checkWithServer(userId: number, variant: ProfilePicVariant): Promise<void> {
+  const key = entryKey(userId, variant);
+  const previous = loadIndex()[key];
+  const isSelf = userId === myUserId();
   const startedAt = Date.now();
   try {
-    const downloadUrl = await getProfilePicDownloadUrl(isSelf ? undefined : userId);
-    const urlMs = Date.now() - startedAt;
-    const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
-    evictOtherCacheFilesFor(userId, downloaded);
+    const { downloadUrl, version } = await getProfilePicDownloadUrl(
+      isSelf ? undefined : userId,
+      variant,
+    );
+    if (version !== null && previous?.version === version && cachedFile(previous)) {
+      replaceEntry(userId, variant, { ...previous, checkedAt: Date.now() });
+      if (__DEV__) console.log(`[avatar] ${key} unchanged (${Date.now() - startedAt}ms)`);
+      return;
+    }
+    const target = new File(profilePicCacheDir(), newFileName(userId, variant));
+    const downloaded = await File.downloadFileAsync(downloadUrl, target, { idempotent: true });
+    replaceEntry(userId, variant, { version, file: downloaded.name, checkedAt: Date.now() });
     if (__DEV__) {
       console.log(
-        `[avatar] ${userId} downloaded ${downloaded.size ?? '?'} bytes in ${Date.now() - startedAt}ms (url ${urlMs}ms)`,
+        `[avatar] ${key} downloaded ${downloaded.size ?? '?'} bytes in ${Date.now() - startedAt}ms`,
       );
     }
-    return { uri: downloaded.uri };
   } catch (error) {
-    // Never-uploaded (404-shaped) or network failure — caller falls back to initials/placeholder.
-    if (__DEV__) console.log(`[avatar] ${userId} none after ${Date.now() - startedAt}ms:`, String(error));
-    return undefined;
+    if (error instanceof NoProfilePictureError) {
+      replaceEntry(userId, variant, { version: null, file: null, checkedAt: Date.now() });
+      if (__DEV__) console.log(`[avatar] ${key} none`);
+      return;
+    }
+    // Network or server failure: keep whatever is cached, retry later.
+    lastFailureAt.set(key, Date.now());
+    if (__DEV__)
+      console.log(`[avatar] ${key} check failed after ${Date.now() - startedAt}ms:`, String(error));
   }
 }
 
+/** One check per user + variant at a time; after a failure, none until RETRY_AFTER_FAILURE_MS unless forced. */
+function revalidate(userId: number, variant: ProfilePicVariant, force = false): Promise<void> {
+  const key = entryKey(userId, variant);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const failedAt = lastFailureAt.get(key);
+  if (!force && failedAt !== undefined && Date.now() - failedAt < RETRY_AFTER_FAILURE_MS) {
+    return Promise.resolve();
+  }
+  const check = checkWithServer(userId, variant).finally(() => inFlight.delete(key));
+  inFlight.set(key, check);
+  return check;
+}
+
 /**
- * Takes an already-picked gallery asset (screen's job to open the picker),
- * downscales it via the same mediaUploadService primitive chat media uses,
- * uploads it to the profile-pic-specific presigned URL, then seeds the
- * *local* cache for the new self-override bucket directly from the
- * already-downscaled file — no redundant round-trip back through
- * getProfilePicDownloadUrl just to re-fetch bytes this process already
- * has — before bumping the override so the uploader sees their own new
- * photo immediately rather than waiting for the hourly cache bucket.
+ * Resolves a user's profile picture to a local file source, or undefined
+ * when they have none (or nothing is cached and the check failed), so every
+ * consumer's initials/placeholder fallback stays correct. Network only when
+ * nothing usable is cached; a stale answer is returned at once and checked
+ * in the background.
+ */
+export async function getProfilePicSource(
+  jid: string | null,
+  variant: ProfilePicVariant = 'thumb',
+): Promise<ImageSourcePropType | undefined> {
+  const userId = userIdFromJid(jid);
+  if (userId === null) return undefined;
+  const key = entryKey(userId, variant);
+  let entry = loadIndex()[key];
+  if (!isUsable(entry)) {
+    await revalidate(userId, variant);
+    entry = loadIndex()[key];
+    if (!isUsable(entry)) return undefined;
+  } else if (Date.now() - entry.checkedAt >= CHECK_INTERVAL_MS) {
+    void revalidate(userId, variant);
+  }
+  const file = cachedFile(entry);
+  return file ? { uri: file.uri } : undefined;
+}
+
+/**
+ * Checks a user's photo now, whatever its age (opening their chat or
+ * profile). Covers the full photo too once it has been cached. Skips one
+ * checked in the last OPEN_REFRESH_MIN_GAP_MS. Views update through the
+ * change listeners.
+ */
+export function refreshProfilePic(jid: string | null): void {
+  const userId = userIdFromJid(jid);
+  if (userId === null) return;
+  const index = loadIndex();
+  const variants: ProfilePicVariant[] = index[entryKey(userId, 'full')]
+    ? ['thumb', 'full']
+    : ['thumb'];
+  for (const variant of variants) {
+    const entry = index[entryKey(userId, variant)];
+    if (entry && Date.now() - entry.checkedAt < OPEN_REFRESH_MIN_GAP_MS) continue;
+    void revalidate(userId, variant, true);
+  }
+}
+
+/** Called with the user id whenever a cached photo of theirs is added, replaced or removed. Returns an unsubscribe function. */
+export function subscribeProfilePicChanges(listener: (userId: number) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** The user id a jid's photo is cached under (for matching change notifications), or null. */
+export function profilePicUserId(jid: string | null): number | null {
+  return userIdFromJid(jid);
+}
+
+/** Moves a just-uploaded file into the cache as the current answer, so this device never downloads it back. */
+async function adoptUploadedFile(
+  userId: number,
+  variant: ProfilePicVariant,
+  localUri: string,
+  version: string | null,
+): Promise<void> {
+  const target = new File(profilePicCacheDir(), newFileName(userId, variant));
+  await new File(localUri).move(target);
+  replaceEntry(userId, variant, { version, file: target.name, checkedAt: Date.now() });
+}
+
+/**
+ * Takes an already-picked gallery asset (the screen opens the picker),
+ * uploads the full photo, then the small list-size copy (in that order: the
+ * server only serves the small copy while it is at least as new as the full
+ * one), and records both in this device's cache with S3's ETags as versions.
+ * A failed small-copy upload isn't fatal: others then get the full photo.
  */
 export async function uploadMyProfilePic(asset: PickedMedia): Promise<void> {
-  const prepared = await prepareImageForUpload(asset);
-  const { uploadUrl } = await getProfilePicUploadUrl(prepared.mimeType);
-  await putFileToSignedUrl(prepared.localUri, uploadUrl, prepared.mimeType);
+  const full = await prepareImageForUpload(asset);
+  const thumb = await prepareAvatarThumbnail(full);
+  const { uploadUrl, thumbUploadUrl } = await getProfilePicUploadUrl(full.mimeType);
+  const { etag: fullVersion } = await putFileToSignedUrl(full.localUri, uploadUrl, full.mimeType);
+
+  // What the server will answer for `thumb`: the small copy if it went up, else the full photo.
+  let thumbVersion = fullVersion;
+  if (thumbUploadUrl) {
+    try {
+      thumbVersion = (await putFileToSignedUrl(thumb.localUri, thumbUploadUrl, thumb.mimeType))
+        .etag;
+    } catch (error) {
+      if (__DEV__)
+        console.log('[avatar] small copy upload failed, others get the full photo:', String(error));
+    }
+  }
 
   const userId = myUserId();
-  const newBucket = Date.now();
-  if (userId !== null) {
-    const cacheFile = cacheFileFor(userId, newBucket);
-    await new File(prepared.localUri).copy(cacheFile);
-    evictOtherCacheFilesFor(userId, cacheFile);
-  }
-  myProfilePicVersionOverride = newBucket;
-  removedProfilePicUserId = null;
+  if (userId === null) return;
+  await adoptUploadedFile(userId, 'full', full.localUri, fullVersion);
+  await adoptUploadedFile(userId, 'thumb', thumb.localUri, thumbVersion);
 }
 
 /**
- * Deletes your own photo on the server, then drops your locally cached copy so
- * every avatar of yours falls back to the blank placeholder/initials at once.
- * Other users' devices keep their cached copy until their hourly bucket rolls.
+ * Removes your own photo on the server, then records "no picture" for both
+ * variants here, so every avatar of yours shows the blank placeholder at
+ * once. Other devices notice at their next check.
  */
 export async function removeMyProfilePic(): Promise<void> {
   await deleteProfilePic();
   const userId = myUserId();
   if (userId === null) return;
-  evictOtherCacheFilesFor(userId, null);
-  myProfilePicVersionOverride = null;
-  removedProfilePicUserId = userId;
+  for (const variant of ['thumb', 'full'] as const) {
+    replaceEntry(userId, variant, { version: null, file: null, checkedAt: Date.now() });
+  }
+}
+
+/** Test-only: forget the in-memory index, in-flight checks and listeners. */
+export function resetProfilePicCacheForTests(): void {
+  cacheIndex = null;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+  inFlight.clear();
+  lastFailureAt.clear();
+  listeners.clear();
 }

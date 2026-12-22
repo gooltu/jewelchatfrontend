@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { X } from 'lucide-react-native';
 import {
+  type ImageSourcePropType,
   ActivityIndicator,
   Pressable,
   StyleSheet,
@@ -72,11 +73,18 @@ function MediaImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss
   return <ImageViewer uri={uri} onDismiss={onDismiss} />;
 }
 
-/** The row only offers this once the photo is cached, so it normally resolves at once from disk. */
+/**
+ * Shows the small list-size copy (already on disk, since the row only offers
+ * this once it is) until the full photo is downloaded, then the full photo.
+ */
 function AvatarImageViewer({ jid, onDismiss }: { jid: string; onDismiss: () => void }) {
-  const source = useAvatarSource(jid);
-  const uri = source && typeof source === 'object' && 'uri' in source ? source.uri : undefined;
-  return <ImageViewer uri={uri ?? null} onDismiss={onDismiss} />;
+  const full = useAvatarSource(jid, undefined, 'full');
+  const thumb = useAvatarSource(jid);
+  return <ImageViewer uri={uriOf(full) ?? uriOf(thumb) ?? null} onDismiss={onDismiss} />;
+}
+
+function uriOf(source: ImageSourcePropType | undefined): string | undefined {
+  return source && typeof source === 'object' && 'uri' in source ? source.uri : undefined;
 }
 
 /** Pinch-to-zoom + pan-while-zoomed, swipe-down-to-dismiss when at rest (scale ~1). */

@@ -47,7 +47,7 @@ import {
 import { useMessages } from '@hooks/useMessages';
 import { useMessageReactions } from '@hooks/useMessageReactions';
 import { useMediaPicker } from '@hooks/useMediaPicker';
-import { useAvatarSource } from '@hooks/useAvatarSource';
+import { useAvatarSource, useRefreshProfilePicOnOpen } from '@hooks/useAvatarSource';
 import { useContact } from '@hooks/useContact';
 import { useDisplayName } from '@hooks/useDisplayName';
 import { setTransientBackgroundExpected } from '@hooks/useAppState';
@@ -354,6 +354,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // 1:1 only — a group header represents the whole room, not one person;
   // group photo is out of scope here (see profile-picture-upload-and-display plan).
   const headerAvatarSource = useAvatarSource(isGroup ? null : chatRoomJid);
+  useRefreshProfilePicOnOpen(isGroup ? null : chatRoomJid);
 
   useEffect(() => {
     chatService.setActiveConversation(chatRoomJid);

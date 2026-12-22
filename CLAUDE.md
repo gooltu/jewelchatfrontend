@@ -144,38 +144,45 @@ need the plugin's share-extension target and an App Group on the Apple developer
 
 ## Profile pictures
 
-`services/profilePicService.ts` owns both your own upload (`uploadMyProfilePic`, via the same
-`s3Upload.ts` primitive above) and resolving *any* user's avatar (`getProfilePicSource`) — the
-latter derives the target's numeric id from their JID locally (`Strophe.getNodeFromJid`, no network
-round trip needed, since JIDs are minted as `${userId}@${domain}`), fetches a fresh signed download
-URL, and validates it actually loads via `Image.prefetch` before ever handing a source to the UI, so
-a user who's never uploaded a photo just falls back to initials, never a broken-image flash.
+`services/profilePicService.ts` owns your own upload/removal and resolving *any* user's avatar
+(`getProfilePicSource`). The user id comes from the JID locally (`Strophe.getNodeFromJid`, since JIDs
+are `${userId}@${domain}`). Consumers get only a local file source or `undefined` (initials), never
+a remote URL.
 
-Caching problem/solution worth knowing: `getProfilePicDownloadUrl` returns a **new signed URL every
-call** even though the underlying photo is unchanged, so `expo-image`'s default URL-keyed cache
-would never hit. Fixed via `expo-image`'s `source.cacheKey` override — other users' photos key off
-an hourly time bucket (`profile:<userId>:<hour>`), so an updated photo elsewhere shows up within the
-hour; your *own* just-uploaded photo instead keys off an in-memory-only override bumped at upload
-time, so you see your own update instantly without waiting for the bucket to roll over (resets to
-the normal hourly behavior on app relaunch — an accepted, self-correcting rough edge).
+**Two sizes.** An upload sends the full photo (up to 1600 px, `prepareImageForUpload`) to
+`uploads/<id>/profile`, then a small copy (short edge 320 px, ~15–35 KB, `prepareAvatarThumbnail`)
+to `uploads/<id>/profile_thumb`, in that order. Lists, headers and pickers use `thumb` (the default
+`useAvatarSource` variant); only the full-screen viewer and your own photo editor use `full`. The
+server answers `thumb` with the full photo when the small copy is missing or older (uploaded by an
+older app), so old uploads still show.
 
-Removing your photo (`removeMyProfilePic`, "Remove Photo" on `EditProfilePictureScreen`, shown only
-when you have one) calls `POST /deleteProfilePic`. The server has no `s3:DeleteObject`, so it overwrites the fixed
-key with an empty object, and `/getProfilePicDownloadUrl` HEADs the key first and answers
-`{error: true}` for a missing or empty one. Every avatar then falls back to initials/placeholder.
-The app also drops your cached file and marks your avatar removed in memory until the next upload.
-Other users' devices keep their cached copy until their hourly bucket rolls over.
+**Cached by version, not by time.** `/getProfilePicDownloadUrl` HEADs the object and returns its
+ETag as `version`, or `{error: true, noPicture: true}` when the user has none (never uploaded:
+missing; removed: an empty object). The app keeps each file on disk (`profilePicCache/`, named per
+download) with an index (`index.json`: userId + variant → version, file, checkedAt):
+- Any answer, "no picture" included, is trusted for 24 h (`CHECK_INTERVAL_MS`). After that it is
+  still shown and re-checked in the background; an unchanged version costs no download.
+- A failed check keeps showing the cached photo and retries after 5 min.
+- Opening a 1:1 chat or `ProfileDetailScreen` checks that person at once (`useRefreshProfilePicOnOpen`,
+  skipped if checked in the last minute), so a photo you're looking at updates quickly.
+- Your own upload moves both prepared files into the cache with the ETags from the S3 PUT responses,
+  so this device never downloads its own photo back. Removal (`POST /deleteProfilePic`, which empties
+  both keys, since the server has no `s3:DeleteObject`) records "no picture" at once.
+- Changes reach every mounted view through `subscribeProfilePicChanges`, which `useAvatarSource`
+  subscribes to. One check per user + variant runs at a time, however many rows show them.
+- A first run with no index deletes the files of the old hourly-bucket scheme.
 
-`hooks/useAvatarSource.ts` wraps `getProfilePicSource` for any screen that needs a bare
-`ImageSourcePropType` (`ChatListScreen` rows, `ChatDetailScreen`'s 1:1 header, `ProfileDetailScreen`,
-`EditProfilePictureScreen`); tapping a chat-list row's avatar, once its photo is on disk, opens
-it full size in `MediaViewerScreen` (`kind: 'avatar'`, resolved through `useAvatarSource`, so it is
-never saved to the gallery; long-press there still opens the conversation actions);
-`components/shared/ContactAvatar.tsx` wraps the same hook for screens
-that just want a drop-in circular avatar widget (`GroupInfoScreen`, `SelectContactScreen`,
-`SelectGroupMembersScreen`). `Contact.SMALL_IMAGE`/`IMAGE_PATH` are pre-existing, unrelated, still-
-unused legacy columns — this feature needs no SQLite persistence at all, `expo-image`'s own disk
-cache (keyed by `cacheKey`) is the only caching layer involved.
+Other devices see a new or removed photo within a day, or as soon as they open that person's chat.
+Why: the hourly re-download of full-size photos made data transfer out the bulk of the S3 bill.
+
+`hooks/useAvatarSource.ts` serves `ChatListScreen` rows, `ChatDetailScreen`'s 1:1 header,
+`ProfileDetailScreen`, `EditProfilePictureScreen` and `UnknownSenderPrompt`; `components/shared/ContactAvatar.tsx`
+wraps it as a drop-in avatar (`GroupInfoScreen`, `GroupMemberSheet`, `SelectContactScreen`,
+`SelectGroupMembersScreen`, `ConversationPickerList`). Tapping a chat-list row's avatar, once its
+photo is on disk, opens it in `MediaViewerScreen` (`kind: 'avatar'`: the small copy until the full
+photo is downloaded; never saved to the gallery; long-press there still opens the conversation
+actions). "Remove Photo" on `EditProfilePictureScreen` shows only when you have one.
+`Contact.SMALL_IMAGE`/`IMAGE_PATH` are unrelated, unused legacy columns; nothing here uses SQLite.
 
 ## Phonebook sync
 
