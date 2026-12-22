@@ -122,6 +122,11 @@ export function subscribeToAllRooms(listener: RoomListener): () => void {
   };
 }
 
+/** Refreshes every list view of the Contact table (chat list, pickers) after a change not tied to one room, e.g. a phonebook sync. */
+export function notifyAllRooms(): void {
+  allRoomsListeners.forEach((listener) => listener());
+}
+
 export function notifyRoom(jid: string): void {
   roomListeners.get(jid)?.forEach((listener) => listener());
   allRoomsListeners.forEach((listener) => listener());
@@ -216,7 +221,9 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
     // dropped meanwhile, and Strophe throws on a send over a closed socket.
     if (!isConnected()) return;
 
-    if (!existing) {
+    // A row alone isn't enough: a stranger who messaged us, or a contact
+    // since deleted from the phonebook, has one too.
+    if (existing?.IS_PHONEBOOK_CONTACT !== 1) {
       roster.sendPresenceUnsubscribed(connection, fromJid);
       return;
     }

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Search } from 'lucide-react-native';
+import { RefreshCw, Search } from 'lucide-react-native';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,7 +23,7 @@ import type { Contact } from '@app-types/chat';
 
 export function SelectContactScreen({ navigation }: RootScreenProps<'SelectContact'>) {
   const styles = useStyles(makeStyles);
-  const { contacts, loading } = useSelectableContacts();
+  const { contacts, loading, refresh, refreshing } = useSelectableContacts();
   const [resolvingId, setResolvingId] = useState<number | null>(null);
   const [searchVisible, setSearchVisible] = useState(false);
   const [query, setQuery] = useState('');
@@ -41,12 +41,21 @@ export function SelectContactScreen({ navigation }: RootScreenProps<'SelectConta
             active: searchVisible,
             onPress: () => setSearchVisible((v) => !v),
           },
+          {
+            // Re-reads the phonebook now (contacts also sync on their own).
+            key: 'refresh',
+            label: refreshing ? 'Refreshing contacts' : 'Refresh contacts',
+            icon: RefreshCw,
+            active: refreshing,
+            disabled: refreshing,
+            onPress: () => void refresh(),
+          },
         ],
         gamebar,
       },
     };
     navigation.setOptions(options);
-  }, [navigation, gamebar, searchVisible]);
+  }, [navigation, gamebar, searchVisible, refresh, refreshing]);
 
   const filtered =
     searchVisible && query.trim()

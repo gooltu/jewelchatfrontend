@@ -166,25 +166,69 @@ export async function upsertContact(
   );
 }
 
-/**
- * Writes/refreshes a single device-phonebook entry. Deliberately narrow:
- * only touches PHONEBOOK_CONTACT_NAME/IS_PHONEBOOK_CONTACT, so a repeat
- * phonebook sync never clobbers JEWELCHAT_ID/JID/IS_REGIS resolved by a
- * prior contactSyncService.resolveContactOnTap call.
- */
-export async function upsertPhonebookContact(entry: {
+/** One phonebook number as the sync compares it: see getPhonebookEntries. */
+export interface PhonebookEntry {
   contactNumber: number;
   phonebookName: string;
-}): Promise<void> {
+}
+
+/** Every number currently marked as in the phonebook, with its stored name. */
+export async function getPhonebookEntries(): Promise<PhonebookEntry[]> {
   const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO Contact (CONTACT_NUMBER, PHONEBOOK_CONTACT_NAME, IS_PHONEBOOK_CONTACT)
-    VALUES (?, ?, 1)
-    ON CONFLICT (CONTACT_NUMBER) DO UPDATE SET
-      PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
-      IS_PHONEBOOK_CONTACT = 1;`,
-    [entry.contactNumber, entry.phonebookName],
+  return db.getAllAsync<PhonebookEntry>(
+    `SELECT CONTACT_NUMBER AS contactNumber, PHONEBOOK_CONTACT_NAME AS phonebookName
+      FROM Contact WHERE IS_PHONEBOOK_CONTACT = 1 AND CONTACT_NUMBER IS NOT NULL;`,
   );
+}
+
+/**
+ * Applies one phonebook sync's differences in a single transaction (one
+ * commit, not one per contact). `upserts` add or rename numbers; they only
+ * touch PHONEBOOK_CONTACT_NAME/IS_PHONEBOOK_CONTACT, so a sync never clobbers
+ * JEWELCHAT_ID/JID/IS_REGIS resolved by contactSyncService.resolveContactOnTap,
+ * and a stranger's row that already has this number becomes a phonebook
+ * contact in place. `removedNumbers` are no longer in the phone's
+ * address book:
+ * - a row that is only a phonebook entry (no JID, no messages) is deleted;
+ * - any other row (resolved identity, or a conversation) is kept but stops
+ *   being a phonebook contact: it leaves the pickers, and its title falls back
+ *   to its own name or the number. A conversation is marked as answered
+ *   (IS_UNKNOWN_ACCEPTED), so an ongoing chat doesn't suddenly show the
+ *   unknown-sender prompt.
+ */
+export async function applyPhonebookChanges(changes: {
+  upserts: PhonebookEntry[];
+  removedNumbers: number[];
+}): Promise<void> {
+  if (changes.upserts.length === 0 && changes.removedNumbers.length === 0) return;
+  const db = await getDatabase();
+  await db.withTransactionAsync(async () => {
+    for (const entry of changes.upserts) {
+      await db.runAsync(
+        `INSERT INTO Contact (CONTACT_NUMBER, PHONEBOOK_CONTACT_NAME, IS_PHONEBOOK_CONTACT)
+        VALUES (?, ?, 1)
+        ON CONFLICT (CONTACT_NUMBER) DO UPDATE SET
+          PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
+          IS_PHONEBOOK_CONTACT = 1;`,
+        [entry.contactNumber, entry.phonebookName],
+      );
+    }
+    for (const contactNumber of changes.removedNumbers) {
+      await db.runAsync(
+        `DELETE FROM Contact WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1
+          AND JID IS NULL AND LAST_MSG_CREATED_TIME IS NULL;`,
+        [contactNumber],
+      );
+      await db.runAsync(
+        `UPDATE Contact SET
+          IS_PHONEBOOK_CONTACT = 0,
+          PHONEBOOK_CONTACT_NAME = NULL,
+          IS_UNKNOWN_ACCEPTED = CASE WHEN LAST_MSG_CREATED_TIME IS NOT NULL THEN 1 ELSE IS_UNKNOWN_ACCEPTED END
+        WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1;`,
+        [contactNumber],
+      );
+    }
+  });
 }
 
 /**

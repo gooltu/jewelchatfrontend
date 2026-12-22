@@ -7,7 +7,9 @@ import type { Contact } from '@app-types/chat';
 interface UseSelectableContactsResult {
   contacts: Contact[];
   loading: boolean;
+  /** Re-reads the phonebook (with any needed prompt), then the list. */
   refresh: () => Promise<void>;
+  refreshing: boolean;
 }
 
 function contactSortKey(contact: Contact): string {
@@ -26,26 +28,42 @@ function byActiveThenName(a: Contact, b: Contact): number {
   return contactSortKey(a).localeCompare(contactSortKey(b));
 }
 
-/** Backs the Select Contact screen: resyncs the phonebook, then returns one list, active contacts on top and alphabetical otherwise. */
+/**
+ * Backs the contact pickers: resyncs the phonebook on open, then returns one
+ * list, active contacts on top and alphabetical otherwise. Later Contact-table
+ * changes (messages, background phonebook syncs) only re-read SQLite.
+ */
 export function useSelectableContacts(): UseSelectableContactsResult {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const refresh = useCallback(async () => {
-    await syncPhonebook();
+  const reload = useCallback(async () => {
     const rows = await getAllContactsForPicker();
     setContacts([...rows].sort(byActiveThenName));
     setLoading(false);
   }, []);
 
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await syncPhonebook();
+      await reload();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [reload]);
+
   useEffect(() => {
     // Initial phonebook resync + SQLite read — an external-system fetch,
     // not derivable from props/state during render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
-  }, [refresh]);
+    void (async () => {
+      await syncPhonebook();
+      await reload();
+    })();
+  }, [reload]);
 
-  useEffect(() => subscribeToAllRooms(() => void refresh()), [refresh]);
+  useEffect(() => subscribeToAllRooms(() => void reload()), [reload]);
 
-  return { contacts, loading, refresh };
+  return { contacts, loading, refresh, refreshing };
 }

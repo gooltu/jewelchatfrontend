@@ -37,6 +37,7 @@ access to the database, the chat server, and the game server — screens never i
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
 | Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
 | Notification presentation and tap-to-open routing | `notifications/pushNotifications.ts` (`useNotificationDeepLinking`, mounted in `App.tsx`) |
+| Phonebook → `Contact` sync (every number per contact; diffed, one transaction; deleted contacts dropped; automatic on phonebook change + throttled foreground) | `services/contactSyncService.ts` (`syncPhonebook` interactive, `syncPhonebookSilently`, `startPhonebookAutoSync` via `hooks/usePhonebookAutoSync.ts` in `TabNavigator`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
 | Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
@@ -165,6 +166,23 @@ that just want a drop-in circular avatar widget (`GroupInfoScreen`, `SelectConta
 `SelectGroupMembersScreen`). `Contact.SMALL_IMAGE`/`IMAGE_PATH` are pre-existing, unrelated, still-
 unused legacy columns — this feature needs no SQLite persistence at all, `expo-image`'s own disk
 cache (keyed by `cacheKey`) is the only caching layer involved.
+
+## Phonebook sync
+
+`contactSyncService.reconcilePhonebook` reads the phonebook and stores **every** number of each contact
+(one `Contact` row per number, since `CONTACT_NUMBER` is unique), diffs it against
+`getPhonebookEntries`, and writes only the differences in one transaction (`applyPhonebookChanges`).
+A number gone from the phone deletes a phonebook-only row; a row with a JID or messages is kept with
+`IS_PHONEBOOK_CONTACT = 0` and no phonebook name, and a chat gets `IS_UNKNOWN_ACCEPTED = 1` so it
+doesn't start showing the unknown-sender prompt. Nothing is removed on iOS limited access or an empty read.
+
+Triggers: the pickers on open and their Refresh action (`select-contact.header.action.refresh`)
+use `syncPhonebook` (may show the disclosure/permission prompt). While signed in,
+`startPhonebookAutoSync` syncs silently (only once the disclosure is accepted and access granted) on
+`expo-contacts` change events (debounced 10 s, app in front only) and at start / on foreground at most
+every 6 h unless a change was seen; each waits for `whenChatSynced()`. The throttle is in memory, so
+every cold launch syncs once. Incoming roster subscriptions are auto-accepted only for rows with
+`IS_PHONEBOOK_CONTACT = 1`.
 
 ## Roster & presence
 
