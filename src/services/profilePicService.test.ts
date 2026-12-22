@@ -7,13 +7,11 @@ import { getProfilePicUploadUrl } from '@gameserver/getProfilePicUploadUrlApi';
 import { deleteProfilePic } from '@gameserver/deleteProfilePicApi';
 import { prepareAvatarThumbnail, prepareImageForUpload } from '@media/mediaUploadService';
 import { putFileToSignedUrl } from '@media/s3Upload';
-import { getContactByJid } from '@database/contactRepository';
 import {
   CHECK_INTERVAL_MS,
   OPEN_REFRESH_MIN_GAP_MS,
   RETRY_AFTER_FAILURE_MS,
   getProfilePicSource,
-  knownPersonChanged,
   refreshProfilePic,
   removeMyProfilePic,
   resetProfilePicCacheForTests,
@@ -84,14 +82,13 @@ jest.mock('react-native-strophe', () => ({
   Strophe: { getNodeFromJid: (jid: string) => jid.split('@')[0] },
 }));
 
-const mockPresence: Record<string, unknown> = {};
+// Our roster's subscription per JID (rosterSlice.subscriptions).
+const mockSubscriptions: Record<string, string> = {};
 jest.mock('../store', () => ({
   store: {
-    getState: () => ({ auth: { userId: '7' }, chat: { presence: { entities: mockPresence } } }),
+    getState: () => ({ auth: { userId: '7' }, roster: { subscriptions: mockSubscriptions } }),
   },
 }));
-
-jest.mock('@database/contactRepository', () => ({ getContactByJid: jest.fn() }));
 
 jest.mock('@gameserver/getProfilePicDownloadUrlApi', () => {
   class NoProfilePictureError extends Error {}
@@ -106,7 +103,7 @@ jest.mock('@media/mediaUploadService', () => ({
 jest.mock('@media/s3Upload', () => ({ putFileToSignedUrl: jest.fn() }));
 
 const getUrl = getProfilePicDownloadUrl as jest.Mock;
-const getContact = getContactByJid as jest.Mock;
+
 const download = (File as unknown as { downloadFileAsync: jest.Mock }).downloadFileAsync;
 const CACHE = 'file:///doc/profilePicCache';
 const BOB = '42@jewelchat.net';
@@ -124,9 +121,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   now = 1_000_000_000_000;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
-  for (const jid of Object.keys(mockPresence)) delete mockPresence[jid];
-  // Everyone below is a phonebook contact unless a test says otherwise.
-  getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 1, PHONEBOOK_CONTACT_NAME: 'Bob' });
+  for (const jid of Object.keys(mockSubscriptions)) delete mockSubscriptions[jid];
+  // Bob shares his presence with us unless a test says otherwise.
+  mockSubscriptions[BOB] = 'both';
 });
 
 afterEach(() => {
@@ -264,9 +261,14 @@ describe('getProfilePicSource', () => {
   });
 });
 
-describe('only people you know', () => {
-  it('fetches nothing for a stranger who messaged you', async () => {
-    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
+describe('only people who share their presence with us', () => {
+  it.each([
+    ['not on our roster', undefined],
+    ['on our roster with no subscription', 'none'],
+    ['subscribed to us, but not sharing with us ("from")', 'from'],
+  ])('fetches nothing for someone %s', async (_label, subscription) => {
+    if (subscription) mockSubscriptions[BOB] = subscription;
+    else delete mockSubscriptions[BOB];
     expect(await getProfilePicSource(BOB)).toBeUndefined();
     refreshProfilePic(BOB);
     await flush();
@@ -274,54 +276,23 @@ describe('only people you know', () => {
     expect(download).not.toHaveBeenCalled();
   });
 
-  it('fetches nothing for someone with no contact row (a group member you lack)', async () => {
-    getContact.mockResolvedValue(null);
-    expect(await getProfilePicSource(BOB)).toBeUndefined();
-    expect(getUrl).not.toHaveBeenCalled();
-  });
-
-  it('fetches for someone outside the phonebook whose presence you can see', async () => {
-    getContact.mockResolvedValue(null);
-    mockPresence[BOB] = { jid: BOB, isOnline: true, lastSeenMs: null };
+  it('fetches for "to" (they share with us, we not with them)', async () => {
+    mockSubscriptions[BOB] = 'to';
     answer('"v1"');
     expect(await getProfilePicSource(BOB)).toEqual({ uri: expect.any(String) });
   });
 
-  it('always fetches your own photo and Team Jewel Chat\'s', async () => {
-    getContact.mockResolvedValue(null);
+  it("always fetches your own photo and Team Jewel Chat's", async () => {
     answer('"me"');
     expect(await getProfilePicSource('7@jewelchat.net')).toEqual({ uri: expect.any(String) });
     answer('"team"');
     expect(await getProfilePicSource('1@jewelchat.net')).toEqual({ uri: expect.any(String) });
   });
 
-  it('tells views to check again when a chat is matched to a phonebook contact', async () => {
-    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
-    expect(await getProfilePicSource(BOB)).toBeUndefined();
-    const changed: number[] = [];
-    const unsubscribe = subscribeProfilePicChanges((userId) => changed.push(userId));
-    // The sender lookup merged the phonebook entry into the chat's row.
-    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 1, PHONEBOOK_CONTACT_NAME: 'Bob' });
-    knownPersonChanged(BOB);
-    expect(changed).toEqual([42]);
-    answer('"v1"');
-    expect(await getProfilePicSource(BOB)).toEqual({ uri: expect.any(String) });
-    unsubscribe();
-  });
-
-  it('ignores a jid with no user id', () => {
-    const changed: number[] = [];
-    const unsubscribe = subscribeProfilePicChanges((userId) => changed.push(userId));
-    knownPersonChanged('muclight.jewelchat.net');
-    knownPersonChanged(null);
-    expect(changed).toEqual([]);
-    unsubscribe();
-  });
-
-  it('stops showing a cached photo once they leave the phonebook', async () => {
+  it('stops showing a cached photo once they stop sharing', async () => {
     answer('"v1"');
     expect(await getProfilePicSource(BOB)).toBeDefined();
-    getContact.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, PHONEBOOK_CONTACT_NAME: null });
+    delete mockSubscriptions[BOB];
     expect(await getProfilePicSource(BOB)).toBeUndefined();
   });
 });

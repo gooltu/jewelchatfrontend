@@ -1,4 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { RosterItem, RosterSubscription } from '../../chatserver/roster';
+import { signedOut } from './authSlice';
 
 /**
  * Persisted roster bookkeeping:
@@ -10,6 +12,11 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
  *   the app is killed, still reaches the server; otherwise a contact deleted
  *   from the phonebook would keep seeing our presence. The latest change for a
  *   JID wins, so a number deleted and re-added while offline sends only the add.
+ * - `subscriptions`: our roster's subscription state per bare JID, from
+ *   fetchRoster on each connect and the server's roster pushes. `to`/`both`
+ *   means that person lets us see their presence, which is what decides
+ *   whether we show their profile picture (profilePicService). Persisted so
+ *   cached photos still show offline; cleared on sign-out.
  */
 export type RosterChange = { op: 'add'; name?: string } | { op: 'remove' };
 
@@ -17,9 +24,11 @@ interface RosterSliceState {
   backfillComplete: boolean;
   /** Absent in state persisted by older builds (redux-persist replaces the whole slice). */
   pendingChanges?: Record<string, RosterChange>;
+  /** Absent in state persisted by older builds. */
+  subscriptions?: Record<string, RosterSubscription>;
 }
 
-const initialState: RosterSliceState = { backfillComplete: false, pendingChanges: {} };
+const initialState: RosterSliceState = { backfillComplete: false, pendingChanges: {}, subscriptions: {} };
 
 const rosterSlice = createSlice({
   name: 'roster',
@@ -39,8 +48,46 @@ const rosterSlice = createSlice({
         delete state.pendingChanges![action.payload.jid];
       }
     },
+    /** The whole roster (fetchRoster): replaces every subscription we knew. */
+    rosterFetched(state, action: PayloadAction<RosterItem[]>) {
+      const subscriptions: Record<string, RosterSubscription> = {};
+      for (const item of action.payload) {
+        if (item.subscription !== 'remove') subscriptions[item.jid] = item.subscription;
+      }
+      state.subscriptions = subscriptions;
+    },
+    /** A roster push: changes only the items it names; `remove` drops one. */
+    rosterItemsPushed(state, action: PayloadAction<RosterItem[]>) {
+      const subscriptions = { ...state.subscriptions };
+      for (const item of action.payload) {
+        if (item.subscription === 'remove') delete subscriptions[item.jid];
+        else subscriptions[item.jid] = item.subscription;
+      }
+      state.subscriptions = subscriptions;
+    },
+  },
+  extraReducers: (builder) => {
+    // Another account may sign in next: never show photos by the last one's roster.
+    builder.addCase(signedOut, (state) => {
+      state.subscriptions = {};
+    });
   },
 });
 
-export const { backfillMarkedComplete, rosterChangeQueued, rosterChangeSent } = rosterSlice.actions;
+/** Whether this person lets us see their presence (our roster item for them is `to` or `both`). */
+export function sharesPresenceWithUs(
+  roster: { subscriptions?: Record<string, RosterSubscription> },
+  jid: string,
+): boolean {
+  const subscription = roster.subscriptions?.[jid];
+  return subscription === 'to' || subscription === 'both';
+}
+
+export const {
+  backfillMarkedComplete,
+  rosterChangeQueued,
+  rosterChangeSent,
+  rosterFetched,
+  rosterItemsPushed,
+} = rosterSlice.actions;
 export default rosterSlice.reducer;

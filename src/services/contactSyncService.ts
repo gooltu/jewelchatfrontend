@@ -7,7 +7,6 @@ import { Contact as DeviceContact, addContactsChangeListener } from 'expo-contac
 import * as contactRepository from '@database/contactRepository';
 import * as contactLookupApi from '@gameserver/contactLookupApi';
 import * as chatService from './chatService';
-import * as profilePicService from './profilePicService';
 import { COUNTRY_CODE, getStoredDomain } from './authService';
 import type { Contact } from '@app-types/chat';
 import { store } from '@store/index';
@@ -329,7 +328,6 @@ export async function resolveContactOnTap(contact: Contact): Promise<ResolveCont
     jid,
     statusMsg: result.status,
   });
-  profilePicService.knownPersonChanged(jid);
 
   // This device's first-ever discovery that this phonebook contact is a
   // JewelChat user — the one moment to tell the XMPP server about the new

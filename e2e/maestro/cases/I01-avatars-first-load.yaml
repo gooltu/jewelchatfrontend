@@ -2,8 +2,9 @@
 # 14 crowd bots upload a picture each (256 px clean, 512 px and 768 px grainy,
 # about 3 KB to 900 KB), the app's avatar cache is wiped and the
 # app relaunched, then each bot and BOT1 (no picture, the control) send a
-# message. The 5 in the phonebook must show theirs within 15 s of their row;
-# the 9 strangers and BOT1 keep initials (the app never fetches a stranger's).
+# message. The 5 in the phonebook (the app subscribes to their presence and
+# they accept) must show theirs within 15 s of their row; the 9 strangers (no
+# subscription, so never fetched) and BOT1 keep initials.
 # Load times: bot.log and avatar-metrics.jsonl.
 appId: net.jewelchat.app
 name: I01

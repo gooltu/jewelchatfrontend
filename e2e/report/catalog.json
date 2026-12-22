@@ -1010,7 +1010,7 @@
     "ios"
    ],
    "title": "Fourteen profile pictures on an empty cache",
-   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. The 5 in the phonebook show their picture within 15 s; the 9 strangers keep initials, since the app only fetches the photos of people you know, and so does a 15th chat from a contact with no picture. Load times go to avatar-metrics.jsonl.",
+   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. The 5 in the phonebook show their picture within 15 s; the 9 strangers keep initials, since the app only fetches the photo of someone who shares their presence with it (roster subscription), and so does a 15th chat from a contact with no picture. Load times go to avatar-metrics.jsonl.",
    "edge": false,
    "flow": "maestro/cases/I01-avatars-first-load.yaml",
    "needs": "B01"

@@ -12,7 +12,6 @@ import { MSG_TYPE, type ChatMessage } from '../types/chat';
 
 // Multi-select's bulk Forward / Delete / Star in chatService, with every
 // module it talks to mocked. jest.mock calls are hoisted above the imports.
-jest.mock('./profilePicService', () => ({ knownPersonChanged: jest.fn() }));
 jest.mock('react-native-strophe', () => ({
   $msg: jest.fn(),
   $pres: jest.fn(),

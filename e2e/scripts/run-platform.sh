@@ -137,10 +137,11 @@ if [[ ${#CROWD_NAMES[@]} -ge 19 ]]; then
 fi
 
 # Avatar suite (I01-I04): the first AVATAR_COUNT crowd bots get a profile
-# picture; BOT1 never does (the no-picture control). The app only fetches the
-# photos of people you know, so the CROWD_CONTACTS phonebook bots must show
-# theirs (AVATAR_BOTS) and the rest, strangers, must keep initials
-# (AVATAR_STRANGERS).
+# picture; BOT1 never does (the no-picture control). The app only shows the
+# photo of someone who shares their presence with it (roster subscription
+# to/both). The CROWD_CONTACTS phonebook bots get there (the app subscribes,
+# the bot accepts), so they must show theirs (AVATAR_BOTS); the rest are
+# strangers with no subscription and must keep initials (AVATAR_STRANGERS).
 AVATAR_COUNT=14
 if [[ -n "$CROWD_SEED" ]]; then
   ENVS+=(-e "AVATAR_BOTS=$(join "${CROWD_NAMES[@]:0:$CROWD_CONTACTS}")"

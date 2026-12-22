@@ -15,7 +15,7 @@ import {
   type PickedMedia,
 } from '@media/mediaUploadService';
 import { putFileToSignedUrl } from '@media/s3Upload';
-import { getContactByJid } from '@database/contactRepository';
+import { sharesPresenceWithUs } from '../store/slices/rosterSlice';
 import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
 
 export type { ProfilePicVariant };
@@ -39,12 +39,11 @@ export type { ProfilePicVariant };
  * - Opening a chat or profile checks that person's photo at once
  *   (refreshProfilePic), so a photo you're looking at updates quickly.
  * - Your own upload or removal updates this device's cache directly.
- * - Only people you know get a photo: yourself, Team Jewel Chat, anyone in
- *   your phonebook, and anyone whose online status you can see (they
- *   accepted your presence subscription). This app only ever adds phonebook
- *   contacts to the roster, so the phonebook test covers the roster too.
- *   Everyone else (a stranger who messaged you, a group member you don't
- *   have) shows initials and costs no request or download.
+ * - Only people who share their presence with you get a photo: your roster
+ *   item for them is `to` or `both` (rosterSlice.subscriptions, from the XMPP
+ *   roster). They accept a subscription only from someone in their own
+ *   phonebook, so that also means they have you as a contact. Plus yourself
+ *   and Team Jewel Chat. Everyone else shows initials and costs no request.
  *
  * The index (userId + variant → version, file, checkedAt) is a JSON file in
  * the cache directory, so it survives relaunches. Files are named per
@@ -86,20 +85,10 @@ function userIdFromJid(jid: string | null): number | null {
   return Number.isFinite(userId) && userId > 0 ? userId : null;
 }
 
-/**
- * Whether this person's photo may be fetched and shown (see the header).
- * Presence counts because the server only sends it to someone the person
- * accepted; chatSlice drops it again when they leave the roster.
- */
-async function isKnownPerson(jid: string, userId: number): Promise<boolean> {
+/** Whether this person's photo may be fetched and shown (see the header). */
+function mayShowPhoto(jid: string, userId: number): boolean {
   if (userId === myUserId() || jid === WELCOME_CONTACT_JID) return true;
-  if (store.getState().chat?.presence?.entities?.[jid]) return true;
-  try {
-    const contact = await getContactByJid(jid);
-    return !!contact && (contact.IS_PHONEBOOK_CONTACT === 1 || !!contact.PHONEBOOK_CONTACT_NAME);
-  } catch {
-    return false;
-  }
+  return sharesPresenceWithUs(store.getState().roster, jid);
 }
 
 function entryKey(userId: number, variant: ProfilePicVariant): string {
@@ -266,8 +255,8 @@ function revalidate(userId: number, variant: ProfilePicVariant, force = false): 
  * when they have none (or nothing is cached and the check failed), so every
  * consumer's initials/placeholder fallback stays correct. Network only when
  * nothing usable is cached; a stale answer is returned at once and checked
- * in the background. Someone you don't know (isKnownPerson) always
- * answers undefined, with no network call.
+ * in the background. Someone who doesn't share their presence with us
+ * (mayShowPhoto) always answers undefined, with no network call.
  */
 export async function getProfilePicSource(
   jid: string | null,
@@ -275,7 +264,7 @@ export async function getProfilePicSource(
 ): Promise<ImageSourcePropType | undefined> {
   const userId = userIdFromJid(jid);
   if (userId === null || !jid) return undefined;
-  if (!(await isKnownPerson(jid, userId))) return undefined;
+  if (!mayShowPhoto(jid, userId)) return undefined;
   const key = entryKey(userId, variant);
   let entry = loadIndex()[key];
   if (!isUsable(entry)) {
@@ -296,13 +285,9 @@ export async function getProfilePicSource(
  * Views update through the change listeners.
  */
 export function refreshProfilePic(jid: string | null): void {
-  void refreshKnownProfilePic(jid);
-}
-
-async function refreshKnownProfilePic(jid: string | null): Promise<void> {
   const userId = userIdFromJid(jid);
   if (userId === null || !jid) return;
-  if (!(await isKnownPerson(jid, userId))) return;
+  if (!mayShowPhoto(jid, userId)) return;
   const index = loadIndex();
   const variants: ProfilePicVariant[] = index[entryKey(userId, 'full')]
     ? ['thumb', 'full']
@@ -320,18 +305,6 @@ export function subscribeProfilePicChanges(listener: (userId: number) => void): 
   return () => {
     listeners.delete(listener);
   };
-}
-
-/**
- * Whether we may show this person's photo just changed (see isKnownPerson):
- * a chat was matched to a phonebook entry, or they joined or left the
- * phonebook or roster. Views showing them check again, so a row first drawn
- * as a stranger gets the photo without being remounted, and one who left the
- * phonebook goes back to initials. Costs nothing for a view not showing them.
- */
-export function knownPersonChanged(jid: string | null): void {
-  const userId = userIdFromJid(jid);
-  if (userId !== null) notify(userId);
 }
 
 /** The user id a jid's photo is cached under (for matching change notifications), or null. */

@@ -32,7 +32,7 @@ access to the database, the chat server, and the game server — screens never i
 | Own profile-pic upload + any user's resolved/cached avatar source | `services/profilePicService.ts`, consumed via `hooks/useAvatarSource.ts` |
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
 | XMPP roster + presence-subscription protocol (add/subscribe/accept/reject) | `chatserver/roster.ts`, orchestrated only via `services/chatService.ts` |
-| One-time roster/presence backfill "already ran" flag + queued roster adds/removes from the phonebook sync (persisted) | `store/slices/rosterSlice.ts` |
+| One-time roster/presence backfill "already ran" flag + queued roster adds/removes from the phonebook sync + our roster's subscription states (persisted) | `store/slices/rosterSlice.ts` |
 | Gift-task catalog (paginated `/getGiftTasks`) + per-gift jewel-requirement cache (not persisted); per-cycle target level + redeem | `store/slices/giftTasksSlice.ts`, fetched/redeemed only via `services/gameService.ts`; level record is per-mount local state in `hooks/useGiftTaskLevel.ts` |
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
 | Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
@@ -173,12 +173,16 @@ download) with an index (`index.json`: userId + variant → version, file, check
   subscribes to. One check per user + variant runs at a time, however many rows show them.
 - A first run with no index deletes the files of the old hourly-bucket scheme.
 
-**Only people you know.** A photo is fetched and shown only for yourself, Team Jewel Chat, a
-phonebook contact (`IS_PHONEBOOK_CONTACT = 1` or a phonebook name on the JID row), or someone whose
-presence you receive (`chatSlice` presence, which the server only sends once they accepted you).
-The roster only ever holds phonebook contacts, so that covers it. Anyone else (a stranger who
-messaged you, a group member not in your phonebook) shows initials and costs no request
-(`isKnownPerson`). `useAvatarSource` re-resolves when that person's presence first arrives.
+**Only people who share their presence with you.** A photo is fetched and shown only for yourself,
+Team Jewel Chat, and someone whose roster item is `to` or `both` (`rosterSlice.subscriptions`,
+`sharesPresenceWithUs`). They accept a subscription only from a number in their own phonebook, so
+that also means they have you as a contact. Anyone else (a stranger who messaged you, a group member,
+a phonebook contact who hasn't accepted yet) shows initials and costs no request (`mayShowPhoto`).
+`chatService.syncRosterSubscriptions` fetches the roster on every `connected`, and roster pushes
+(`stropheEvents`, answered and accepted only from our own account) keep it current; the state is
+persisted so cached photos show offline, and cleared on sign-out. `useAvatarSource` re-resolves when
+that person's subscription changes. This is enforced in the app only: `/getProfilePicDownloadUrl`
+still serves any signed-in user.
 
 Other devices see a new or removed photo within a day, or as soon as they open that person's chat.
 Why: the hourly re-download of full-size photos made data transfer out the bulk of the S3 bill.
@@ -225,8 +229,9 @@ comment) now also roster-adds them and sends a presence-subscribe request
 shapes (`jabber:iq:roster` add, RFC 6121 `subscribe`/`subscribed`/`unsubscribed` presence types) are
 confirmed against this exact server via the reference `ChatServerConf/xmpp/strophe.roster.js`
 implementation — `roster.ts`'s header comment cites it directly. Deliberately narrow: no roster
-versioning (XEP-237), no full roster fetch — the local `Contact` table is already this app's source
-of truth for "who do we know." The only removal is the phonebook sync's (see "Phonebook sync").
+versioning (XEP-237). The local `Contact` table is still the source of truth for "who do we know";
+the roster is fetched on each connect only for its subscription states, which decide whose profile
+picture is shown (see "Profile pictures"). The only removal is the phonebook sync's (see "Phonebook sync").
 
 Incoming subscribe requests are only auto-accepted if the sender's phone number (resolved from
 their JID's userid via `downloadContactById`) is in our own phonebook (`contactRepository.

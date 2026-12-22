@@ -45,6 +45,7 @@ import {
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
 import { recordGroupExit } from './groupLeave';
+import { isGenuineRosterPush, readRosterItems, sendRosterPushResult, type RosterItem } from './roster';
 import {
   firstChildByTagName,
   firstChildByTagNameNs,
@@ -73,6 +74,8 @@ export interface StropheEventCallbacks {
   onGroupRosterChanged?: (groupJid: string) => void;
   onPresenceChanged?: (jid: string, isOnline: boolean) => void;
   onSubscriptionRequest?: (fromJid: string) => void;
+  /** A roster push: the server changed these items (a subscription accepted, cancelled, or removed). */
+  onRosterPush?: (items: RosterItem[]) => void;
 }
 
 /**
@@ -138,7 +141,26 @@ export function registerStanzaHandlers(
     null,
   );
 
-  return [messageHandler, presenceHandler];
+  // Roster pushes (RFC 6121 §2.1.6): every change to our roster, e.g. a
+  // contact accepting our subscription. Answered, and ignored unless they
+  // come from our own account.
+  const rosterPushHandler = connection.addHandler(
+    (stanza) => {
+      if (isGenuineRosterPush(stanza, myJid)) {
+        sendRosterPushResult(connection, stanza);
+        const items = readRosterItems(stanza);
+        if (items.length > 0) callbacks.onRosterPush?.(items);
+      }
+      return true;
+    },
+    Strophe.NS.ROSTER,
+    'iq',
+    'set',
+    null,
+    null,
+  );
+
+  return [messageHandler, presenceHandler, rosterPushHandler];
 }
 
 /**

@@ -79,7 +79,6 @@ import * as timeSyncService from './timeSyncService';
 import * as catchUpCheckpoint from './catchUpCheckpoint';
 import * as chatSyncTracker from './chatSyncTracker';
 import * as pushService from './pushService';
-import { knownPersonChanged } from './profilePicService';
 import { store } from '../store';
 import {
   activeConversationSet,
@@ -94,6 +93,8 @@ import {
   backfillMarkedComplete,
   rosterChangeQueued,
   rosterChangeSent,
+  rosterFetched,
+  rosterItemsPushed,
   type RosterChange,
 } from '../store/slices/rosterSlice';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
@@ -203,6 +204,9 @@ function registerStanzaHandlersForSession(myJid: string): void {
     onSubscriptionRequest: (fromJid) => {
       void handleIncomingSubscriptionRequest(fromJid);
     },
+    onRosterPush: (items) => {
+      store.dispatch(rosterItemsPushed(items));
+    },
   });
 }
 
@@ -255,7 +259,6 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
         jid: fromJid,
         statusMsg: result.status,
       });
-      knownPersonChanged(fromJid);
     }
   } catch (error) {
     if (__DEV__) console.log('[chatService] handleIncomingSubscriptionRequest failed:', error);
@@ -287,10 +290,7 @@ export function addToRosterAndSubscribe(jid: string, name?: string): void {
  */
 export function queueRosterChanges(changes: { jid: string; change: RosterChange }[]): void {
   if (changes.length === 0) return;
-  for (const change of changes) {
-    store.dispatch(rosterChangeQueued(change));
-    knownPersonChanged(change.jid);
-  }
+  for (const change of changes) store.dispatch(rosterChangeQueued(change));
   flushRosterChanges();
 }
 
@@ -370,6 +370,21 @@ export async function resolveSenderIfBare(jid: string): Promise<void> {
 }
 
 /**
+ * Fetches our roster's subscription states on each connect (pushes keep them
+ * current while connected). profilePicService shows a photo only for someone
+ * whose item is `to`/`both`. A failure keeps the last known states.
+ */
+async function syncRosterSubscriptions(): Promise<void> {
+  const connection = getConnection();
+  if (!connection || !isConnected()) return;
+  try {
+    store.dispatch(rosterFetched(await roster.fetchRoster(connection)));
+  } catch (error) {
+    if (__DEV__) console.log('[chatService] syncRosterSubscriptions failed:', error);
+  }
+}
+
+/**
  * Retries every 1:1 sender whose lookup failed when their message arrived
  * (getUnresolvedChatJids), on each connect. One at a time: a backlog is
  * usually short, and it keeps a reconnect from firing a burst of requests.
@@ -433,7 +448,6 @@ async function resolveUnknownSenderOnce(jid: string): Promise<void> {
       }
     }
     notifyRoom(jid);
-    knownPersonChanged(jid);
   } catch (error) {
     if (__DEV__) console.log('[chatService] resolveUnknownSender failed:', error);
   }
@@ -556,6 +570,7 @@ export function connect(jid: string, password: string): void {
           );
         }
         void backfillRosterSubscriptions();
+        void syncRosterSubscriptions();
         void resolveUnresolvedSenders();
         flushRosterChanges();
         // Send the read markers a chat opened while offline held back.
