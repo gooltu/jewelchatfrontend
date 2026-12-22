@@ -4,6 +4,7 @@ import { Strophe } from 'react-native-strophe';
 import { store } from '../store';
 import { getProfilePicUploadUrl } from '@gameserver/getProfilePicUploadUrlApi';
 import { getProfilePicDownloadUrl } from '@gameserver/getProfilePicDownloadUrlApi';
+import { deleteProfilePic } from '@gameserver/deleteProfilePicApi';
 import { prepareImageForUpload, type PickedMedia } from '@media/mediaUploadService';
 import { putFileToSignedUrl } from '@media/s3Upload';
 
@@ -27,6 +28,13 @@ const CACHE_BUCKET_MS = 60 * 60 * 1000; // 1 hour — stale-photo tolerance for 
 
 /** In-memory only — resets on relaunch, which just falls back to the hourly bucket (self-corrects within the hour). */
 let myProfilePicVersionOverride: number | null = null;
+
+/**
+ * In-memory only, like the override above: set once you remove your photo,
+ * so your own avatar resolves to "none" without a network call until you
+ * upload again. On relaunch the download simply fails (the S3 object is gone).
+ */
+let removedProfilePicUserId: number | null = null;
 
 function myUserId(): number | null {
   const userId = Number(store.getState().auth.userId);
@@ -62,11 +70,11 @@ function fileExists(file: File): boolean {
   }
 }
 
-/** Each new bucket mints a new filename, so without this, every hourly rollover (or self re-upload) would leave the previous bucket's file behind forever. */
-function evictOtherCacheFilesFor(userId: number, keepFile: File): void {
+/** Each new bucket mints a new filename, so without this, every hourly rollover (or self re-upload) would leave the previous bucket's file behind forever. Pass `null` to evict every cached file for the user. */
+function evictOtherCacheFilesFor(userId: number, keepFile: File | null): void {
   const prefix = `profile-${userId}-`;
   for (const entry of profilePicCacheDir().list()) {
-    if (entry instanceof File && entry.name !== keepFile.name && entry.name.startsWith(prefix)) {
+    if (entry instanceof File && entry.name !== keepFile?.name && entry.name.startsWith(prefix)) {
       try {
         entry.delete();
       } catch {
@@ -92,6 +100,7 @@ export async function getProfilePicSource(jid: string | null): Promise<ImageSour
   const userId = Number(Strophe.getNodeFromJid(jid));
   if (!Number.isFinite(userId)) return undefined;
   const isSelf = userId === myUserId();
+  if (isSelf && removedProfilePicUserId === userId) return undefined;
 
   const cacheFile = cacheFileFor(userId, bucketFor(userId, isSelf));
   if (fileExists(cacheFile)) {
@@ -141,4 +150,19 @@ export async function uploadMyProfilePic(asset: PickedMedia): Promise<void> {
     evictOtherCacheFilesFor(userId, cacheFile);
   }
   myProfilePicVersionOverride = newBucket;
+  removedProfilePicUserId = null;
+}
+
+/**
+ * Deletes your own photo on the server, then drops your locally cached copy so
+ * every avatar of yours falls back to the blank placeholder/initials at once.
+ * Other users' devices keep their cached copy until their hourly bucket rolls.
+ */
+export async function removeMyProfilePic(): Promise<void> {
+  await deleteProfilePic();
+  const userId = myUserId();
+  if (userId === null) return;
+  evictOtherCacheFilesFor(userId, null);
+  myProfilePicVersionOverride = null;
+  removedProfilePicUserId = userId;
 }

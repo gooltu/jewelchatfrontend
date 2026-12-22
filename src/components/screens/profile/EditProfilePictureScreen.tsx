@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import { User } from 'lucide-react-native';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -8,6 +8,7 @@ import {
   useThemeColors,
   type ThemeColors,
   ButtonPrimary,
+  ButtonGhost,
   Toast,
   spacing,
 } from '@components/design-system';
@@ -30,6 +31,7 @@ export function EditProfilePictureScreen({ navigation }: RootScreenProps<'EditPr
   const styles = useStyles(makeStyles);
   const colors = useThemeColors();
   const myJid = useAppSelector((state) => state.auth.jid);
+  // True while uploading or removing — both show the spinner and lock the buttons.
   const [uploading, setUploading] = useState(false);
   const [toast, setToast] = useState<{ variant: 'success' | 'warning'; message: string } | null>(null);
   // Bumped on successful upload to force useAvatarSource to re-resolve —
@@ -78,6 +80,27 @@ export function EditProfilePictureScreen({ navigation }: RootScreenProps<'EditPr
     }
   };
 
+  const removePhoto = async () => {
+    setUploading(true);
+    try {
+      await profilePicService.removeMyProfilePic();
+      setRefreshKey((key) => key + 1);
+      setToast({ variant: 'success', message: 'Profile picture removed.' });
+    } catch (error) {
+      if (__DEV__) console.log('[EditProfilePictureScreen] remove failed:', error);
+      setToast({ variant: 'warning', message: "Couldn't remove your photo — try again." });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    Alert.alert('Remove profile picture?', 'Your profile will show a blank picture.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => void removePhoto() },
+    ]);
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <View style={styles.content}>
@@ -96,7 +119,22 @@ export function EditProfilePictureScreen({ navigation }: RootScreenProps<'EditPr
           ) : null}
         </View>
 
-        <ButtonPrimary label="Change Photo" onPress={() => void handleChangePhoto()} disabled={uploading} />
+        <View style={styles.actions}>
+          <ButtonPrimary
+            testID="edit-profile-picture.change"
+            label="Change Photo"
+            onPress={() => void handleChangePhoto()}
+            disabled={uploading}
+          />
+          {avatarSource ? (
+            <ButtonGhost
+              testID="edit-profile-picture.remove"
+              label="Remove Photo"
+              onPress={handleRemovePhoto}
+              disabled={uploading}
+            />
+          ) : null}
+        </View>
       </View>
 
       {toast ? (
@@ -112,6 +150,7 @@ const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
     content: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.xl, padding: spacing.xl },
+    actions: { alignSelf: 'stretch', gap: spacing.md },
     avatarWrap: { width: AVATAR_SIZE, height: AVATAR_SIZE },
     avatarImage: {
       width: AVATAR_SIZE,

@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useState } from 'react';
 import { Edit3, MoreVertical, Search } from 'lucide-react-native';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   useStyles,
   type ThemeColors,
@@ -29,7 +31,7 @@ import { useWalletCounts } from '@hooks/useWalletCounts';
 import { useAppSelector } from '@store/hooks';
 import { presenceSelectors } from '@store/slices/chatSlice';
 import * as chatService from '@services/chatService';
-import type { ChatScreenProps, AppStackOptions } from '@navigation/types';
+import type { ChatScreenProps, AppStackOptions, RootStackParamList } from '@navigation/types';
 import type { Conversation } from '@app-types/chat';
 import { conversationDisplayName } from '../../../utils/contactDisplay';
 
@@ -256,6 +258,9 @@ export function ChatListRow({
   testID?: string;
 }) {
   const avatarSource = useAvatarSource(conversation.JID);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const displayName = conversationDisplayName(conversation);
+  const viewableAvatarJid = avatarSource ? conversation.JID : null;
   // Group presence isn't a single-person concept (same scope ChatDetailScreen
   // draws) — only look it up for 1:1 rows.
   const presenceEntry = useAppSelector((state) =>
@@ -279,7 +284,7 @@ export function ChatListRow({
       <View pointerEvents="none">
         <ChatListItem
           testID={testID}
-          name={conversationDisplayName(conversation)}
+          name={displayName}
           snippet={conversation.MSG_TEXT ?? ''}
           timestamp={formatTimestamp(conversation.LAST_MSG_CREATED_TIME)}
           avatarSource={avatarSource}
@@ -288,13 +293,27 @@ export function ChatListRow({
           unreadCount={conversation.UNREAD_COUNT}
         />
       </View>
-      {/* E2E only: ChatListItem's avatar has no testID of its own, so this
-          transparent box over it says which one is showing: `.avatar.image`
-          once the picture is on disk (profilePicService downloads it before
-          handing a source over), `.avatar.initials` otherwise. */}
-      {testID ? (
+      {/* ChatListItem's avatar has no tap handler or testID of its own, so
+          this transparent box over it does both. With a picture on disk
+          (profilePicService downloads it before handing a source over) it is
+          `.avatar.image` and a tap opens the picture full size; a long-press
+          still opens the conversation actions. Without one it is the
+          inert `.avatar.initials` marker and the tap opens the chat. */}
+      {viewableAvatarJid ? (
+        <Pressable
+          testID={subTestID(testID, 'avatar.image')}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={`Profile picture of ${displayName}`}
+          onPress={() =>
+            navigation.navigate('MediaViewer', { kind: 'avatar', jid: viewableAvatarJid, title: displayName })
+          }
+          onLongPress={onLongPress}
+          delayLongPress={350}
+          style={rowStyles.avatarMarker}
+        />
+      ) : testID ? (
         <View
-          testID={subTestID(testID, avatarSource ? 'avatar.image' : 'avatar.initials')}
+          testID={subTestID(testID, 'avatar.initials')}
           collapsable={false}
           pointerEvents="none"
           style={rowStyles.avatarMarker}

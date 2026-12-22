@@ -75,10 +75,15 @@ export type RootStackParamList = {
    * resolved URI — durable/serializable as a route param; the viewer
    * resolves it itself via useViewedMediaUri; opening it is what downloads
    * a received photo/video.
+   *
+   * `avatar` shows a user's profile picture full size (tap on a chat-list
+   * row's avatar): `jid` is resolved through useAvatarSource's cache, never
+   * the media download path, so it is never saved to the gallery.
    */
   MediaViewer:
     | { kind: 'image'; key: string }
-    | { kind: 'video'; key: string; thumbnailKey: string | null };
+    | { kind: 'video'; key: string; thumbnailKey: string | null }
+    | { kind: 'avatar'; jid: string; title: string };
   /** One message (long-press → Forward) or a multi-select; forwarded in
    * chat order whatever order they're listed in. */
   ForwardMessage: { messages: ChatMessage[] };

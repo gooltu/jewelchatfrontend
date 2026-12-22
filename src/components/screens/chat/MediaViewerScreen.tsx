@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import { X } from 'lucide-react-native';
-import { ActivityIndicator, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -11,8 +18,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useStyles, type ThemeColors, spacing } from '@components/design-system';
+import { useStyles, type ThemeColors, spacing, typography } from '@components/design-system';
 import { useViewedMediaUri } from '@hooks/useViewedMediaUri';
+import { useAvatarSource } from '@hooks/useAvatarSource';
 import type { RootScreenProps } from '@navigation/types';
 
 const MAX_SCALE = 4;
@@ -25,6 +33,7 @@ const DISMISS_THRESHOLD = 120;
  * (durable/serializable). Opening this screen is what downloads a received
  * photo/video (useViewedMediaUri); bubbles never download them on their
  * own. Video never autoplays inline in the message list, only here.
+ * `avatar` reuses the image viewer for a profile picture.
  */
 export function MediaViewerScreen({ route, navigation }: RootScreenProps<'MediaViewer'>) {
   const { params } = route;
@@ -33,24 +42,53 @@ export function MediaViewerScreen({ route, navigation }: RootScreenProps<'MediaV
   return (
     <View style={styles.container}>
       {params.kind === 'image' ? (
-        <ImageViewer mediaKey={params.key} onDismiss={navigation.goBack} />
+        <MediaImageViewer mediaKey={params.key} onDismiss={navigation.goBack} />
+      ) : params.kind === 'avatar' ? (
+        <AvatarImageViewer jid={params.jid} onDismiss={navigation.goBack} />
       ) : (
         <VideoViewer mediaKey={params.key} onDismiss={navigation.goBack} />
       )}
-      <SafeAreaView style={styles.closeWrap} edges={['top']}>
-        <Pressable onPress={navigation.goBack} hitSlop={12} style={styles.closeButton}>
+      <SafeAreaView style={styles.topBar} edges={['top']} pointerEvents="box-none">
+        <Pressable
+          testID="media-viewer.close"
+          onPress={navigation.goBack}
+          hitSlop={12}
+          style={styles.closeButton}
+        >
           <X size={24} strokeWidth={2} color="#FFFFFF" />
         </Pressable>
+        {params.kind === 'avatar' ? (
+          <Text testID="media-viewer.title" style={styles.title} numberOfLines={1}>
+            {params.title}
+          </Text>
+        ) : null}
       </SafeAreaView>
     </View>
   );
 }
 
+function MediaImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
+  const uri = useViewedMediaUri(mediaKey, 'image');
+  return <ImageViewer uri={uri} onDismiss={onDismiss} />;
+}
+
+/** The row only offers this once the photo is cached, so it normally resolves at once from disk. */
+function AvatarImageViewer({ jid, onDismiss }: { jid: string; onDismiss: () => void }) {
+  const source = useAvatarSource(jid);
+  const uri = source && typeof source === 'object' && 'uri' in source ? source.uri : undefined;
+  return <ImageViewer uri={uri ?? null} onDismiss={onDismiss} />;
+}
+
 /** Pinch-to-zoom + pan-while-zoomed, swipe-down-to-dismiss when at rest (scale ~1). */
-function ImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
+function ImageViewer({
+  uri,
+  onDismiss,
+}: {
+  uri: string | null | undefined;
+  onDismiss: () => void;
+}) {
   const styles = useStyles(makeStyles);
   const { width, height } = useWindowDimensions();
-  const uri = useViewedMediaUri(mediaKey, 'image');
 
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -163,7 +201,15 @@ const makeStyles = (_colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: '#000000' },
     flexFill: { flex: 1 },
-    closeWrap: { position: 'absolute', top: 0, left: 0 },
+    topBar: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    title: { ...typography.headlineMd, flex: 1, color: '#FFFFFF', marginRight: spacing.md },
     closeButton: {
       margin: spacing.sm,
       width: 40,

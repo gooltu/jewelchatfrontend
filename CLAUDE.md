@@ -159,9 +159,19 @@ hour; your *own* just-uploaded photo instead keys off an in-memory-only override
 time, so you see your own update instantly without waiting for the bucket to roll over (resets to
 the normal hourly behavior on app relaunch — an accepted, self-correcting rough edge).
 
+Removing your photo (`removeMyProfilePic`, "Remove Photo" on `EditProfilePictureScreen`, shown only
+when you have one) calls `POST /deleteProfilePic`. The server has no `s3:DeleteObject`, so it overwrites the fixed
+key with an empty object, and `/getProfilePicDownloadUrl` HEADs the key first and answers
+`{error: true}` for a missing or empty one. Every avatar then falls back to initials/placeholder.
+The app also drops your cached file and marks your avatar removed in memory until the next upload.
+Other users' devices keep their cached copy until their hourly bucket rolls over.
+
 `hooks/useAvatarSource.ts` wraps `getProfilePicSource` for any screen that needs a bare
 `ImageSourcePropType` (`ChatListScreen` rows, `ChatDetailScreen`'s 1:1 header, `ProfileDetailScreen`,
-`EditProfilePictureScreen`); `components/shared/ContactAvatar.tsx` wraps the same hook for screens
+`EditProfilePictureScreen`); tapping a chat-list row's avatar, once its photo is on disk, opens
+it full size in `MediaViewerScreen` (`kind: 'avatar'`, resolved through `useAvatarSource`, so it is
+never saved to the gallery; long-press there still opens the conversation actions);
+`components/shared/ContactAvatar.tsx` wraps the same hook for screens
 that just want a drop-in circular avatar widget (`GroupInfoScreen`, `SelectContactScreen`,
 `SelectGroupMembersScreen`). `Contact.SMALL_IMAGE`/`IMAGE_PATH` are pre-existing, unrelated, still-
 unused legacy columns — this feature needs no SQLite persistence at all, `expo-image`'s own disk
@@ -457,7 +467,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
-- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, `.avatar.initials` otherwise: a transparent marker over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
+- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, which a tap opens in the viewer, `.avatar.initials` otherwise: a transparent box over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
   `group-info.member-sheet` (`.name`, `.phone`, `.remove`, `.make-owner`/`.remove-owner`, `.backdrop`).
@@ -467,6 +477,8 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   "Add" in add mode / "Next" when creating a group).
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
+- Profile picture: `edit-profile-picture.change`, `edit-profile-picture.remove`.
+- Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
