@@ -84,10 +84,16 @@ import {
   connectionStatusChanged,
   typingReceived,
   presenceReceived,
+  presenceCleared,
   type XmppConnectionStatus,
 } from '../store/slices/chatSlice';
 import { jewelPicked } from '../store/slices/gameSlice';
-import { backfillMarkedComplete } from '../store/slices/rosterSlice';
+import {
+  backfillMarkedComplete,
+  rosterChangeQueued,
+  rosterChangeSent,
+  type RosterChange,
+} from '../store/slices/rosterSlice';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { MAX_JEWEL_CAPACITY, sumPickableJewels } from '../types/game';
 import { sortInChatOrder } from '../utils/messageSelection';
@@ -265,6 +271,44 @@ export function addToRosterAndSubscribe(jid: string, name?: string): void {
   if (!connection || !isConnected()) return;
   roster.sendRosterAdd(connection, jid, name);
   roster.sendPresenceSubscribe(connection, jid);
+}
+
+/**
+ * Roster changes the phonebook sync decided on: a number deleted from the
+ * phonebook is removed from the roster, which cancels the presence
+ * subscription both ways (they stop seeing our presence, we stop seeing
+ * theirs); a number added back is re-added and re-subscribed. Unlike
+ * addToRosterAndSubscribe, these are queued (persisted, rosterSlice) and sent
+ * now if connected, else on the next `connected`, because a missed removal
+ * would leave a deleted contact watching our online status indefinitely.
+ */
+export function queueRosterChanges(changes: { jid: string; change: RosterChange }[]): void {
+  if (changes.length === 0) return;
+  for (const change of changes) store.dispatch(rosterChangeQueued(change));
+  flushRosterChanges();
+}
+
+/** Sends every queued roster change; a no-op while disconnected. */
+export function flushRosterChanges(): void {
+  const pending = store.getState().roster.pendingChanges ?? {};
+  for (const [jid, change] of Object.entries(pending)) {
+    const connection = getConnection();
+    if (!connection || !isConnected()) return;
+    try {
+      if (change.op === 'remove') {
+        roster.sendRosterRemove(connection, jid);
+        store.dispatch(presenceCleared(jid));
+      } else {
+        roster.sendRosterAdd(connection, jid, change.name);
+        roster.sendPresenceSubscribe(connection, jid);
+      }
+      store.dispatch(rosterChangeSent({ jid, change }));
+    } catch (error) {
+      // Strophe throws on a send over a socket that just closed: keep it queued.
+      if (__DEV__) console.log('[chatService] flushRosterChanges failed:', error);
+      return;
+    }
+  }
 }
 
 /**
@@ -490,6 +534,7 @@ export function connect(jid: string, password: string): void {
           );
         }
         void backfillRosterSubscriptions();
+        flushRosterChanges();
         // Send the read markers a chat opened while offline held back.
         const activeJid = store.getState().chat.activeConversationJid;
         if (activeJid) void markConversationRead(activeJid);

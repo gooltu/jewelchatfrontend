@@ -18,10 +18,14 @@ jest.mock('expo-contacts', () => ({
 }));
 jest.mock('@database/contactRepository', () => ({
   getPhonebookEntries: jest.fn(async () => []),
-  applyPhonebookChanges: jest.fn(async () => undefined),
+  applyPhonebookChanges: jest.fn(async () => ({ removedJids: [], restored: [] })),
 }));
 jest.mock('@gameserver/contactLookupApi', () => ({}));
-jest.mock('./chatService', () => ({ notifyAllRooms: jest.fn(), whenChatSynced: jest.fn(async () => undefined) }));
+jest.mock('./chatService', () => ({
+  notifyAllRooms: jest.fn(),
+  queueRosterChanges: jest.fn(),
+  whenChatSynced: jest.fn(async () => undefined),
+}));
 jest.mock('./authService', () => ({ COUNTRY_CODE: '91', getStoredDomain: jest.fn() }));
 const mockConsent = { contactsDisclosureAccepted: true };
 jest.mock('@store/index', () => ({
@@ -95,6 +99,22 @@ describe('syncPhonebook', () => {
       ],
       removedNumbers: [919000000003],
     });
+  });
+
+  it('takes a deleted JewelChat contact off the roster, and puts a re-added one back', async () => {
+    getPhonebookEntries.mockResolvedValueOnce([{ contactNumber: 919000000003, phonebookName: 'Gone' }]);
+    getContactsAsync.mockResolvedValueOnce(phonebook({ name: 'Back', numbers: ['9000000005'] }));
+    applyChanges.mockResolvedValueOnce({
+      removedJids: ['3@jewelchat.net'],
+      restored: [{ jid: '5@jewelchat.net', name: 'Back' }],
+    });
+
+    await syncPhonebook();
+
+    expect(chatService.queueRosterChanges).toHaveBeenCalledWith([
+      { jid: '3@jewelchat.net', change: { op: 'remove' } },
+      { jid: '5@jewelchat.net', change: { op: 'add', name: 'Back' } },
+    ]);
   });
 
   it('does no writes and no refresh when nothing changed', async () => {

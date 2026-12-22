@@ -110,6 +110,10 @@ const chatSlice = createSlice({
           : action.payload.timestamp,
       });
     },
+    /** We no longer share presence with this JID (removed from the roster). */
+    presenceCleared(state, action: PayloadAction<string>) {
+      presenceAdapter.removeOne(state.presence, action.payload);
+    },
     /**
      * Called on app backgrounding (see useAppState.ts). connectionStatus/
      * activeConversationJid/typing are all stale the instant the app
@@ -135,6 +139,7 @@ export const {
   draftChanged,
   draftCleared,
   presenceReceived,
+  presenceCleared,
   chatSessionReset,
 } = chatSlice.actions;
 

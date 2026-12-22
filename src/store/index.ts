@@ -113,10 +113,12 @@ const persistConfig = {
   //    flow wired up yet — see childrenSlice.ts/inviteesSlice.ts) for
   //    achievements 1 and 3-17's current_value. Persisted so whatever gets
   //    populated into them later survives a relaunch, same as `game`.
-  //  - `roster` holds a single persisted boolean (backfillComplete) gating
+  //  - `roster` holds a persisted boolean (backfillComplete) gating
   //    chatService.backfillRosterSubscriptions — must survive relaunch, or
   //    the one-time roster/presence-subscription backfill would re-run
-  //    (harmlessly, but needlessly) on every cold launch forever.
+  //    (harmlessly, but needlessly) on every cold launch forever — and the
+  //    roster adds/removes the phonebook sync queued while offline
+  //    (pendingChanges), so a removal isn't lost to an app kill.
   //  - `consent` records accepted in-app disclosures (the contacts
   //    prominent disclosure). It must survive relaunch so the user isn't
   //    asked again on every contact-picker visit.

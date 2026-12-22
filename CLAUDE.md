@@ -32,7 +32,7 @@ access to the database, the chat server, and the game server — screens never i
 | Own profile-pic upload + any user's resolved/cached avatar source | `services/profilePicService.ts`, consumed via `hooks/useAvatarSource.ts` |
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
 | XMPP roster + presence-subscription protocol (add/subscribe/accept/reject) | `chatserver/roster.ts`, orchestrated only via `services/chatService.ts` |
-| One-time roster/presence backfill "already ran" flag (persisted) | `store/slices/rosterSlice.ts` |
+| One-time roster/presence backfill "already ran" flag + queued roster adds/removes from the phonebook sync (persisted) | `store/slices/rosterSlice.ts` |
 | Gift-task catalog (paginated `/getGiftTasks`) + per-gift jewel-requirement cache (not persisted); per-cycle target level + redeem | `store/slices/giftTasksSlice.ts`, fetched/redeemed only via `services/gameService.ts`; level record is per-mount local state in `hooks/useGiftTaskLevel.ts` |
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
 | Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
@@ -201,6 +201,13 @@ every 6 h unless a change was seen; each waits for `whenChatSynced()`. The throt
 every cold launch syncs once. Incoming roster subscriptions are auto-accepted only for rows with
 `IS_PHONEBOOK_CONTACT = 1`.
 
+The roster follows the phonebook. `applyPhonebookChanges` returns the JewelChat users (rows with a
+JID) that left the phonebook and the ones that came back (not blocked). `chatService.queueRosterChanges`
+sends a roster remove (`subscription="remove"`, which cancels presence both ways, so a deleted
+contact stops seeing our online status) or a re-add + subscribe. Changes are queued in
+`rosterSlice.pendingChanges` (persisted, latest per JID wins) and flushed now or on the next
+`connected`.
+
 ## Roster & presence
 
 Tapping a phonebook contact who turns out to be a JewelChat user (`contactSyncService.
@@ -210,8 +217,8 @@ comment) now also roster-adds them and sends a presence-subscribe request
 shapes (`jabber:iq:roster` add, RFC 6121 `subscribe`/`subscribed`/`unsubscribed` presence types) are
 confirmed against this exact server via the reference `ChatServerConf/xmpp/strophe.roster.js`
 implementation — `roster.ts`'s header comment cites it directly. Deliberately narrow: no roster
-versioning (XEP-237), no full roster fetch, no remove/unsubscribe — the local `Contact` table is
-already this app's source of truth for "who do we know."
+versioning (XEP-237), no full roster fetch — the local `Contact` table is already this app's source
+of truth for "who do we know." The only removal is the phonebook sync's (see "Phonebook sync").
 
 Incoming subscribe requests are only auto-accepted if the sender's phone number (resolved from
 their JID's userid via `downloadContactById`) is in our own phonebook (`contactRepository.

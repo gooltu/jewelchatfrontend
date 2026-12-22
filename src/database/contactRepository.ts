@@ -172,6 +172,17 @@ export interface PhonebookEntry {
   phonebookName: string;
 }
 
+/**
+ * What a phonebook change means for the XMPP roster, for
+ * chatService.queueRosterChanges: JewelChat users no longer in the phonebook
+ * (remove from the roster, so they stop seeing our presence), and ones back in
+ * it (add and subscribe again).
+ */
+export interface PhonebookRosterEffects {
+  removedJids: string[];
+  restored: { jid: string; name: string }[];
+}
+
 /** Every number currently marked as in the phonebook, with its stored name. */
 export async function getPhonebookEntries(): Promise<PhonebookEntry[]> {
   const db = await getDatabase();
@@ -199,11 +210,20 @@ export async function getPhonebookEntries(): Promise<PhonebookEntry[]> {
 export async function applyPhonebookChanges(changes: {
   upserts: PhonebookEntry[];
   removedNumbers: number[];
-}): Promise<void> {
-  if (changes.upserts.length === 0 && changes.removedNumbers.length === 0) return;
+}): Promise<PhonebookRosterEffects> {
+  const effects: PhonebookRosterEffects = { removedJids: [], restored: [] };
+  if (changes.upserts.length === 0 && changes.removedNumbers.length === 0) return effects;
   const db = await getDatabase();
+  const resolvedRow = async (contactNumber: number) =>
+    (
+      await db.getAllAsync<{ JID: string | null; IS_PHONEBOOK_CONTACT: number | null; IS_BLOCKED: number | null }>(
+        'SELECT JID, IS_PHONEBOOK_CONTACT, IS_BLOCKED FROM Contact WHERE CONTACT_NUMBER = ?;',
+        [contactNumber],
+      )
+    )[0];
   await db.withTransactionAsync(async () => {
     for (const entry of changes.upserts) {
+      const before = await resolvedRow(entry.contactNumber);
       await db.runAsync(
         `INSERT INTO Contact (CONTACT_NUMBER, PHONEBOOK_CONTACT_NAME, IS_PHONEBOOK_CONTACT)
         VALUES (?, ?, 1)
@@ -212,8 +232,14 @@ export async function applyPhonebookChanges(changes: {
           IS_PHONEBOOK_CONTACT = 1;`,
         [entry.contactNumber, entry.phonebookName],
       );
+      // A JewelChat user becoming a phonebook contact again (deleted and
+      // re-added, or a stranger saved to the phonebook) shares presence again.
+      if (before?.JID && before.IS_PHONEBOOK_CONTACT !== 1 && before.IS_BLOCKED !== 1) {
+        effects.restored.push({ jid: before.JID, name: entry.phonebookName });
+      }
     }
     for (const contactNumber of changes.removedNumbers) {
+      const before = await resolvedRow(contactNumber);
       await db.runAsync(
         `DELETE FROM Contact WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1
           AND JID IS NULL AND LAST_MSG_CREATED_TIME IS NULL;`,
@@ -227,8 +253,11 @@ export async function applyPhonebookChanges(changes: {
         WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1;`,
         [contactNumber],
       );
+      // Only a row with a JID can be on the roster (rows without one are deleted above).
+      if (before?.JID && before.IS_PHONEBOOK_CONTACT === 1) effects.removedJids.push(before.JID);
     }
   });
+  return effects;
 }
 
 /**

@@ -177,8 +177,12 @@ async function reconcilePhonebook(): Promise<void> {
     : [];
 
   if (upserts.length === 0 && removedNumbers.length === 0) return;
-  await contactRepository.applyPhonebookChanges({ upserts, removedNumbers });
+  const roster = await contactRepository.applyPhonebookChanges({ upserts, removedNumbers });
   chatService.notifyAllRooms();
+  chatService.queueRosterChanges([
+    ...roster.removedJids.map((jid) => ({ jid, change: { op: 'remove' as const } })),
+    ...roster.restored.map(({ jid, name }) => ({ jid, change: { op: 'add' as const, name } })),
+  ]);
 }
 
 /** At most one automatic sync per this interval on return to the foreground. */
