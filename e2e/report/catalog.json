@@ -1223,6 +1223,17 @@
    "needs": "X13"
   },
   {
+   "id": "X15",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Blocking hides both profile photos; unblocking brings them back",
+   "description": "Each app sets a profile photo through its gallery picker, and each chat list shows the other's. The emulator blocks the simulator from the chat's menu: the roster remove cancels the presence subscription both ways, so both chat lists drop to initials. Unblocking from Settings › Blocked contacts re-subscribes, the simulator's app accepts (the emulator is in its phonebook), and both photos come back within a minute.",
+   "edge": false
+  },
+  {
    "id": "P01",
    "suite": "weekly",
    "tier": "weekly",

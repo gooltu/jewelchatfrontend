@@ -68,6 +68,7 @@ export type RootStackParamList = {
   Factory: undefined;
   Referrals: undefined;
   Settings: undefined;
+  BlockedContacts: undefined;
   EditProfilePicture: undefined;
   /**
    * `key`/`thumbnailKey` are this app's own S3 keys (or a still-local

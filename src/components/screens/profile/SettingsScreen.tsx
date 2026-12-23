@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, Images, MessageSquareText, Phone, ShieldCheck, Trash2, User } from 'lucide-react-native';
+import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ShieldCheck, Trash2, User } from 'lucide-react-native';
 import type { LucideIcon, LucideProps } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import { useAppDispatch, useAppSelector } from '@store/hooks';
 import { setThemeMode, type ThemeMode } from '@store/slices/themeSlice';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { useAutoSave, type AutoSaveState } from '@hooks/useAutoSave';
+import { useBlockedContacts } from '@hooks/useBlockedContacts';
 import * as authService from '@services/authService';
 import * as mediaVisibilityService from '@services/mediaVisibilityService';
 import { formatPhoneNumber } from '../../../utils/contactDisplay';
@@ -52,6 +53,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const userIdStr = useAppSelector((state) => state.auth.userId);
   const displayName = useAppSelector((state) => state.auth.displayName);
   const saveToGallery = useAppSelector((state) => state.mediaVisibility.saveToGallery);
+  const { contacts: blockedContacts } = useBlockedContacts();
 
   const numericUserId = userIdStr ? Number(userIdStr) : null;
   const { user: profileUser } = useUserProfile(
@@ -232,6 +234,21 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
         </Text>
 
         <Text style={styles.sectionTitle}>Privacy & account</Text>
+        <Pressable
+          testID="settings.blocked-contacts"
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('BlockedContacts')}
+          style={({ pressed }) => [styles.linkRow, pressed && { opacity: states.pressedOpacity }]}
+        >
+          <Ban size={20} color={colors.onSurface} strokeWidth={2} />
+          <Text style={[styles.linkLabel, { color: colors.onSurface }]}>Blocked contacts</Text>
+          {blockedContacts.length > 0 && (
+            <Text testID="settings.blocked-contacts.count" style={styles.linkCount}>
+              {blockedContacts.length}
+            </Text>
+          )}
+          <ChevronRight size={18} color={colors.onSurfaceVariant} />
+        </Pressable>
         {LEGAL_ROWS.map((row) => {
           const Icon = row.icon;
           const tint = row.destructive ? colors.error : colors.onSurface;
@@ -371,6 +388,7 @@ const makeStyles = (colors: ThemeColors) =>
       borderBottomColor: colors.outlineVariant,
     },
     linkLabel: { ...typography.bodyMd, flex: 1 },
+    linkCount: { ...typography.bodyMd, color: colors.onSurfaceVariant },
     linkCaption: {
       ...typography.labelSm,
       color: colors.onSurfaceVariant,

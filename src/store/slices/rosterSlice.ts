@@ -39,6 +39,13 @@ const rosterSlice = createSlice({
     },
     rosterChangeQueued(state, action: PayloadAction<{ jid: string; change: RosterChange }>) {
       state.pendingChanges = { ...state.pendingChanges, [action.payload.jid]: action.payload.change };
+      // A removal (blocked, or gone from the phonebook) stops their photo at
+      // once, even offline; the server's push would only confirm it later.
+      if (action.payload.change.op === 'remove' && state.subscriptions?.[action.payload.jid]) {
+        const subscriptions = { ...state.subscriptions };
+        delete subscriptions[action.payload.jid];
+        state.subscriptions = subscriptions;
+      }
     },
     rosterChangeSent(state, action: PayloadAction<{ jid: string; change: RosterChange }>) {
       const pending = state.pendingChanges?.[action.payload.jid];

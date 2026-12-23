@@ -407,6 +407,15 @@ export async function setBlocked(jid: string, isBlocked: boolean): Promise<void>
   await db.runAsync(`UPDATE Contact SET IS_BLOCKED = ? WHERE JID = ?;`, [isBlocked ? 1 : 0, jid]);
 }
 
+/** Every blocked 1:1 contact, by display name, for Settings › Blocked contacts. */
+export async function getBlockedContacts(): Promise<Contact[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<Contact>(
+    `SELECT * FROM Contact WHERE IS_BLOCKED = 1 AND JID IS NOT NULL AND IFNULL(IS_GROUP, 0) = 0
+     ORDER BY COALESCE(CONTACT_NAME, PHONEBOOK_CONTACT_NAME, CAST(CONTACT_NUMBER AS TEXT), JID) COLLATE NOCASE;`,
+  );
+}
+
 /** True if this JID's Contact row is blocked — checked before storing any incoming 1:1 stanza. */
 export async function isBlockedJid(jid: string): Promise<boolean> {
   const db = await getDatabase();

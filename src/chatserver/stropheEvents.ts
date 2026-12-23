@@ -45,7 +45,7 @@ import {
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
 import { recordGroupExit } from './groupLeave';
-import { isGenuineRosterPush, readRosterItems, sendRosterPushResult, type RosterItem } from './roster';
+import { isGenuineRosterPush, readRosterItems, type RosterItem } from './roster';
 import {
   firstChildByTagName,
   firstChildByTagNameNs,
@@ -142,12 +142,12 @@ export function registerStanzaHandlers(
   );
 
   // Roster pushes (RFC 6121 §2.1.6): every change to our roster, e.g. a
-  // contact accepting our subscription. Answered, and ignored unless they
-  // come from our own account.
+  // contact accepting our subscription. Ignored unless they come from our
+  // own account. Not answered here: react-native-strophe's bundled roster
+  // plugin already sends the required result for every push.
   const rosterPushHandler = connection.addHandler(
     (stanza) => {
       if (isGenuineRosterPush(stanza, myJid)) {
-        sendRosterPushResult(connection, stanza);
         const items = readRosterItems(stanza);
         if (items.length > 0) callbacks.onRosterPush?.(items);
       }

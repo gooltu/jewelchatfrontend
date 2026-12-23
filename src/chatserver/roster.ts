@@ -61,12 +61,6 @@ export function isGenuineRosterPush(iq: Element, myJid: string): boolean {
   return !from || Strophe.getBareJidFromJid(from) === Strophe.getBareJidFromJid(myJid);
 }
 
-/** Every roster push must be answered with an empty result (RFC 6121 §2.1.6). */
-export function sendRosterPushResult(connection: StropheConnection, iq: Element): void {
-  const id = iq.getAttribute('id');
-  if (id) connection.send($iq({ type: 'result', id }).tree());
-}
-
 export function sendRosterAdd(connection: StropheConnection, jid: string, name?: string): void {
   const itemAttrs: Record<string, string> = { jid };
   if (name) itemAttrs.name = name;

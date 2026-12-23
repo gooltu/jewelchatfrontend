@@ -196,7 +196,7 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
             <Text style={styles.statValue}>{wallet.diamonds}</Text>
           </View>
           <View style={styles.identity}>
-            <Pressable onPress={() => navigation.navigate('EditProfilePicture')} hitSlop={8}>
+            <Pressable testID="profile.avatar" onPress={() => navigation.navigate('EditProfilePicture')} hitSlop={8}>
               <Avatar source={avatarSource} initials={initialsFor(username)} size={72} />
             </Pressable>
             <Text style={styles.username}>{truncateName(username)}</Text>

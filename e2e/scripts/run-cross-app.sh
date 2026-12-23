@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Cross-app cases X01–X14: the real app on the Android emulator AND the iOS
+# Cross-app cases X01–X15: the real app on the Android emulator AND the iOS
 # simulator talking to each other, with bot peers filling out the group.
 # Step flows from e2e/maestro/group/ run on one device at a time.
 #
 #   e2e/scripts/run-cross-app.sh      # normally run by run-emu-suite.sh after the per-platform suites
 #   E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh   # only X08–X14
-#   E2E_CROSS_FROM=X11 e2e/scripts/run-cross-app.sh   # only X11–X14 (stickers/GIFs)
+#   E2E_CROSS_FROM=X11 e2e/scripts/run-cross-app.sh   # only X11–X15 (stickers/GIFs, then X15)
+#   E2E_CROSS_FROM=X15 e2e/scripts/run-cross-app.sh   # only X15 (block/unblock and profile photos)
 #
 # Expects both devices already signed in (run-platform.sh's B01 does that) and
 # each other in their phonebooks (run-platform.sh seeds the other device too).
@@ -21,7 +22,7 @@ require_devices emu ios
 # X11–X14 open their own 1:1 chat, so each block stands alone; X01–X07 build
 # on each other and run as a block).
 FROM="${E2E_CROSS_FROM:-X01}"
-ALL_CASES="X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14"
+ALL_CASES="X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15"
 plan_cases $(for c in $ALL_CASES; do [[ ! "$c" < "$FROM" ]] && echo "$c"; done)
 from_here() { [[ ! "$1" < "$FROM" ]]; }
 
@@ -181,6 +182,7 @@ fi
 # only bubble of its kind below a marker: the simulator forwards the sticker
 # before sending one of its own, the emulator forwards the GIF the simulator
 # sent last (its own GIFs and the forwarded sticker are above that marker).
+if from_here X14; then
 case_begin X11
 step emu resolve-contact PHONE="$CC$PHONE_IOS"
 step emu open-contact-chat PHONE="$CC$PHONE_IOS"
@@ -212,5 +214,50 @@ step emu send TEXT="$RUN emu fwd"
 step emu forward-media PART=media LABEL=GIF FENCE="$RUN ios media" TARGET="E2E Ios"
 step emu expect-media PART=media LABEL=GIF FENCE="$RUN emu fwd" FORWARDED=1
 step ios expect-media PART=media LABEL=GIF FENCE="$RUN emu fwd" FORWARDED=1
+case_end
+fi
+
+# ---- X15: blocking cancels the presence subscription both ways, so each app
+# stops showing the other's profile photo; unblocking re-subscribes, the
+# simulator's app accepts (the emulator is in its phonebook), and both photos
+# come back. Each app sets its own photo through its gallery picker first.
+add_gallery_photo() { # add_gallery_photo <device> <seed>: a generated PNG, newest in the gallery
+  local png="$OUT/x15-$1.png"
+  node -e 'import("./e2e/bot/avatars.mjs").then((m) => require("fs").writeFileSync(process.argv[1], m.makeAvatarPng({ seed: Number(process.argv[2]), size: 512 })))' "$png" "$2"
+  if [[ "$1" == ios ]]; then
+    xcrun simctl addmedia "$DEV_IOS" "$png"
+  else
+    local dst="/sdcard/Pictures/jc-x15-$RUN.png"
+    adb -s "$(dev_of "$1")" push "$png" "$dst" >/dev/null
+    adb -s "$(dev_of "$1")" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$dst" >/dev/null
+  fi
+}
+IOS_NODE=${IOS_JID%%@*}; EMU_NODE=${EMU_JID%%@*}
+
+case_begin X15
+add_gallery_photo emu 15001
+add_gallery_photo ios 15002
+step emu set-profile-photo
+step ios set-profile-photo
+# A chat both ways, so each chat list has a row for the other. X01 already
+# made the roster subscription mutual; resolving on both sides (which also
+# imports each phonebook) covers a run from X15.
+step emu resolve-contact PHONE="$CC$PHONE_IOS"
+step ios resolve-contact PHONE="$CC$PHONE_EMU"
+step emu open-contact-chat PHONE="$CC$PHONE_IOS"
+step emu send TEXT="$RUN photos"
+step ios open-group GROUP="E2E Emu"
+step ios expect-text TEXT="$RUN photos"
+step emu expect-row-avatar NODE="$IOS_NODE" STATE=image
+step ios expect-row-avatar NODE="$EMU_NODE" STATE=image
+# Block on the emulator: both apps drop to initials.
+step emu open-contact-chat PHONE="$CC$PHONE_IOS"
+step emu block-contact
+step emu expect-row-avatar NODE="$IOS_NODE" STATE=initials
+step ios expect-row-avatar NODE="$EMU_NODE" STATE=initials
+# Unblock from Settings: both photos come back.
+step emu unblock-in-settings NODE="$IOS_NODE"
+step emu expect-row-avatar NODE="$IOS_NODE" STATE=image
+step ios expect-row-avatar NODE="$EMU_NODE" STATE=image
 case_end
 echo "✓ cross-app cases passed ($STEP steps)"

@@ -140,6 +140,13 @@ export function connect(jid: string, password: string): void {
   if (!connection) {
     const url = resolveTransportUrl();
     connection = new Strophe.Connection(url, { mechanisms: resolveSaslMechanisms(url) });
+    // react-native-strophe bundles strophe.roster.js, which handles every
+    // roster push itself (and answers it) on each connect. Its init never
+    // sets `items`, so a push with subscription="remove" (a block, or a
+    // number deleted from the phonebook) threw in its removeItem. We never
+    // call its `get`, which is what would otherwise create the list.
+    const rosterPlugin = (connection as unknown as { roster?: { items?: unknown[] } }).roster;
+    if (rosterPlugin && !rosterPlugin.items) rosterPlugin.items = [];
   }
 
   if (__DEV__) {
