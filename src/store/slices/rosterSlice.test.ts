@@ -72,4 +72,10 @@ describe('rosterSlice subscriptions', () => {
     const roster = { subscriptions: { t: 'to', b: 'both', f: 'from', n: 'none' } as const };
     expect(['t', 'b', 'f', 'n', 'missing'].filter((jid) => sharesPresenceWithUs(roster, jid))).toEqual(['t', 'b']);
   });
+
+  it('queueing a removal (block, or gone from the phonebook) drops the subscription at once', () => {
+    let state = reducer(undefined, rosterFetched([{ jid: 'a@jc', subscription: 'both' }]));
+    state = reducer(state, rosterChangeQueued({ jid: 'a@jc', change: { op: 'remove' } }));
+    expect(sharesPresenceWithUs(state, 'a@jc')).toBe(false);
+  });
 });

@@ -39,7 +39,7 @@ access to the database, the chat server, and the game server — screens never i
 | Notification presentation and tap-to-open routing | `notifications/pushNotifications.ts` (`useNotificationDeepLinking`, mounted in `App.tsx`) |
 | Phonebook → `Contact` sync (every number per contact; diffed, one transaction; deleted contacts dropped; automatic on phonebook change + throttled foreground) | `services/contactSyncService.ts` (`syncPhonebook` interactive, `syncPhonebookSilently`, `startPhonebookAutoSync` via `hooks/usePhonebookAutoSync.ts` in `TabNavigator`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
-| Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
+| Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
 | Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
@@ -179,7 +179,8 @@ Team Jewel Chat, and someone whose roster item is `to` or `both` (`rosterSlice.s
 that also means they have you as a contact. Anyone else (a stranger who messaged you, a group member,
 a phonebook contact who hasn't accepted yet) shows initials and costs no request (`mayShowPhoto`).
 `chatService.syncRosterSubscriptions` fetches the roster on every `connected`, and roster pushes
-(`stropheEvents`, answered and accepted only from our own account) keep it current; the state is
+(`stropheEvents`, accepted only from our own account; react-native-strophe's bundled roster plugin
+answers them, and `stropheClient` initialises its `items` so a `remove` push doesn't throw) keep it current; the state is
 persisted so cached photos show offline, and cleared on sign-out. `useAvatarSource` re-resolves when
 that person's subscription changes. This is enforced in the app only: `/getProfilePicDownloadUrl`
 still serves any signed-in user.
@@ -277,12 +278,20 @@ User" (`utils/contactDisplay.ts`).
 - **Add to contacts** opens the OS create-contact form with the number pre-filled
   (`expo-contacts` `Contact.presentCreateForm`, so no `WRITE_CONTACTS`). It then re-runs
   `syncPhonebook` and roster-subscribes once the row has a phonebook name.
-- **Block** is device-side only, because the server has no `mod_blocking`/`mod_privacy`. The
-  server still delivers stanzas and the peer is never told. `stropheEvents.handleMessageStanza`
-  drops all of a blocked JID's 1:1 stanzas (messages, reactions, receipts, chat states) before
-  storing or receipting. `chatService.persistArchivedMessage` skips its MAM-backfilled messages.
-  A blocked chat shows `BlockedBanner` (Unblock) instead of the composer. Messages stored before
-  the block stay.
+- **Block** works on any 1:1 chat, phonebook contact or not: the prompt, or Block in
+  `ConversationActionSheet` (chat list long-press and the chat's ⋮ menu; never groups or Team Jewel
+  Chat; confirms first). The server has no `mod_blocking`/`mod_privacy`, so it still delivers
+  stanzas and the peer is never told. `stropheEvents.handleMessageStanza` drops all of a blocked
+  JID's 1:1 stanzas (messages, reactions, receipts, chat states) before storing or receipting.
+  `chatService.persistArchivedMessage` skips its MAM-backfilled messages. A blocked chat shows
+  `BlockedBanner` (Unblock) instead of the composer. Messages stored before the block stay.
+- Blocking also queues a roster remove, which cancels the presence subscription both ways: neither
+  side sees the other's online status or profile photo. Queueing it drops our local subscription at
+  once (`rosterChangeQueued`), so the photo goes even offline. A blocked JID's subscribe request is
+  rejected, and the phonebook sync and sender lookup never re-add one. Unblocking re-adds and
+  re-subscribes a phonebook contact only.
+- **Settings › Blocked contacts** (`BlockedContactsScreen`, `useBlockedContacts`,
+  `contactRepository.getBlockedContacts`) lists every blocked 1:1 contact with Unblock.
 
 ## Message actions & conversation management
 
@@ -518,8 +527,10 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
 - Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
-- Profile picture: `edit-profile-picture.change`, `edit-profile-picture.remove`.
+- Profile picture: `profile.avatar` (Profile tab, opens the editor), `edit-profile-picture.change`, `edit-profile-picture.remove`.
 - Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`.
+- Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
+  `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.

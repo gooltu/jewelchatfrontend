@@ -6,17 +6,17 @@ appId: net.jewelchat.app
 - runFlow: ../subflows/to-chat-list.yaml
 - runFlow:
     file: ../subflows/long-press-row.yaml
-    env: { ROW: "chat-list\\.row\\..*", ACTION: "conversation-actions.pin" }
+    env: { ROW: "chat-list\\.row\\.[^.]+(\\.pressable)?", ACTION: "conversation-actions.pin" }
 - extendedWaitUntil:
     visible:
       id: "chat-list.divider.pinned"
     timeout: 10000
 - runFlow:
     file: ../subflows/long-press-row.yaml
-    env: { ROW: "chat-list\\.row\\..*", ACTION: "conversation-actions.archive" }
+    env: { ROW: "chat-list\\.row\\.[^.]+(\\.pressable)?", ACTION: "conversation-actions.archive" }
 - extendedWaitUntil:
     notVisible:
-      id: "chat-list\\.row\\..*"
+      id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
       text: "(?i).*${MATCH}.*"
     timeout: 10000
 - tapOn:
@@ -39,6 +39,6 @@ appId: net.jewelchat.app
     id: "archived-chats.header.back"
 - extendedWaitUntil:
     visible:
-      id: "chat-list\\.row\\..*"
+      id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
       text: "(?i).*${MATCH}.*"
     timeout: 10000

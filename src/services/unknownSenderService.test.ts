@@ -17,6 +17,7 @@ jest.mock('@database/contactRepository', () => ({
 jest.mock('./chatService', () => ({
   notifyRoom: jest.fn(),
   addToRosterAndSubscribe: jest.fn(),
+  queueRosterChanges: jest.fn(),
 }));
 jest.mock('./contactSyncService', () => ({
   presentCreateContactForm: jest.fn(),
@@ -34,6 +35,22 @@ describe('unknownSenderService', () => {
     await acceptUnknownSender(JID);
     expect(contactRepository.setUnknownAccepted).toHaveBeenCalledWith(JID);
     expect(chatService.notifyRoom).toHaveBeenCalledWith(JID);
+  });
+
+  it('block takes them off the roster, cancelling presence (and photos) both ways', async () => {
+    await blockContact(JID);
+    expect(chatService.queueRosterChanges).toHaveBeenCalledWith([{ jid: JID, change: { op: 'remove' } }]);
+  });
+
+  it('unblock puts a phonebook contact back on the roster, but not a stranger', async () => {
+    getContactByJid.mockResolvedValueOnce({ IS_PHONEBOOK_CONTACT: 1, CONTACT_NAME: null, PHONEBOOK_CONTACT_NAME: 'Asha' });
+    await unblockContact(JID);
+    expect(chatService.queueRosterChanges).toHaveBeenCalledWith([{ jid: JID, change: { op: 'add', name: 'Asha' } }]);
+
+    jest.clearAllMocks();
+    getContactByJid.mockResolvedValueOnce({ IS_PHONEBOOK_CONTACT: 0, CONTACT_NUMBER: 919000000004 });
+    await unblockContact(JID);
+    expect(chatService.queueRosterChanges).not.toHaveBeenCalled();
   });
 
   it('block and unblock flip IS_BLOCKED locally', async () => {

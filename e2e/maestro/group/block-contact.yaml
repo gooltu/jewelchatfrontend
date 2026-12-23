@@ -1,0 +1,25 @@
+# Step: in the open 1:1 chat, ⋮ → Block, and confirm; the blocked banner
+# replaces the composer.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- tapOn: { id: "chat-detail.header.action.more" }
+- tapOn: { id: "conversation-actions.block" }
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: { id: "android:id/button1" }
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Block"
+          rightOf:
+            text: "Cancel"
+- extendedWaitUntil:
+    visible: { id: "blocked-banner" }
+    timeout: 10000
+- assertNotVisible: { id: "chat-detail.composer.input" }

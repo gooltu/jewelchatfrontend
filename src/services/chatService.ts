@@ -234,8 +234,9 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
     if (!isConnected()) return;
 
     // A row alone isn't enough: a stranger who messaged us, or a contact
-    // since deleted from the phonebook, has one too.
-    if (existing?.IS_PHONEBOOK_CONTACT !== 1) {
+    // since deleted from the phonebook, has one too. Nor is a phonebook
+    // contact we blocked: blocking cancels the subscription both ways.
+    if (existing?.IS_PHONEBOOK_CONTACT !== 1 || existing.IS_BLOCKED === 1) {
       roster.sendPresenceUnsubscribed(connection, fromJid);
       return;
     }
@@ -440,7 +441,7 @@ async function resolveUnknownSenderOnce(jid: string): Promise<void> {
       await mergePhonebookContactIntoJid(jid, phone);
       const merged = await getContactByJid(jid);
       if (merged?.PHONEBOOK_CONTACT_NAME) {
-        addToRosterAndSubscribe(jid, merged.PHONEBOOK_CONTACT_NAME);
+        if (merged.IS_BLOCKED !== 1) addToRosterAndSubscribe(jid, merged.PHONEBOOK_CONTACT_NAME);
       } else {
         // A stranger: keep their number so the unknown-sender prompt and
         // the chat list can show it, and "Add to contacts" can pre-fill it.

@@ -11,32 +11,32 @@ appId: net.jewelchat.app
 - repeat:
     while:
       notVisible:
-        id: "chat-list\\.row\\..*"
+        id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
         text: "(?i).*${GROUP}.*"
     times: 5
     commands:
       - extendedWaitUntil:
           visible:
-            id: "chat-list\\.row\\..*"
+            id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
             text: "(?i).*${GROUP}.*"
           timeout: 5000
           optional: true
       - runFlow:
           when:
             notVisible:
-              id: "chat-list\\.row\\..*"
+              id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
               text: "(?i).*${GROUP}.*"
           commands:
             - scrollUntilVisible:
                 element:
-                  id: "chat-list\\.row\\..*"
+                  id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
                   text: "(?i).*${GROUP}.*"
                 timeout: 6000
                 optional: true
       - runFlow:
           when:
             notVisible:
-              id: "chat-list\\.row\\..*"
+              id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
               text: "(?i).*${GROUP}.*"
           commands:
             - swipe: { direction: DOWN, duration: 300 }
@@ -50,18 +50,21 @@ appId: net.jewelchat.app
 - scrollUntilVisible:
     direction: UP
     element:
-      id: "chat-list\\.row\\..*"
+      id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
       text: "(?i).*${GROUP}.*"
     timeout: 15000
     optional: true
 - scrollUntilVisible:
     element:
-      id: "chat-list\\.row\\..*"
+      id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
       text: "(?i).*${GROUP}.*"
     timeout: 15000
     optional: true
+# The row (on iOS a row with a photo exposes only `<row>.pressable`), never
+# `<row>.avatar.*`: its overlay is labelled
+# "Profile picture of <name>" too, and a tap there opens the photo viewer.
 - tapOn:
-    id: "chat-list\\.row\\..*"
+    id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
     text: "(?i).*${GROUP}.*"
 # The composer, or what replaces it: the unknown-sender prompt or the
 # blocked banner.
