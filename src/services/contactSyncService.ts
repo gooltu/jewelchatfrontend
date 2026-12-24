@@ -1,9 +1,10 @@
 // expo-contacts' top-level getContactsAsync/requestPermissionsAsync were
 // deprecated in SDK 57 in favor of a new class-based API; the legacy
 // sub-import keeps the same function-based surface we use here.
-import { Alert, AppState } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import * as Contacts from 'expo-contacts/legacy';
 import { Contact as DeviceContact, addContactsChangeListener } from 'expo-contacts';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as contactRepository from '@database/contactRepository';
 import * as contactLookupApi from '@gameserver/contactLookupApi';
 import * as chatService from './chatService';
@@ -274,18 +275,35 @@ export function startPhonebookAutoSync(): () => void {
 }
 
 /**
- * Opens the OS "new contact" form with this number pre-filled, so the user
- * saves it themselves. Uses the SDK 57 class API, since the legacy
- * presentFormAsync is gone. On Android it's an ACTION_INSERT intent, so no
- * WRITE_CONTACTS permission (deliberately stripped in app.config.ts).
+ * Opens the OS "new contact" form so the user saves the contact themselves.
+ * On Android it's an ACTION_INSERT intent, so no WRITE_CONTACTS permission
+ * (deliberately stripped in app.config.ts).
+ *
+ * With a number (the unknown-sender prompt) it's pre-filled through
+ * expo-contacts. Google Contacts answers any pre-filled insert with its short
+ * "Add to contacts" sheet, which is fine when the number is already there.
+ *
+ * Without one (the Contacts screen's New contact button) that sheet shows only
+ * a Name field. expo-contacts always attaches a data extra, even an empty one,
+ * so on Android we send a bare insert through expo-intent-launcher instead,
+ * which opens the full editor with a phone field. finishActivityOnSaveCompleted
+ * returns to the app after Save instead of showing the saved contact.
+ *
  * Resolves true if the OS reports a contact was saved. Android's reply is not
  * always reliable, so callers should re-sync the phonebook either way.
  */
-export async function presentCreateContactForm(phone: number): Promise<boolean> {
+export async function presentCreateContactForm(phone?: number): Promise<boolean> {
   try {
-    return await DeviceContact.presentCreateForm({
-      phones: [{ label: 'mobile', number: `+${phone}` }],
-    });
+    if (phone == null && Platform.OS === 'android') {
+      const result = await IntentLauncher.startActivityAsync('android.intent.action.INSERT', {
+        type: 'vnd.android.cursor.dir/contact',
+        extra: { finishActivityOnSaveCompleted: true },
+      });
+      return result.resultCode === IntentLauncher.ResultCode.Success;
+    }
+    return await DeviceContact.presentCreateForm(
+      phone == null ? {} : { phones: [{ label: 'mobile', number: `+${phone}` }] },
+    );
   } catch (error) {
     if (__DEV__) console.log('[contactSyncService] presentCreateContactForm failed:', error);
     return false;

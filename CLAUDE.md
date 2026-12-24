@@ -542,6 +542,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   is `<row>.selected` / `<row>.unselected`; the labelled header button keeps the header-action id
   (`forward-message.header.action.forward` "Forward", `select-group-members.header.action.next`
   "Add" in add mode / "Next" when creating a group).
+- Contacts screen (`SelectContactScreen`): `select-contact.new-contact` (opens the full OS contact editor, blank, via `expo-intent-launcher` on Android, then re-syncs the phonebook), `select-contact.create-group`, `select-contact.search`.
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
 - Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
