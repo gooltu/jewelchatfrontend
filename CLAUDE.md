@@ -388,6 +388,11 @@ back for every jewel collected from it.
   `gameSlice.jewelPicked`), flushed via `authService.flushPickedJewels` to
   `POST /bulkPickJewelVerified` (renamed from `/bulkPickJewel` — the backend now verifies `code`
   before crediting a pick).
+- **The `code` must carry `aud: 'jewel-code'`** (server change of 2026-12-24); the server refuses
+  the whole `/bulkPickJewelVerified` request over one bad code. `utils/jewelCode.isJewelCode` reads
+  the claim unverified: `jewelPoolService` drops a persisted pool with an older code (and resets
+  `lastFetchedAt`, so it refetches at once), and `flushPickedJewels` drops stale picks
+  (`stalePickedJewelsDropped`) before sending. A jewel from before that change is lost when picked.
 
 ## Google Play purchases
 

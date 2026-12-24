@@ -3,8 +3,10 @@ import { store } from '../store';
 import {
   jewelBatchReceived,
   jewelFetchAttempted,
+  jewelPoolDiscarded,
   jewelTaken,
 } from '../store/slices/jewelPoolSlice';
+import { isJewelCode } from '../utils/jewelCode';
 
 /** Backend requires at least this long between consecutive GET /getJewels calls. */
 const MIN_FETCH_INTERVAL_MS = 15 * 60 * 1000;
@@ -18,6 +20,7 @@ const MIN_FETCH_INTERVAL_MS = 15 * 60 * 1000;
  * background refill for subsequent messages.
  */
 export function takeJewel(): { jeweltypeId: number; code: string } | null {
+  discardStalePool();
   const state = store.getState().jewelPool;
   if (state.pool.length === 0) {
     void replenishJewelPool();
@@ -38,8 +41,20 @@ export function takeJewel(): { jeweltypeId: number; code: string } | null {
  * subject to the same MIN_FETCH_INTERVAL_MS cooldown as every other caller.
  */
 export async function ensureJewelPoolReady(): Promise<void> {
+  discardStalePool();
   if (store.getState().jewelPool.pool.length > 0) return;
   await replenishJewelPool();
+}
+
+/**
+ * The pool is persisted, so after the server started requiring `aud: 'jewel-code'`
+ * on jewel codes (2026-12-24) an updated app could still hold a batch whose code has
+ * no audience: every jewel drawn from it would be refused at /bulkPickJewelVerified.
+ * Such a pool is dropped along with `lastFetchedAt`, so the refill runs right away.
+ */
+function discardStalePool(): void {
+  const { pool, code } = store.getState().jewelPool;
+  if (pool.length > 0 && !isJewelCode(code)) store.dispatch(jewelPoolDiscarded());
 }
 
 /**
@@ -56,7 +71,9 @@ async function replenishJewelPool(): Promise<void> {
   store.dispatch(jewelFetchAttempted());
   try {
     const result = await getJewels();
-    if (result && result.jewels.length > 0) {
+    // A code without the jewel-code audience would be refused on pick; don't pool it
+    // (keeping the cooldown, so a misbehaving server isn't asked again per message).
+    if (result && result.jewels.length > 0 && isJewelCode(result.code)) {
       store.dispatch(jewelBatchReceived(result));
     }
   } catch {

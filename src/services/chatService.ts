@@ -1220,6 +1220,9 @@ export async function markConversationRead(chatRoomJid: string): Promise<void> {
  * persists IS_JEWEL_PICKED so it never resurfaces, even across reloads.
  * Re-checks the MAX_JEWEL_CAPACITY cap defensively — the UI (useCanPickJewel)
  * already gates the press, this is just a race-safety backstop.
+ * A jewel received before the server's 2026-12-24 jewel-code audience change carries
+ * a code it now refuses; it is still queued here and flushPickedJewels drops it, so
+ * that jewel is lost (accepted, rather than blocking the rest of the queue).
  */
 export async function pickJewel(message: ChatMessage): Promise<void> {
   if (!message.JEWEL_TYPE || !message.JEWEL_CODE || !message.CHAT_ROOM_JID) return;

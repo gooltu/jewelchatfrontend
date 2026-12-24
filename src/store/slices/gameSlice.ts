@@ -1,5 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { GameScores, GameState, JewelEntry, PickedJewel } from '@app-types/game';
+import { isJewelCode } from '../../utils/jewelCode';
 
 interface GameSliceState {
   scores: GameScores | null;
@@ -39,9 +40,20 @@ const gameSlice = createSlice({
     pickedJewelsFlushed(state, action: PayloadAction<number>) {
       state.pickedJewels = (state.pickedJewels ?? []).slice(action.payload);
     },
+    /** Drops queued picks whose code the server would refuse (no `aud: 'jewel-code'`,
+     * see utils/jewelCode). /bulkPickJewelVerified rejects a whole request over one
+     * bad code, so leaving them in would block every later pick from being credited. */
+    stalePickedJewelsDropped(state) {
+      state.pickedJewels = (state.pickedJewels ?? []).filter((p) => isJewelCode(p.code));
+    },
   },
 });
 
-export const { gameStateReceived, jewelPicked, pickedJewelsCleared, pickedJewelsFlushed } =
-  gameSlice.actions;
+export const {
+  gameStateReceived,
+  jewelPicked,
+  pickedJewelsCleared,
+  pickedJewelsFlushed,
+  stalePickedJewelsDropped,
+} = gameSlice.actions;
 export default gameSlice.reducer;
