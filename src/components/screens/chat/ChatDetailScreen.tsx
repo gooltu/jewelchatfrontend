@@ -71,12 +71,14 @@ import {
 } from '@media/mediaUploadService';
 import { deriveMessageStatus, getMessageById } from '@database/messageRepository';
 import { toQuotedContent } from '../../../utils/quotedContent';
+import { isSingleEmoji } from '../../../utils/singleEmoji';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { QuickReactionBar } from '@components/shared/QuickReactionBar';
+import { EmojiStickerBubble } from '@components/shared/EmojiStickerBubble';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import {
   BlockedBanner,
@@ -487,7 +489,16 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       },
     };
     navigation.setOptions(options);
-  }, [navigation, title, isPeerTyping, presence, isGroup, chatRoomJid, headerAvatarSource, selecting]);
+  }, [
+    navigation,
+    title,
+    isPeerTyping,
+    presence,
+    isGroup,
+    chatRoomJid,
+    headerAvatarSource,
+    selecting,
+  ]);
 
   const handleForwardSelected = () => {
     if (selectedMessages.length === 0) return;
@@ -615,7 +626,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     }
     // Resume from pause, but restart from 0 once playback has run out —
     // otherwise a finished preview's play button would look inert.
-    const finished = previewStatus.duration > 0 && previewStatus.currentTime >= previewStatus.duration;
+    const finished =
+      previewStatus.duration > 0 && previewStatus.currentTime >= previewStatus.duration;
     if (finished) previewPlayer.seekTo(0);
     previewPlayer.play();
   };
@@ -1105,7 +1117,9 @@ function MessageBubbleRow({
     replyParentMessage?.MSG_TYPE === MSG_TYPE.IMAGE ? replyParentMessage.MEDIA_CLOUD : null,
   );
   const replyParentThumbUri = useResolvedMediaUri(
-    replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL : null,
+    replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO
+      ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL
+      : null,
   );
   const replyParentMediaUri = replyParentImageUri ?? replyParentThumbUri;
   const replyParentSenderName = useDisplayName(
@@ -1147,6 +1161,10 @@ function MessageBubbleRow({
   const showMediaDownload =
     !isUploadingMedia && message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null;
   const testID = messageTestID(message);
+  // A text message that is just one emoji draws large with no bubble, like a
+  // sticker. A reply keeps the normal bubble, which carries the quote.
+  const isEmojiSticker =
+    message.MSG_TYPE === MSG_TYPE.TEXT && !message.IS_REPLY && isSingleEmoji(message.MSG_TEXT);
   const openMedia =
     selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
       ? undefined
@@ -1168,7 +1186,7 @@ function MessageBubbleRow({
       style={[
         // A sticker has no bubble fill, so its timestamp would otherwise sit
         // 4px (ItemSeparator) from the next bubble and read as that one's.
-        message.MSG_TYPE === MSG_TYPE.STICKER ? styles.stickerRow : undefined,
+        message.MSG_TYPE === MSG_TYPE.STICKER || isEmojiSticker ? styles.stickerRow : undefined,
         selectionMode ? styles.selectableRow : undefined,
         selected || highlighted ? styles.selectedRow : undefined,
       ]}
@@ -1231,75 +1249,91 @@ function MessageBubbleRow({
               Forwarded
             </Text>
           ) : null}
-          <MessageBubble
-            testID={testID}
-            direction={direction}
-            context={isGroup ? 'group' : 'direct'}
-            senderName={bubbleSenderName}
-            // Long-press selects the message (radio on the left, actions in
-            // the selection bar), for one message as for several.
-            onLongPress={() => onToggleSelected(message)}
-            // Photos/videos open from the bubble's own press, not the
-            // content's `onPress`/`onPlay`: those make the media an inner
-            // Pressable that takes the touch, so the bubble's long-press
-            // (selection) never fired on media messages.
-            onPress={openMedia}
-            onSwipeReply={selectionMode ? undefined : () => onReply(message)}
-            replyTo={
-              message.IS_REPLY && message.REPLY_PARENT
-                ? {
-                    senderName:
-                      replyParentMessage?.CREATOR_JID === myJid
-                        ? 'You'
-                        : // 1:1: anything not ours is the peer's. Its SENDER_NAME
-                          // is the sender's XMPP resource (e.g.
-                          // "1797-807439-606468-17d5…"), never a name.
-                          (isGroup
-                            ? replyParentSenderName ?? replyParentMessage?.SENDER_NAME
-                            : peerName) ?? 'Unknown',
-                    content: toQuotedContent(replyParentMessage, replyParentMediaUri),
-                    onPress: selectionMode
-                      ? undefined
-                      : () => onJumpToMessage(message.REPLY_PARENT!),
-                  }
-                : undefined
-            }
-            content={
-              message.MSG_TYPE === MSG_TYPE.STICKER
-                ? { kind: 'sticker', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
-                : message.MSG_TYPE === MSG_TYPE.GIF
-                  ? { kind: 'gif', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
-                  : message.MSG_TYPE === MSG_TYPE.IMAGE
-                    ? {
-                        kind: 'image',
-                        source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
-                        aspectRatio: mediaAspectRatio,
-                      }
-                    : message.MSG_TYPE === MSG_TYPE.VIDEO
+          {isEmojiSticker ? (
+            <EmojiStickerBubble
+              testID={testID}
+              emoji={message.MSG_TEXT!.trim()}
+              direction={direction}
+              senderName={isGroup && direction === 'incoming' ? bubbleSenderName : undefined}
+              timestamp={formatTime(message.CREATED_TIME)}
+              status={direction === 'outgoing' ? bubbleStatus : undefined}
+              onLongPress={() => onToggleSelected(message)}
+              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
+            />
+          ) : (
+            <MessageBubble
+              testID={testID}
+              direction={direction}
+              context={isGroup ? 'group' : 'direct'}
+              senderName={bubbleSenderName}
+              // Long-press selects the message (radio on the left, actions in
+              // the selection bar), for one message as for several.
+              onLongPress={() => onToggleSelected(message)}
+              // Photos/videos open from the bubble's own press, not the
+              // content's `onPress`/`onPlay`: those make the media an inner
+              // Pressable that takes the touch, so the bubble's long-press
+              // (selection) never fired on media messages.
+              onPress={openMedia}
+              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
+              replyTo={
+                message.IS_REPLY && message.REPLY_PARENT
+                  ? {
+                      senderName:
+                        replyParentMessage?.CREATOR_JID === myJid
+                          ? 'You'
+                          : // 1:1: anything not ours is the peer's. Its SENDER_NAME
+                            // is the sender's XMPP resource (e.g.
+                            // "1797-807439-606468-17d5…"), never a name.
+                            ((isGroup
+                              ? (replyParentSenderName ?? replyParentMessage?.SENDER_NAME)
+                              : peerName) ?? 'Unknown'),
+                      content: toQuotedContent(replyParentMessage, replyParentMediaUri),
+                      onPress: selectionMode
+                        ? undefined
+                        : () => onJumpToMessage(message.REPLY_PARENT!),
+                    }
+                  : undefined
+              }
+              content={
+                message.MSG_TYPE === MSG_TYPE.STICKER
+                  ? {
+                      kind: 'sticker',
+                      source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI },
+                    }
+                  : message.MSG_TYPE === MSG_TYPE.GIF
+                    ? { kind: 'gif', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
+                    : message.MSG_TYPE === MSG_TYPE.IMAGE
                       ? {
-                          kind: 'video',
-                          thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
-                          duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                          kind: 'image',
+                          source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
                           aspectRatio: mediaAspectRatio,
                         }
-                      : message.MSG_TYPE === MSG_TYPE.VOICE
+                      : message.MSG_TYPE === MSG_TYPE.VIDEO
                         ? {
-                            kind: 'voice',
+                            kind: 'video',
+                            thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
                             duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
-                            playing: voicePlayback.playing,
-                            progress: voicePlayback.progress,
-                            onTogglePlay: toggleVoice,
+                            aspectRatio: mediaAspectRatio,
                           }
-                        : {
-                            kind: 'text',
-                            text: message.MSG_TEXT ?? '',
-                            defaultExpanded: expandedMessageIds.has(message._ID),
-                            onExpand: () => expandedMessageIds.add(message._ID),
-                          }
-            }
-            timestamp={formatTime(message.CREATED_TIME)}
-            status={direction === 'outgoing' ? bubbleStatus : undefined}
-          />
+                        : message.MSG_TYPE === MSG_TYPE.VOICE
+                          ? {
+                              kind: 'voice',
+                              duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                              playing: voicePlayback.playing,
+                              progress: voicePlayback.progress,
+                              onTogglePlay: toggleVoice,
+                            }
+                          : {
+                              kind: 'text',
+                              text: message.MSG_TEXT ?? '',
+                              defaultExpanded: expandedMessageIds.has(message._ID),
+                              onExpand: () => expandedMessageIds.add(message._ID),
+                            }
+              }
+              timestamp={formatTime(message.CREATED_TIME)}
+              status={direction === 'outgoing' ? bubbleStatus : undefined}
+            />
+          )}
           {showMediaSpinner ? (
             <View
               testID={subTestID(testID, 'media-spinner')}
