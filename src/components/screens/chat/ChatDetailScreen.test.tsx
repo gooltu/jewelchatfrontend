@@ -120,7 +120,10 @@ jest.mock('@hooks/useContact', () => ({ useContact: () => null }));
 jest.mock('@hooks/useDisplayName', () => ({ useDisplayName: () => null }));
 jest.mock('@hooks/useAppState', () => ({ setTransientBackgroundExpected: jest.fn() }));
 jest.mock('@hooks/useCanPickJewel', () => ({ useCanPickJewel: () => true }));
-jest.mock('@hooks/useResolvedMediaUri', () => ({ useResolvedMediaUri: () => 'file:///thumb.jpg' }));
+jest.mock('@hooks/useResolvedMediaUri', () => ({
+  useResolvedMediaUri: () => 'file:///thumb.jpg',
+  useResolvedMedia: () => ({ uri: 'file:///thumb.jpg', expired: false }),
+}));
 jest.mock('@hooks/useCachedMediaUri', () => ({ useCachedMediaUri: () => 'file:///photo.jpg' }));
 jest.mock('@hooks/useVoicePlayback', () => ({
   useVoicePlayback: () => ({ playing: false, progress: 0, toggle: jest.fn() }),

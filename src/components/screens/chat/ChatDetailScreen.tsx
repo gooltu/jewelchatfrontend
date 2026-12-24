@@ -52,7 +52,7 @@ import { useContact } from '@hooks/useContact';
 import { useDisplayName } from '@hooks/useDisplayName';
 import { setTransientBackgroundExpected } from '@hooks/useAppState';
 import { useCanPickJewel } from '@hooks/useCanPickJewel';
-import { useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
+import { useResolvedMedia, useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
 import { useCachedMediaUri } from '@hooks/useCachedMediaUri';
 import { useVoicePlayback } from '@hooks/useVoicePlayback';
 import { useAppSelector } from '@store/hooks';
@@ -982,13 +982,24 @@ function MessageBubbleRow({
   const resolvedImageUri = useCachedMediaUri(
     message.MSG_TYPE === MSG_TYPE.IMAGE ? message.MEDIA_CLOUD : null,
   );
-  const resolvedThumbUri = useResolvedMediaUri(
+  const resolvedThumb = useResolvedMedia(
     message.MSG_TYPE === MSG_TYPE.VIDEO ? message.MEDIA_CLOUD_THUMBNAIL : null,
   );
-  const resolvedVoiceUri = useResolvedMediaUri(
+  const resolvedThumbUri = resolvedThumb.uri;
+  const resolvedVoice = useResolvedMedia(
     message.MSG_TYPE === MSG_TYPE.VOICE ? message.MEDIA_CLOUD : null,
   );
+  const resolvedVoiceUri = resolvedVoice.uri;
   const voicePlayback = useVoicePlayback(message._ID, resolvedVoiceUri);
+  // Gone from the server (expired) and never downloaded here: nothing to
+  // play, so say why instead of doing nothing.
+  const toggleVoice = resolvedVoice.expired
+    ? () =>
+        Alert.alert(
+          'Voice message expired',
+          'It is no longer available. Ask the sender to send it again.',
+        )
+    : voicePlayback.toggle;
   // In-bubble reply quote — looked up by local _ID (REPLY_PARENT always
   // points at this device's own copy, see stropheEvents.ts's resolution on
   // receipt), not a hook, so it's a small local fetch-on-change effect
@@ -1049,8 +1060,8 @@ function MessageBubbleRow({
   // which resolvedImageUri/resolvedThumbUri/resolvedVoiceUri already track.
   const isDownloadingMedia =
     direction === 'incoming' &&
-    ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null) ||
-      (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null));
+    ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null && !resolvedThumb.expired) ||
+      (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null && !resolvedVoice.expired));
   const showMediaSpinner = isUploadingMedia || isDownloadingMedia;
   // A received photo that hasn't been opened yet: a download badge instead
   // of a spinner, since nothing is downloading until the user taps it.
@@ -1198,7 +1209,7 @@ function MessageBubbleRow({
                             duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
                             playing: voicePlayback.playing,
                             progress: voicePlayback.progress,
-                            onTogglePlay: voicePlayback.toggle,
+                            onTogglePlay: toggleVoice,
                           }
                         : {
                             kind: 'text',

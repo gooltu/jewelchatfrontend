@@ -8,6 +8,7 @@ import {
   NoProfilePictureError,
   type ProfilePicVariant,
 } from '@gameserver/getProfilePicDownloadUrlApi';
+import { isMissingObjectError } from '@media/mediaExpiry';
 import { deleteProfilePic } from '@gameserver/deleteProfilePicApi';
 import {
   prepareAvatarThumbnail,
@@ -224,7 +225,9 @@ async function checkWithServer(userId: number, variant: ProfilePicVariant): Prom
       );
     }
   } catch (error) {
-    if (error instanceof NoProfilePictureError) {
+    // The server said none, or the file was deleted after it signed the URL
+    // (profile pics expire 60 days after upload): show initials, no error.
+    if (error instanceof NoProfilePictureError || isMissingObjectError(error)) {
       replaceEntry(userId, variant, { version: null, file: null, checkedAt: Date.now() });
       if (__DEV__) console.log(`[avatar] ${key} none`);
       return;
