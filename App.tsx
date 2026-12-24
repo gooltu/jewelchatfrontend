@@ -52,6 +52,10 @@ function RootContent() {
   const [fontsLoaded] = useAppFonts();
   const [dbReady, setDbReady] = useState(false);
   const colors = useThemeColors();
+  // Follow the app's own theme, not the OS scheme: userInterfaceStyle is
+  // 'light' but the default theme is dark, so 'auto' drew dark icons on a
+  // dark background and the status bar looked missing.
+  const { themeName } = useTheme();
 
   useEffect(() => {
     authService.configureGameserverAuth();
@@ -73,7 +77,7 @@ function RootContent() {
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
       <AppNavigator />
       <FloatingLoadingPanel />
-      <StatusBar style="auto" />
+      <StatusBar style={themeName === 'dark' ? 'light' : 'dark'} />
     </View>
   );
 }
