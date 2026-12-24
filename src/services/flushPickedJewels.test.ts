@@ -121,44 +121,19 @@ describe('authService.flushPickedJewels', () => {
     expect(game.pickedJewels).toEqual([]);
   });
 
-  it('sends only jewel-code picks and clears the stale ones with them', async () => {
-    mockedBulkPick.mockResolvedValue('credited');
-    pick(STALE);
+  it('sends a queue with an old code as is, and drops it whole when the server refuses it', async () => {
+    mockedBulkPick.mockResolvedValueOnce('refused');
     pick(A);
-    pick('not-a-jwt');
+    pick(STALE);
     pick(B);
 
     await flushPickedJewels();
 
     expect(mockedBulkPick).toHaveBeenCalledWith([
       { type: 3, code: A },
+      { type: 3, code: STALE },
       { type: 3, code: B },
     ]);
-    expect(game.pickedJewels).toEqual([]);
-  });
-
-  it('keeps a valid pick made during the request after dropping stale ones', async () => {
-    let resolve!: (outcome: 'credited' | 'refused') => void;
-    mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
-    pick(STALE);
-    pick(A);
-
-    const flushing = flushPickedJewels();
-    pick(B);
-    resolve('credited');
-    await flushing;
-
-    expect(mockedBulkPick).toHaveBeenCalledWith([{ type: 3, code: A }]);
-    expect(game.pickedJewels).toEqual([{ type: 3, code: B }]);
-  });
-
-  it('sends nothing and empties the queue when every pick is stale', async () => {
-    pick(STALE);
-    pick(jwt({ aud: 'access' }));
-
-    await flushPickedJewels();
-
-    expect(mockedBulkPick).not.toHaveBeenCalled();
     expect(game.pickedJewels).toEqual([]);
   });
 });

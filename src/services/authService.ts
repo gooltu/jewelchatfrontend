@@ -30,11 +30,7 @@ import {
   signedOut,
 } from '../store/slices/authSlice';
 import { factoriesReceived } from '../store/slices/factorySlice';
-import {
-  gameStateReceived,
-  pickedJewelsFlushed,
-  stalePickedJewelsDropped,
-} from '../store/slices/gameSlice';
+import { gameStateReceived, pickedJewelsFlushed } from '../store/slices/gameSlice';
 import { tasksReceived } from '../store/slices/tasksSlice';
 import { userAchievementsReceived } from '../store/slices/userAchievementsSlice';
 import { userFactoriesReceived, factoryStarted, factoryStopped } from '../store/slices/userFactorySlice';
@@ -374,14 +370,6 @@ export function flushPickedJewels(): Promise<void> {
 
 async function doFlushPickedJewels(): Promise<void> {
   if (store.getState().auth.status !== 'signedIn') return;
-  // Drop picks with a pre-audience code first (jewels from before the 2026-12-24
-  // server change; they're lost). The server refuses the whole request over one,
-  // so they would otherwise block every later pick. Synchronous, with no await
-  // before reading the queue below, so the count cleared on success is still
-  // exactly what was sent.
-  if ((store.getState().game.pickedJewels ?? []).length > 0) {
-    store.dispatch(stalePickedJewelsDropped());
-  }
   const picked = store.getState().game.pickedJewels ?? [];
   if (picked.length === 0) return;
   if (__DEV__) console.log('[flushPickedJewels] flushing', picked);
