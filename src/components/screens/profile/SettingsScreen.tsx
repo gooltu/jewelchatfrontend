@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ShieldCheck, Trash2, User } from 'lucide-react-native';
+import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ReceiptText, ShieldCheck, Trash2, User } from 'lucide-react-native';
 import type { LucideIcon, LucideProps } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -232,6 +232,19 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
         <Text style={styles.linkCaption}>
           Save received photos and videos to the JewelChat album in your gallery when you open them.
         </Text>
+
+        <Text style={styles.sectionTitle}>Purchases</Text>
+        <Pressable
+          testID="settings.transaction-history"
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('TransactionHistory')}
+          style={({ pressed }) => [styles.linkRow, pressed && { opacity: states.pressedOpacity }]}
+        >
+          <ReceiptText size={20} color={colors.onSurface} strokeWidth={2} />
+          <Text style={[styles.linkLabel, { color: colors.onSurface }]}>Transaction history</Text>
+          <ChevronRight size={18} color={colors.onSurfaceVariant} />
+        </Pressable>
+        <Text style={styles.linkCaption}>Diamonds and coins you bought, with their Google Play order ids.</Text>
 
         <Text style={styles.sectionTitle}>Privacy & account</Text>
         <Pressable
