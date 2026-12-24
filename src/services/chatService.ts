@@ -15,7 +15,20 @@ import {
   fetchArchivedMessages,
   fetchArchivedRoomMessages,
   type ArchivedMessage,
+  type ArchivedReaction,
 } from '../chatserver/messageArchive';
+import {
+  buildReactionStanza,
+  newReactionStanzaId,
+  resolveReactionTargetCreator,
+} from '../chatserver/reactions';
+import {
+  deleteReactionsForMessages,
+  deleteReactionsInRoom,
+  replaceReactorReactions,
+  type ReactionTarget,
+} from '../database/reactionRepository';
+import { reactionQueued, reactionSent } from '../store/slices/reactionsSlice';
 import { resolveReplyParentId } from '../chatserver/replyParent';
 import { cancelOwnGroupExit, expectOwnGroupExit, recordGroupExit } from '../chatserver/groupLeave';
 import {
@@ -574,6 +587,7 @@ export function connect(jid: string, password: string): void {
         void syncRosterSubscriptions();
         void resolveUnresolvedSenders();
         flushRosterChanges();
+        flushPendingReactions();
         // Send the read markers a chat opened while offline held back.
         const activeJid = store.getState().chat.activeConversationJid;
         if (activeJid) void markConversationRead(activeJid);
@@ -846,13 +860,21 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
   if (startMs === null || !myJid) return null;
 
   const archived: ArchivedMessage[] = [];
-  await fetchArchivedMessages(startMs, myJid, (message) => archived.push(message));
+  const archivedReactions: ArchivedReaction[] = [];
+  const onReaction = (reaction: ArchivedReaction) => archivedReactions.push(reaction);
+  await fetchArchivedMessages(startMs, myJid, (message) => archived.push(message), onReaction);
 
   const groups = await getGroupContacts();
   for (const group of groups) {
     if (!group.JID) continue;
     try {
-      await fetchArchivedRoomMessages(startMs, group.JID, myJid, (message) => archived.push(message));
+      await fetchArchivedRoomMessages(
+        startMs,
+        group.JID,
+        myJid,
+        (message) => archived.push(message),
+        onReaction,
+      );
     } catch (error) {
       if (__DEV__) console.log(`[history] room MAM query failed for ${group.JID}:`, error);
     }
@@ -861,6 +883,10 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
   const touchedRooms = new Set<string>();
   for (const message of archived) {
     if (await persistArchivedMessage(message, myJid)) touchedRooms.add(message.chatRoomJid);
+  }
+  // In archive order, so each reactor ends on their latest set.
+  for (const reaction of archivedReactions) {
+    if (await persistArchivedReaction(reaction, myJid)) touchedRooms.add(reaction.chatRoomJid);
   }
   touchedRooms.forEach((roomJid) => notifyRoom(roomJid));
   // Caught-up messages land in the open chat without passing through
@@ -872,6 +898,37 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
     console.log(`[history] since ${startMs}: ${archived.length} archived message(s) found`);
   }
   return startMs;
+}
+
+/**
+ * Applies one archived reaction (see reactions.ts). Our own are skipped: they
+ * were stored when we made them, and replaying an older one from the overlap
+ * window would undo a newer change still waiting in the outbox.
+ */
+async function persistArchivedReaction(
+  reaction: ArchivedReaction,
+  myJid: string,
+): Promise<boolean> {
+  if (reaction.reactorJid.toLowerCase() === myJid.toLowerCase()) return false;
+  if (!reaction.isGroupMsg && (await isBlockedJid(reaction.chatRoomJid))) return false;
+  const targetCreatorJid = await resolveReactionTargetCreator({
+    chatRoomJid: reaction.chatRoomJid,
+    isGroupMsg: reaction.isGroupMsg,
+    myJid,
+    payload: reaction.reaction,
+  });
+  if (!targetCreatorJid) return false;
+  await replaceReactorReactions({
+    chatRoomJid: reaction.chatRoomJid,
+    senderMsgId: reaction.reaction.targetId,
+    targetCreatorJid,
+    isGroupMsg: reaction.isGroupMsg,
+    reactorJid: reaction.reactorJid,
+    reactorName: null,
+    emojis: reaction.reaction.emojis,
+    reactedTime: reaction.timestampMs,
+  });
+  return true;
 }
 
 /**
@@ -1331,6 +1388,7 @@ export async function setConversationPinned(jid: string, pinned: boolean): Promi
 export async function deleteConversation(jid: string): Promise<void> {
   const contact = await getContactByJid(jid);
   await deleteAllMessagesInRoom(jid);
+  await deleteReactionsInRoom(jid);
   if (contact?.IS_GROUP === 1 && contact.IS_GROUP_LEFT === 1) {
     await deleteContact(jid);
   } else {
@@ -1367,6 +1425,7 @@ export async function setMessagesStarred(messages: ChatMessage[], starred: boole
  */
 export async function deleteMessageForMe(message: ChatMessage): Promise<void> {
   await deleteMessage(message._ID);
+  await deleteReactionsForMessages(reactionTargetsOf([message]));
   if (message.CHAT_ROOM_JID) {
     await recomputeLastMessagePreview(message.CHAT_ROOM_JID);
     notifyRoom(message.CHAT_ROOM_JID);
@@ -1382,9 +1441,86 @@ export async function deleteMessageForMe(message: ChatMessage): Promise<void> {
 export async function deleteMessagesForMe(messages: ChatMessage[]): Promise<void> {
   if (messages.length === 0) return;
   await deleteMessages(messages.map((m) => m._ID));
+  await deleteReactionsForMessages(reactionTargetsOf(messages));
   for (const jid of roomsOf(messages)) {
     await recomputeLastMessagePreview(jid);
     notifyRoom(jid);
+  }
+}
+
+function reactionTargetsOf(messages: ChatMessage[]): ReactionTarget[] {
+  return messages.flatMap((m) =>
+    m.CHAT_ROOM_JID && m.SENDER_MSG_ID && m.CREATOR_JID
+      ? [
+          {
+            chatRoomJid: m.CHAT_ROOM_JID,
+            senderMsgId: m.SENDER_MSG_ID,
+            targetCreatorJid: m.CREATOR_JID,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Sets our reaction on a message: one emoji, or none (`null`). Like most
+ * chat apps, a person has at most one reaction per message here, so picking
+ * another replaces it (the wire format allows a set; we receive sets fine).
+ * Stored at once, then sent now or, offline, on the next `connected`
+ * (reactionsSlice outbox). Reactions are only ever sent, never retried per
+ * stanza: the latest set per message is what goes out.
+ */
+export async function setMessageReaction(
+  message: ChatMessage,
+  emoji: string | null,
+): Promise<void> {
+  const myJid = store.getState().auth.jid;
+  const chatRoomJid = message.CHAT_ROOM_JID;
+  const targetId = message.SENDER_MSG_ID;
+  const creator = message.CREATOR_JID;
+  if (!myJid || !chatRoomJid || !targetId || !creator) return;
+  const isGroupMsg = message.IS_GROUP_MSG === 1;
+  const emojis = emoji ? [emoji] : [];
+
+  await replaceReactorReactions({
+    chatRoomJid,
+    senderMsgId: targetId,
+    targetCreatorJid: creator,
+    isGroupMsg,
+    reactorJid: myJid,
+    reactorName: null,
+    emojis,
+    reactedTime: Date.now(),
+  });
+  notifyRoom(chatRoomJid);
+
+  store.dispatch(reactionQueued({ chatRoomJid, isGroupMsg, targetId, creator, emojis }));
+  flushPendingReactions();
+}
+
+/** Sends every queued reaction change; a no-op while disconnected. */
+export function flushPendingReactions(): void {
+  const pending = Object.values(store.getState().reactions.pending);
+  for (const reaction of pending) {
+    const connection = getConnection();
+    if (!connection || !isConnected()) return;
+    try {
+      connection.send(
+        buildReactionStanza({
+          to: reaction.chatRoomJid,
+          isGroupMsg: reaction.isGroupMsg,
+          stanzaId: newReactionStanzaId(),
+          targetId: reaction.targetId,
+          creator: reaction.creator,
+          emojis: reaction.emojis,
+        }).tree(),
+      );
+      store.dispatch(reactionSent(reaction));
+    } catch (error) {
+      // Strophe throws on a send over a socket that just closed: keep it queued.
+      if (__DEV__) console.log('[chatService] flushPendingReactions failed:', error);
+      return;
+    }
   }
 }
 

@@ -14,7 +14,7 @@ access to the database, the chat server, and the game server — screens never i
 | Persisted messages, status flags, read receipts | `ChatMessage` table (`src/database/schema.ts`) |
 | Conversation list / contact metadata | `Contact` table |
 | Group rosters | `GroupMembers` table |
-| Per-user emoji reactions (1-1 + group) | `MessageReaction` table, via `reactionRepository.ts` |
+| Per-user emoji reactions (1-1 + group) | `MessageReaction` table, via `reactionRepository.ts`; sent via `chatService.setMessageReaction` (wire format `chatserver/reactions.ts`), unsent ones queued in `store/slices/reactionsSlice.ts` (persisted). See "Reactions" |
 | Active thread id, typing-per-JID, XMPP connection status, unsent drafts | `store/slices/chatSlice.ts` (entity-adapter collections for typing/drafts) |
 | Session UI state (never tokens) | `store/slices/authSlice.ts` |
 | Selected theme mode only | `store/slices/themeSlice.ts` (actual tokens/colors: `@nocturnalflow/design-system`) |
@@ -312,6 +312,32 @@ User" (`utils/contactDisplay.ts`).
 - **Settings › Blocked contacts** (`BlockedContactsScreen`, `useBlockedContacts`,
   `contactRepository.getBlockedContacts`) lists every blocked 1:1 contact with Unblock.
 
+## Reactions
+
+XEP-0444 (`urn:xmpp:reactions:0`), one emoji per person per message (picking another replaces it,
+picking yours again removes it); a received *set* is stored as-is. `chatserver/reactions.ts` builds
+and reads the stanza; its header has the full format.
+
+- **A target is id + author.** `SENDER_MSG_ID` is the author's SQLite `_ID`, so our message 12 and
+  the peer's message 12 share a room. `<reactions creator>` carries the target's `CREATOR_JID` as the
+  sender stored it, normalised on receipt by `localReplyParentCreator` (same as `<reply/>`), and
+  `MessageReaction.TARGET_CREATOR_JID` (migration 010, which rebuilt the table) keys every query. A
+  reaction with no `creator` (another client) is placed only if the id is unambiguous in the room.
+- **Reactors are bare JIDs**: the peer, a group member (the MUC-Light resource), or us. The room's
+  echo of our own group reaction, and our own reactions in MAM, are ignored: they were stored when sent.
+- **Sending:** `setMessageReaction` writes SQLite, notifies the room, queues the set in
+  `reactionsSlice` (persisted, latest per message wins) and sends now or on the next `connected`
+  (`flushPendingReactions`). Each stanza has its own `reaction-…` id, never a message id, so the
+  self-echo and room-reflection lookups never mistake it for a message.
+- **Offline peers:** the server has no offline queue, so every reaction carries `<store
+  xmlns="urn:xmpp:hints"/>` to get MAM to archive it without a body. Catch-up parses them
+  (`messageArchive` `onReaction`) and applies them in archive order after that gap's messages. No
+  push is sent for a reaction.
+- **UI:** with exactly one message selected, `QuickReactionBar` (`components/shared/`, six emojis)
+  shows under the selection bar; tapping a `ReactionPill` toggles yours. Both are off while blocked,
+  in a left group, or before answering the unknown-sender prompt. Deleting a message or conversation
+  for me deletes its reactions.
+
 ## Message actions & conversation management
 
 Reply wires through `ChatMessage.IS_REPLY`/`REPLY_PARENT` (pre-existing columns) plus the
@@ -530,7 +556,8 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Chat detail: `chat-detail.composer` (ChatInputBar), `chat-detail.messages`, `chat-detail.typing`,
   `chat-detail.message.<SENDER_MSG_ID>` (+ `.row`, `.jewel`, `.forwarded`, `.reactions`,
   `.reaction.<i>`, `.failed`, `.media-spinner`, and in selection mode `.selected`/`.unselected`
-  + `.select-toggle`), the chat-list action sheet
+  + `.select-toggle`; a pill is `.reaction.<i>` and is tappable), the reaction picker
+  `chat-detail.reaction-picker` (`.option.<0-5>`, in `QUICK_REACTIONS` order), the chat-list action sheet
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
@@ -579,7 +606,8 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
-`009_group_left.ts` (adds `Contact.IS_GROUP_LEFT`, see "Leaving a group"). `008_received_media_repair.ts`
+`010_reaction_target.ts` (rebuilds `MessageReaction` with `TARGET_CREATOR_JID`, see "Reactions");
+`009_group_left.ts` added `Contact.IS_GROUP_LEFT` (see "Leaving a group"). `008_received_media_repair.ts`
 was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).
 
 ## Conventions
@@ -595,7 +623,7 @@ was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put
   `@notifications`, `@store`, `@components`, `@app-types` (not `@types` — that prefix is reserved by
   TypeScript's own `@types/*` package resolution and collides with it), `@config`.
 - redux-persist whitelist (`src/store/index.ts`) currently covers `theme`, `game`, `factory`,
-  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent` — each entry has an inline comment
+  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent`, `mediaVisibility`, `reactions` — each entry has an inline comment
   there explaining why it is (or, for slices like `chat`/`auth`, is not) persisted. Don't assume
   the list is just `['theme']`; check `store/index.ts` directly, it changes as features land.
 - `react-native-worklets` plugin is handled automatically by `babel-preset-expo` on Expo SDK 57 (design-system depends on

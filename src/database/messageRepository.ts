@@ -76,6 +76,20 @@ export async function getMessageBySenderMsgId(
   return row ?? null;
 }
 
+/** Every CREATOR_JID in the room with a message of this SENDER_MSG_ID (the
+ * id is only unique per author): places a reaction that names no author. */
+export async function getMessageCreatorsBySenderMsgId(
+  chatRoomJid: string,
+  senderMsgId: string,
+): Promise<string[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ CREATOR_JID: string | null }>(
+    `SELECT DISTINCT CREATOR_JID FROM ChatMessage WHERE CHAT_ROOM_JID = ? AND SENDER_MSG_ID = ?;`,
+    [chatRoomJid, senderMsgId],
+  );
+  return rows.map((row) => row.CREATOR_JID).filter((jid): jid is string => !!jid);
+}
+
 /**
  * SQL for "the next SEQUENCE in this room", bound to one `?` (the room JID).
  * It's evaluated inside the INSERT itself: SQLite runs one statement

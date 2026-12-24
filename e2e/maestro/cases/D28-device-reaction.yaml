@@ -1,0 +1,79 @@
+# D28: the device reacts to a bot's message from the selection bar's picker,
+# replaces it, then removes it by tapping its own pill. Each change reaches the
+# bot as the full set, naming the message's author and asking to be archived.
+appId: net.jewelchat.app
+name: D28
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: ${output.botJid = output.bots[BOT1].jid}
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "React to me ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.msg}" }
+    timeout: 20000
+# 👍
+- runFlow:
+    file: ../group/react.yaml
+    env: { TEXT: "React to me ${output.runId}", OPTION: "0" }
+- assertVisible: { id: "chat-detail.message.${output.msg}.reaction.0", text: ".*👍.*" }
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-reaction
+      BOT: "${BOT1}"
+      MSG_ID: "${output.msg}"
+      EMOJIS: "👍"
+      EXPECT_CREATOR: "${output.botJid}"
+      EXPECT_STORE: "true"
+# ❤️ replaces it: one reaction per person.
+- runFlow:
+    file: ../group/react.yaml
+    env: { TEXT: "React to me ${output.runId}", OPTION: "1" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.msg}.reaction.0", text: ".*❤️.*" }
+    timeout: 5000
+- assertNotVisible: { id: "chat-detail.message.${output.msg}.reaction.1" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-reaction, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "❤️" }
+# Tapping our own pill removes it.
+- runFlow:
+    file: ../group/tap-reaction.yaml
+    env: { EMOJI: "❤️" }
+- extendedWaitUntil:
+    notVisible: { id: "chat-detail.message.${output.msg}.reaction.0" }
+    timeout: 5000
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-reaction, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "," }
+# The bot reacts; tapping its pill joins it (count 2), tapping again leaves it.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: react, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "😂", CREATOR: "${output.botJid}" }
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "😂", COUNT: "1" }
+- runFlow:
+    file: ../group/tap-reaction.yaml
+    env: { EMOJI: "😂" }
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "😂", COUNT: "2" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-reaction, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "😂" }
+- runFlow:
+    file: ../group/tap-reaction.yaml
+    env: { EMOJI: "😂" }
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "😂", COUNT: "1" }

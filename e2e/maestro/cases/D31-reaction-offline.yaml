@@ -1,0 +1,31 @@
+# D31: a reaction made offline shows at once and reaches the bot on
+# reconnect. Android only: setAirplaneMode.
+appId: net.jewelchat.app
+name: D31
+tags: [direct, android-only]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Offline react ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.msg}" }
+    timeout: 20000
+- setAirplaneMode: enabled
+- waitForAnimationToEnd: { timeout: 3000 }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- runFlow:
+    file: ../group/react.yaml
+    env: { TEXT: "Offline react ${output.runId}", OPTION: "2" }
+- assertVisible: { id: "chat-detail.message.${output.msg}.reaction.0", text: ".*😂.*" }
+- setAirplaneMode: disabled
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-reaction, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "😂", TIMEOUT_MS: "60000" }

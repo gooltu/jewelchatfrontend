@@ -526,6 +526,61 @@
    "needs": "B01"
   },
   {
+   "id": "D28",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Device reacts, replaces, removes",
+   "description": "The device reacts to a bot's message from the selection bar's picker, replaces it, and removes it by tapping its own pill; the bot gets each full set, naming the message's author, with the archive hint. Tapping the bot's pill joins it (count 2) and tapping again leaves it.",
+   "edge": false,
+   "flow": "maestro/cases/D28-device-reaction.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D29",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Reaction on a shared message id",
+   "description": "The device's message and the bot's carry the same id. A reaction lands only on the message whose author it names, both from the bot and from the device.",
+   "edge": true,
+   "flow": "maestro/cases/D29-reaction-id-collision.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D30",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Reaction while in the background",
+   "description": "A reaction sent while the app is in the background reaches it only through the server archive, and shows when the app comes back.",
+   "edge": true,
+   "flow": "maestro/cases/D30-reaction-catchup.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D31",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Reaction made offline",
+   "description": "A reaction made in airplane mode shows at once and reaches the bot after reconnecting.",
+   "edge": true,
+   "flow": "maestro/cases/D31-reaction-offline.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
@@ -732,6 +787,20 @@
    "description": "Three group messages selected out of order are forwarded to a 1:1 bot in written order; two are then deleted for this device and the third stays.",
    "edge": false,
    "flow": "maestro/cases/G18-group-multi-select.yaml",
+   "needs": "G01"
+  },
+  {
+   "id": "G19",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Device reacts in a group",
+   "description": "The device reacts to a member's group message; the member gets it with the author in the room's form, the room's echo doesn't count it twice, and another member's same reaction makes it 2.",
+   "edge": false,
+   "flow": "maestro/cases/G19-device-group-reaction.yaml",
    "needs": "G01"
   },
   {
@@ -1231,6 +1300,17 @@
    ],
    "title": "Blocking hides both profile photos; unblocking brings them back",
    "description": "Each app sets a profile photo through its gallery picker, and each chat list shows the other's. The emulator blocks the simulator from the chat's menu: the roster remove cancels the presence subscription both ways, so both chat lists drop to initials. Unblocking from Settings › Blocked contacts re-subscribes, the simulator's app accepts (the emulator is in its phonebook), and both photos come back within a minute.",
+   "edge": false
+  },
+  {
+   "id": "X16",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Reactions across apps",
+   "description": "The emulator reacts to the simulator's message and the simulator shows the pill; the simulator taps it to join (both show 2), then the emulator removes its own and both show 1.",
    "edge": false
   },
   {

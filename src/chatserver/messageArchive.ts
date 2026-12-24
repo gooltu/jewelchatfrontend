@@ -2,6 +2,7 @@ import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
 import { readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
+import { readReactionsElement, type ReactionPayload } from './reactions';
 
 /** XEP-0313 Message Archive Management. */
 const MAM_NS = 'urn:xmpp:mam:2';
@@ -34,6 +35,18 @@ export interface ArchivedMessage {
   isGroupMsg: boolean;
 }
 
+/** An archived reaction stanza (see reactions.ts), in archive order with the messages. */
+export interface ArchivedReaction {
+  chatRoomJid: string;
+  isGroupMsg: boolean;
+  /** Bare JID: the peer, a group member, or us. */
+  reactorJid: string;
+  reaction: ReactionPayload;
+  timestampMs: number;
+}
+
+export type OnArchivedReaction = (reaction: ArchivedReaction) => void;
+
 /**
  * XEP-0313 MAM query against the account's own archive (no `to` attribute —
  * covers every 1-1 conversation in one query), from `startMs` to the live
@@ -46,8 +59,9 @@ export async function fetchArchivedMessages(
   startMs: number,
   myJid: string,
   onMessage: (message: ArchivedMessage) => void,
+  onReaction?: OnArchivedReaction,
 ): Promise<void> {
-  return fetchArchive(startMs, myJid, null, onMessage);
+  return fetchArchive(startMs, myJid, null, onMessage, onReaction);
 }
 
 /**
@@ -65,8 +79,9 @@ export async function fetchArchivedRoomMessages(
   roomJid: string,
   myJid: string,
   onMessage: (message: ArchivedMessage) => void,
+  onReaction?: OnArchivedReaction,
 ): Promise<void> {
-  return fetchArchive(startMs, myJid, roomJid, onMessage);
+  return fetchArchive(startMs, myJid, roomJid, onMessage, onReaction);
 }
 
 async function fetchArchive(
@@ -74,6 +89,7 @@ async function fetchArchive(
   myJid: string,
   roomJid: string | null,
   onMessage: (message: ArchivedMessage) => void,
+  onReaction?: OnArchivedReaction,
 ): Promise<void> {
   // A Connection object outlives its socket: after a disconnect (background,
   // logout, a network drop) sendIQ throws "Cannot read property 'send' of
@@ -89,7 +105,7 @@ async function fetchArchive(
     const queryId = `mam-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const handlerRef = connection.addHandler(
       (stanza) => {
-        handleResultStanza(stanza, queryId, myJid, onMessage);
+        handleResultStanza(stanza, queryId, myJid, onMessage, onReaction);
         return true;
       },
       MAM_NS,
@@ -158,18 +174,27 @@ export function handleResultStanza(
   queryId: string,
   myJid: string,
   onMessage: (message: ArchivedMessage) => void,
+  onReaction?: OnArchivedReaction,
 ): void {
   const result = firstChildByTagNameNs(stanza, 'result', MAM_NS);
   if (!result || result.getAttribute('queryid') !== queryId) return;
 
   const forwarded = firstChildByTagNameNs(result, 'forwarded', FORWARD_NS);
   const original = forwarded && firstChildByTagName(forwarded, 'message');
-  if (!original) return;
+  if (!forwarded || !original) return;
 
-  const body = firstChildByTagName(original, 'body')?.textContent;
   const from = original.getAttribute('from');
   const to = original.getAttribute('to');
-  if (!body || !from) return; // no body: nothing this app persists (chat-state/receipt-only archived stanza)
+  if (!from) return;
+
+  const reaction = readReactionsElement(original);
+  if (reaction) {
+    handleArchivedReaction(forwarded, original, from, to, myJid, reaction, onReaction);
+    return;
+  }
+
+  const body = firstChildByTagName(original, 'body')?.textContent;
+  if (!body) return; // no body: nothing this app persists (chat-state/receipt-only archived stanza)
 
   const senderMsgId = original.getAttribute('id');
   if (!senderMsgId) return; // no stable id: can't dedup safely, skip
@@ -218,5 +243,51 @@ export function handleResultStanza(
     mediaDurationMs: media.durationMs,
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
+  });
+}
+
+/**
+ * Same direction rules as an archived message: the 1:1 archive holds what we
+ * sent (room = `to`) and received (room = `from`); a room's archive holds
+ * every member's, each from `room/<member bare JID>`.
+ */
+function handleArchivedReaction(
+  forwarded: Element,
+  original: Element,
+  from: string,
+  to: string | null,
+  myJid: string,
+  reaction: ReactionPayload,
+  onReaction: OnArchivedReaction | undefined,
+): void {
+  if (!onReaction) return;
+  const type = original.getAttribute('type');
+  if (type === 'error') return;
+  const isGroupMsg = type === 'groupchat';
+  const fromBare = Strophe.getBareJidFromJid(from);
+  if (!fromBare) return;
+  if (!isGroupMsg && (Strophe.getDomainFromJid(fromBare) ?? '').startsWith('muclight.')) return;
+
+  let chatRoomJid: string | null;
+  let reactorJid: string | null;
+  if (isGroupMsg) {
+    chatRoomJid = fromBare;
+    reactorJid = Strophe.getResourceFromJid(from);
+  } else if (fromBare === myJid) {
+    chatRoomJid = to ? (Strophe.getBareJidFromJid(to) ?? to) : null;
+    reactorJid = myJid;
+  } else {
+    chatRoomJid = fromBare;
+    reactorJid = fromBare;
+  }
+  if (!chatRoomJid || !reactorJid) return;
+
+  const stamp = firstChildByTagNameNs(forwarded, 'delay', DELAY_NS)?.getAttribute('stamp');
+  onReaction({
+    chatRoomJid,
+    isGroupMsg,
+    reactorJid,
+    reaction,
+    timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
   });
 }

@@ -84,7 +84,11 @@ export interface GroupMember {
 export interface MessageReaction {
   _ID: number;
   CHAT_ROOM_JID: string | null;
+  /** The target message's SENDER_MSG_ID — only unique per author, so always
+   * read together with TARGET_CREATOR_JID (migration 010). */
   SENDER_MSG_ID: string | null;
+  /** The target message's CREATOR_JID as this device stored it. */
+  TARGET_CREATOR_JID: string | null;
   IS_GROUP_MSG: number;
   REACTOR_JID: string | null;
   REACTOR_NAME: string | null;
