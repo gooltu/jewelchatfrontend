@@ -90,8 +90,11 @@ are not deferred.
 
 Gallery-only picking (no camera) for photo/video; in-app recording for voice notes. All three ride
 the same pipeline: `mediaUploadService.ts` caps-checks and prepares the local file (downscale for
-images via `expo-image-manipulator`; thumbnail extraction for video; nothing to prepare for voice
-beyond the recording itself), `s3Upload.ts` does the generic "fetch a fresh presigned PUT URL,
+images via `expo-image-manipulator`; for video, thumbnail extraction plus a re-encode to 720p H.264 at 2 Mbps with
+metadata stripped (`react-native-compressor`, a native Nitro module, so it needs a dev or release build; the original is
+sent if compression fails or doesn't shrink it, and `ChatDetailScreen` shows `chat-detail.toast.compressing-video` meanwhile); nothing to prepare for voice
+beyond the recording itself, which is mono 32 kbps AAC, `ChatDetailScreen`'s `VOICE_RECORDING_OPTIONS`,
+to keep S3 storage and download costs down), `s3Upload.ts` does the generic "fetch a fresh presigned PUT URL,
 stream the file to it" step shared by all three kinds and by `profilePicService.ts`, and
 `chatService.sendImageMessage`/`sendVideoMessage`/`sendVoiceMessage` insert an offline-first SQLite
 row (local `file://` URI as a placeholder in `MEDIA_CLOUD`, `MEDIA_UPLOADED = 0`) **before**
