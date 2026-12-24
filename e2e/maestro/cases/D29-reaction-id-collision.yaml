@@ -1,0 +1,57 @@
+# D29 (regression): the device's message and the bot's share one message id
+# (each side numbers its own). A reaction lands only on the message whose
+# author it names, both ways.
+appId: net.jewelchat.app
+name: D29
+tags: [direct, edge, regression]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: ${output.botJid = output.bots[BOT1].jid}
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Mine ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", ID: "${output.msg}", TEXT: "Theirs ${output.runId}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail\\.message\\..*\\.text", text: "Theirs ${output.runId}" }
+    timeout: 20000
+# The bot reacts to the device's message: the pill sits under "Mine" only.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: react, BOT: "${BOT1}", MSG_ID: "${output.msg}", EMOJIS: "🔥", CREATOR: "${output.device.jid}" }
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "🔥", COUNT: "1" }
+- assertVisible:
+    id: "chat-detail\\.message\\..*\\.reaction\\.0"
+    text: ".*🔥.*"
+    below: { text: "Mine ${output.runId}" }
+    above: { text: "Theirs ${output.runId}" }
+# The device reacts to the bot's message: it names the bot as the author.
+- runFlow:
+    file: ../group/react.yaml
+    env: { TEXT: "Theirs ${output.runId}", OPTION: "5" }
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-reaction
+      BOT: "${BOT1}"
+      MSG_ID: "${output.msg}"
+      EMOJIS: "🙏"
+      EXPECT_CREATOR: "${output.botJid}"
+- assertVisible:
+    id: "chat-detail\\.message\\..*\\.reaction\\.0"
+    text: ".*🙏.*"
+    below: { text: "Theirs ${output.runId}" }
+- assertNotVisible:
+    id: "chat-detail\\.message\\..*\\.reaction\\.0"
+    text: ".*🙏.*"
+    above: { text: "Theirs ${output.runId}" }

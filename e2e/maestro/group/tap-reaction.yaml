@@ -1,0 +1,9 @@
+# Step: in the open chat, tap the reaction pill ${EMOJI}: ours is removed,
+# anyone else's becomes ours too (one reaction per person).
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- tapOn:
+    id: "chat-detail\\.message\\..*\\.reaction\\.\\d+"
+    text: ".*${EMOJI}.*"

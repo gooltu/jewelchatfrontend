@@ -6,7 +6,8 @@
 #   e2e/scripts/run-cross-app.sh      # normally run by run-emu-suite.sh after the per-platform suites
 #   E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh   # only X08–X14
 #   E2E_CROSS_FROM=X11 e2e/scripts/run-cross-app.sh   # only X11–X15 (stickers/GIFs, then X15)
-#   E2E_CROSS_FROM=X15 e2e/scripts/run-cross-app.sh   # only X15 (block/unblock and profile photos)
+#   E2E_CROSS_FROM=X15 e2e/scripts/run-cross-app.sh   # only X15–X16 (block/unblock and profile photos, then reactions)
+#   E2E_CROSS_FROM=X16 e2e/scripts/run-cross-app.sh   # only X16 (reactions both ways)
 #
 # Expects both devices already signed in (run-platform.sh's B01 does that) and
 # each other in their phonebooks (run-platform.sh seeds the other device too).
@@ -22,7 +23,7 @@ require_devices emu ios
 # X11–X14 open their own 1:1 chat, so each block stands alone; X01–X07 build
 # on each other and run as a block).
 FROM="${E2E_CROSS_FROM:-X01}"
-ALL_CASES="X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15"
+ALL_CASES="X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 X16"
 plan_cases $(for c in $ALL_CASES; do [[ ! "$c" < "$FROM" ]] && echo "$c"; done)
 from_here() { [[ ! "$1" < "$FROM" ]]; }
 
@@ -234,6 +235,7 @@ add_gallery_photo() { # add_gallery_photo <device> <seed>: a generated PNG, newe
 }
 IOS_NODE=${IOS_JID%%@*}; EMU_NODE=${EMU_JID%%@*}
 
+if from_here X15; then
 case_begin X15
 add_gallery_photo emu 15001
 add_gallery_photo ios 15002
@@ -260,4 +262,29 @@ step emu unblock-in-settings NODE="$IOS_NODE"
 step emu expect-row-avatar NODE="$IOS_NODE" STATE=image
 step ios expect-row-avatar NODE="$EMU_NODE" STATE=image
 case_end
+fi
+
+# ---- X16: reactions between the two apps. Each names the message's author
+# (the other app's own SQLite id would otherwise be ambiguous), so a pill
+# shows on both, and joining or removing one updates the count on both.
+if from_here X16; then
+case_begin X16
+step emu resolve-contact PHONE="$CC$PHONE_IOS"
+step emu open-contact-chat PHONE="$CC$PHONE_IOS"
+step emu send TEXT="$RUN react"
+step ios open-group GROUP="E2E Emu"
+step ios expect-text TEXT="$RUN react"
+rnd "React ios"
+step ios send TEXT="$TXT"
+step emu expect-text TEXT="$PAT"
+step emu react TEXT="$PAT" OPTION=1
+step ios expect-reaction EMOJI="❤️" COUNT=1
+step ios tap-reaction EMOJI="❤️"
+step ios expect-reaction EMOJI="❤️" COUNT=2
+step emu expect-reaction EMOJI="❤️" COUNT=2
+step emu tap-reaction EMOJI="❤️"
+step emu expect-reaction EMOJI="❤️" COUNT=1
+step ios expect-reaction EMOJI="❤️" COUNT=1
+case_end
+fi
 echo "✓ cross-app cases passed ($STEP steps)"

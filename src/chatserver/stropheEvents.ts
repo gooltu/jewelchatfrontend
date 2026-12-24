@@ -26,6 +26,11 @@ import {
 import { upsertReceipt, getReceipts } from '../database/messageReceiptRepository';
 import { replaceReactorReactions } from '../database/reactionRepository';
 import {
+  readReactionsElement,
+  resolveReactionTargetCreator,
+  type ReactionPayload,
+} from './reactions';
+import {
   incrementUnreadCount,
   updateLastMessagePreview,
   getContactByJid,
@@ -58,8 +63,6 @@ import { resolveGroupMemberDisplayName } from '../services/identityService';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
 
-/** XEP-0444 Message Reactions. */
-const REACTIONS_NS = 'urn:xmpp:reactions:0';
 /** XEP-0085 Chat State Notifications. */
 const CHAT_STATES_NS = 'http://jabber.org/protocol/chatstates';
 const CHAT_STATE_TAGS = ['composing', 'paused', 'active', 'inactive', 'gone'];
@@ -279,16 +282,9 @@ async function handleMessageStanza(
   const creatorJid = isGroupMsg ? from : chatRoomJid;
   const senderName = Strophe.getResourceFromJid(from);
 
-  const reactionsElem = firstChildByTagNameNs(stanza, 'reactions', REACTIONS_NS);
-  if (reactionsElem) {
-    await handleReactionStanza(
-      chatRoomJid,
-      isGroupMsg,
-      creatorJid,
-      senderName,
-      reactionsElem,
-      callbacks,
-    );
+  const reaction = readReactionsElement(stanza);
+  if (reaction) {
+    await handleReactionStanza(chatRoomJid, isGroupMsg, from, myJid, reaction, callbacks);
     return;
   }
 
@@ -760,42 +756,45 @@ async function handleGroupConfigurationNotification(
 /**
  * XEP-0444 reaction stanzas carry the *full* current set of the reactor's
  * emoji on the target message — not a diff — so this maps 1:1 onto
- * reactionRepository's replace-set-on-update semantics.
+ * reactionRepository's replace-set-on-update semantics. See reactions.ts for
+ * the wire format and how the target message is identified.
  */
 async function handleReactionStanza(
   chatRoomJid: string,
   isGroupMsg: boolean,
-  authorJid: string,
-  reactorName: string | null,
-  reactionsElem: Element,
+  from: string,
+  myJid: string,
+  reaction: ReactionPayload,
   callbacks: StropheEventCallbacks,
 ): Promise<void> {
-  const targetSenderMsgId = reactionsElem.getAttribute('id');
-  if (!targetSenderMsgId) return;
+  // Reactors are bare JIDs: the peer in 1:1, the occupant's MUC-Light
+  // resource (the member's bare JID) in a group.
+  const reactorJid = isGroupMsg ? Strophe.getResourceFromJid(from) : chatRoomJid;
+  if (!reactorJid) return;
+  // The room reflects our own reactions back to us. They were stored when we
+  // sent them, and a late echo would undo a newer change made since.
+  if (reactorJid.toLowerCase() === myJid.toLowerCase()) return;
 
-  const emojis: string[] = [];
-  const reactionNodes = reactionsElem.getElementsByTagName('reaction');
-  for (let i = 0; i < reactionNodes.length; i += 1) {
-    const text = reactionNodes[i]?.textContent;
-    if (text) emojis.push(text);
-  }
-
-  // For 1-1 chats the reactor is the message author (authorJid === chatRoomJid);
-  // for group chats the reactor is whoever sent this particular reaction stanza,
-  // which may differ from the target message's author.
-  const reactorJid = isGroupMsg ? authorJid : chatRoomJid;
+  const targetCreatorJid = await resolveReactionTargetCreator({
+    chatRoomJid,
+    isGroupMsg,
+    myJid,
+    payload: reaction,
+  });
+  if (!targetCreatorJid) return;
 
   await replaceReactorReactions({
     chatRoomJid,
-    senderMsgId: targetSenderMsgId,
+    senderMsgId: reaction.targetId,
+    targetCreatorJid,
     isGroupMsg,
     reactorJid,
-    reactorName,
-    emojis,
+    reactorName: null,
+    emojis: reaction.emojis,
     reactedTime: Date.now(),
   });
 
-  callbacks.onReactionsChanged?.(chatRoomJid, targetSenderMsgId);
+  callbacks.onReactionsChanged?.(chatRoomJid, reaction.targetId);
 }
 
 function firstChatStateTagName(stanza: Element): string | null {

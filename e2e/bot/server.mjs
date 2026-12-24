@@ -45,11 +45,40 @@ const cfg = {
 };
 
 // Namespaces — must match src/chatserver/receiptStanzas.ts / stropheEvents.ts.
+/** A reaction stanza's target and set, plus what the app adds: `creator` (the
+ * target's author, src/chatserver/reactions.ts) and the <store/> hint. */
+function readReaction(stanza, reactions) {
+  return {
+    refId: reactions.attrs.id,
+    creator: reactions.attrs.creator ?? null,
+    emojis: reactions.getChildren('reaction').map((r) => r.text()),
+    store: !!stanza.getChild('store', NS.hints),
+  };
+}
+
+/** <reactions/> (+ the app's `creator` attribute and <store/> hint when asked).
+ * Without them it is a plain XEP-0444 client, as older cases expect. */
+function reactionChildren(msgId, emojis, { creator, store } = {}) {
+  const attrs = { xmlns: NS.reactions, id: msgId };
+  if (creator) attrs.creator = creator;
+  const children = [xml('reactions', attrs, ...emojis.map((e) => xml('reaction', {}, e)))];
+  if (store === true || store === 'true') children.push(xml('store', { xmlns: NS.hints }));
+  return children;
+}
+
+/** `emojis` as a flow passes it ("👍", "👍,❤️", or "," for none) matches the set exactly. */
+function emojisMatch(want, got) {
+  if (want === undefined || want === null) return true;
+  const list = Array.isArray(want) ? want : String(want).split(',').filter(Boolean);
+  return list.length === got.length && list.every((e) => got.includes(e));
+}
+
 const NS = {
   receipts: 'urn:xmpp:receipts',
   markers: 'urn:xmpp:chat-markers:0',
   chatStates: 'http://jabber.org/protocol/chatstates',
   reactions: 'urn:xmpp:reactions:0',
+  hints: 'urn:xmpp:hints',
   roster: 'jabber:iq:roster',
   // MUC Light — must match src/chatserver/muclight.ts.
   muclight: 'urn:xmpp:muclight:0',
@@ -240,8 +269,7 @@ class Bot {
       return this.push({ kind: received ? 'received' : 'displayed', from, refId: el.attrs.id, at: now });
     }
     if (reactions) {
-      const emojis = reactions.getChildren('reaction').map((r) => r.text());
-      return this.push({ kind: 'reaction', from, refId: reactions.attrs.id, emojis, at: now });
+      return this.push({ kind: 'reaction', from, ...readReaction(stanza, reactions), at: now });
     }
     if (body) {
       const reply = stanza.getChild('reply');
@@ -334,13 +362,10 @@ class Bot {
     return this.xmpp.send(xml('message', { to, type: 'chat' }, xml(state, { xmlns: NS.chatStates })));
   }
 
-  sendReactions(to, msgId, emojis) {
+  /** `creator`/`store` (optional) send it the way the app does (reactionChildren). */
+  sendReactions(to, msgId, emojis, extra = {}) {
     return this.xmpp.send(
-      xml(
-        'message',
-        { to, type: 'chat', id: `e2e-react-${randomUUID()}` },
-        xml('reactions', { xmlns: NS.reactions, id: msgId }, ...emojis.map((e) => xml('reaction', {}, e))),
-      ),
+      xml('message', { to, type: 'chat', id: `e2e-react-${randomUUID()}` }, ...reactionChildren(msgId, emojis, extra)),
     );
   }
 
@@ -366,8 +391,7 @@ class Bot {
 
     const reactions = stanza.getChild('reactions', NS.reactions);
     if (reactions) {
-      const emojis = reactions.getChildren('reaction').map((r) => r.text());
-      return this.push({ kind: 'groupreaction', room, sender, refId: reactions.attrs.id, emojis, at: now });
+      return this.push({ kind: 'groupreaction', room, sender, ...readReaction(stanza, reactions), at: now });
     }
     const body = stanza.getChildText('body');
     if (!body) return;
@@ -445,12 +469,12 @@ class Bot {
     return id;
   }
 
-  sendGroupReactions(room, msgId, emojis) {
+  sendGroupReactions(room, msgId, emojis, extra = {}) {
     return this.xmpp.send(
       xml(
         'message',
         { to: room, type: 'groupchat', id: `e2e-react-${randomUUID()}` },
-        xml('reactions', { xmlns: NS.reactions, id: msgId }, ...emojis.map((e) => xml('reaction', {}, e))),
+        ...reactionChildren(msgId, emojis, extra),
       ),
     );
   }
@@ -640,8 +664,22 @@ const routes = {
   /** { bot, room, msgId, emojis } */
   'POST /group-react': async (b) => {
     const emojis = Array.isArray(b.emojis) ? b.emojis : String(b.emojis ?? '').split(',').filter(Boolean);
-    await getBot(b.bot).sendGroupReactions(roomOf(b.room), String(b.msgId), emojis);
+    await getBot(b.bot).sendGroupReactions(roomOf(b.room), String(b.msgId), emojis, { creator: b.creator, store: b.store });
     return { ok: true };
+  },
+  /** { bot, room?, msgId?, emojis?, sender?: "device"|bot|jid } -> a reaction in the room
+   * (default: the device's), as wait-reaction. */
+  'POST /wait-group-reaction': async (b) => {
+    const sender = resolveTo(b.sender ?? 'device');
+    return getBot(b.bot).waitFor(
+      (e) =>
+        e.kind === 'groupreaction' &&
+        (!b.room || e.room === roomOf(b.room)) &&
+        e.sender === sender &&
+        (!b.msgId || e.refId === String(b.msgId)) &&
+        emojisMatch(b.emojis, e.emojis),
+      opts(b),
+    );
   },
   /** { bot, room?, contains?, sender?: "device"|bot|jid } -> the group message
    * entry (incl. `id`, the sender's SENDER_MSG_ID). Defaults to the device's. */
@@ -703,10 +741,10 @@ const routes = {
     return { ok: true };
   },
 
-  /** { bot, to?, msgId, emojis: string | string[] } — full replace-set, per XEP-0444. */
+  /** { bot, to?, msgId, emojis: string | string[], creator?, store? } — full replace-set, per XEP-0444. */
   'POST /react': async (b) => {
     const emojis = Array.isArray(b.emojis) ? b.emojis : String(b.emojis ?? '').split(',').filter(Boolean);
-    await getBot(b.bot).sendReactions(resolveTo(b.to), String(b.msgId), emojis);
+    await getBot(b.bot).sendReactions(resolveTo(b.to), String(b.msgId), emojis, { creator: b.creator, store: b.store });
     return { ok: true };
   },
 
@@ -755,9 +793,13 @@ const routes = {
   'POST /wait-chatstate': async (b) =>
     getBot(b.bot).waitFor((e) => e.kind === 'chatstate' && e.from === device.jid && e.state === (b.state ?? 'composing'), opts(b)),
 
-  /** { bot, msgId? } */
+  /** { bot, msgId?, emojis? } -> the reaction entry ({ refId, creator, emojis, store }).
+   * `emojis` matches the set exactly ("," for a cleared set). */
   'POST /wait-reaction': async (b) =>
-    getBot(b.bot).waitFor((e) => e.kind === 'reaction' && (!b.msgId || e.refId === String(b.msgId)), opts(b)),
+    getBot(b.bot).waitFor(
+      (e) => e.kind === 'reaction' && (!b.msgId || e.refId === String(b.msgId)) && emojisMatch(b.emojis, e.emojis),
+      opts(b),
+    ),
 
   /** { bot } — cut the bot's socket (simulates the server dropping an idle
    * session); the next call reconnects via ensureOnline. Self-test only. */

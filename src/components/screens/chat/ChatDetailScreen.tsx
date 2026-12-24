@@ -76,6 +76,7 @@ import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
+import { QuickReactionBar } from '@components/shared/QuickReactionBar';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import {
   BlockedBanner,
@@ -339,6 +340,36 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const showUnknownSenderPrompt = !isGroup && !!contact && needsUnknownSenderPrompt(contact);
   const isBlocked = !isGroup && contact?.IS_BLOCKED === 1;
   const hasLeftGroup = isGroup && contact?.IS_GROUP_LEFT === 1;
+  // Reacting is offered with exactly one message selected, and only where we
+  // could also send a message (not while blocked, left, or before answering
+  // the unknown-sender prompt).
+  const reactionTarget =
+    selectedMessages.length === 1 &&
+    selectedMessages[0].SENDER_MSG_ID &&
+    !hasLeftGroup &&
+    !isBlocked &&
+    !showUnknownSenderPrompt
+      ? selectedMessages[0]
+      : null;
+  const reactionTargetReactions = useMessageReactions(
+    chatRoomJid,
+    reactionTarget?.SENDER_MSG_ID ?? null,
+    reactionTarget?.CREATOR_JID ?? null,
+  );
+  const ownReactionEmoji =
+    (myJid && reactionTargetReactions.find((r) => r.reactorJids.includes(myJid))?.emoji) || null;
+  const handlePickReaction = useCallback(
+    (emoji: string) => {
+      if (!reactionTarget) return;
+      void chatService.setMessageReaction(
+        reactionTarget,
+        emoji === ownReactionEmoji ? null : emoji,
+      );
+      clearSelection();
+    },
+    [reactionTarget, ownReactionEmoji, clearSelection],
+  );
+  const canReact = !hasLeftGroup && !isBlocked && !showUnknownSenderPrompt;
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
   const resolveRequestedRef = useRef(false);
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real
@@ -720,6 +751,13 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           }
         />
       ) : null}
+      {reactionTarget ? (
+        <QuickReactionBar
+          testID="chat-detail.reaction-picker"
+          selectedEmoji={ownReactionEmoji}
+          onPick={handlePickReaction}
+        />
+      ) : null}
       <Animated.FlatList
         ref={listRef}
         onScrollToIndexFailed={handleScrollToIndexFailed}
@@ -780,6 +818,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               onToggleSelected={toggleSelected}
               highlighted={highlightedId === item.message._ID}
               onJumpToMessage={jumpToMessage}
+              canReact={canReact}
             />
           );
         }}
@@ -949,6 +988,7 @@ function MessageBubbleRow({
   onToggleSelected,
   highlighted,
   onJumpToMessage,
+  canReact,
 }: {
   message: ChatMessage;
   navigation: RootScreenProps<'ChatDetail'>['navigation'];
@@ -969,6 +1009,8 @@ function MessageBubbleRow({
   highlighted: boolean;
   /** Scrolls to a message by local `_ID` (the quote's REPLY_PARENT). */
   onJumpToMessage: (messageId: number) => void;
+  /** Tapping a reaction pill toggles ours (off while blocked or left). */
+  canReact: boolean;
 }) {
   const styles = useStyles(makeStyles);
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
@@ -987,7 +1029,8 @@ function MessageBubbleRow({
     : direction === 'incoming'
       ? peerName
       : undefined;
-  const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID);
+  const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID, message.CREATOR_JID);
+  const ownReaction = myJid ? reactions.find((r) => r.reactorJids.includes(myJid)) : undefined;
   // MessageBubble's status prop models pending/sent/delivered/seen
   // (outgoing-only) — 'pending' (not yet submitted to the server) draws a
   // clock glyph in place of the ticks. 'failed' isn't a DeliveryState at
@@ -1290,6 +1333,18 @@ function MessageBubbleRow({
                   testID={subTestID(testID, 'reaction', i)}
                   emoji={r.emoji}
                   count={r.count}
+                  active={r === ownReaction}
+                  // Ours: remove it. Someone else's: react the same (it
+                  // replaces ours, one per person).
+                  onPress={
+                    canReact
+                      ? () =>
+                          void chatService.setMessageReaction(
+                            message,
+                            r === ownReaction ? null : r.emoji,
+                          )
+                      : undefined
+                  }
                 />
               ))}
             </View>

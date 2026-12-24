@@ -24,6 +24,7 @@ import jewelPoolReducer from './slices/jewelPoolSlice';
 import loadingReducer from './slices/loadingSlice';
 import mediaVisibilityReducer from './slices/mediaVisibilitySlice';
 import purchasesReducer from './slices/purchasesSlice';
+import reactionsReducer from './slices/reactionsSlice';
 import rosterReducer from './slices/rosterSlice';
 import consentReducer from './slices/consentSlice';
 import taskElementsReducer from './slices/taskElementsSlice';
@@ -45,6 +46,7 @@ const rootReducer = combineReducers({
   loading: loadingReducer,
   mediaVisibility: mediaVisibilityReducer,
   purchases: purchasesReducer,
+  reactions: reactionsReducer,
   roster: rosterReducer,
   consent: consentReducer,
   taskElements: taskElementsReducer,
@@ -130,6 +132,9 @@ const persistConfig = {
   //    asked again on every contact-picker visit.
   //  - `mediaVisibility` holds the user's "save received media to the
   //    gallery" choice, a setting that must survive relaunch.
+  //  - `reactions` is the outbox of our own reaction changes not yet sent
+  //    (the reactions themselves are in SQLite). Persisted like `roster`'s
+  //    pendingChanges, so a reaction made offline isn't lost to an app kill.
   whitelist: [
     'theme',
     'game',
@@ -141,6 +146,7 @@ const persistConfig = {
     'jewelPool',
     'consent',
     'mediaVisibility',
+    'reactions',
   ],
 };
 

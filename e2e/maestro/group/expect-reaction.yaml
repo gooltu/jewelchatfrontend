@@ -1,0 +1,12 @@
+# Step: in the open chat, a reaction pill ${EMOJI} with count ${COUNT} shows
+# (the pill's text is the emoji then the count).
+appId: net.jewelchat.app
+---
+# Foreground the app (keeps its screen): a phone may have slept since.
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- extendedWaitUntil:
+    visible:
+      id: "chat-detail\\.message\\..*\\.reaction\\.\\d+"
+      text: ".*${EMOJI}\\D*${COUNT}\\D*"
+    timeout: 30000

@@ -114,6 +114,9 @@ var body = {
   id: opt('ID'),
   count: opt('COUNT'),
   forwarded: opt('FORWARDED'),
+  // Reactions: the target's author and the archive hint, as the app sends them.
+  creator: opt('CREATOR'),
+  store: opt('STORE'),
   // Groups
   room: opt('ROOM'),
   name: opt('NAME'),
@@ -200,6 +203,15 @@ if (expectReplyTo !== undefined) {
   if (!result.reply || String(result.reply.id) !== String(expectReplyTo)) {
     throw new Error('expected a reply to ' + expectReplyTo + ', got: ' + JSON.stringify(result.reply));
   }
+}
+// Optional assertions on a waited-for reaction: who wrote the reacted-to
+// message (the `creator` the app sends), and that it asked to be archived.
+var expectCreator = opt('EXPECT_CREATOR');
+if (expectCreator !== undefined && String(result.creator) !== String(expectCreator)) {
+  throw new Error('expected reaction creator ' + expectCreator + ', got: ' + JSON.stringify(result));
+}
+if (opt('EXPECT_STORE') !== undefined && String(!!result.store) !== String(opt('EXPECT_STORE'))) {
+  throw new Error('expected store hint=' + opt('EXPECT_STORE') + ', got: ' + JSON.stringify(result));
 }
 var expectForwarded = opt('EXPECT_FORWARDED');
 if (expectForwarded !== undefined && String(!!result.forwarded) !== String(expectForwarded)) {

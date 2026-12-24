@@ -156,11 +156,11 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Suite | Cases | Covers |
 |---|---|---|
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
-| 1:1 chat (B, D) | B01–B09, D10–D27 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel |
+| 1:1 chat (B, D) | B01–B09, D10–D31 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel, device reacts / replaces / removes from the picker and pills, reaction on a shared message id, reaction while in the background (archive), reaction made offline |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
-| Groups (G) | G01–G18 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18) |
+| Groups (G) | G01–G19 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18), device reacts in a group (author in room form, echo not double-counted) (G19) |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
-| Cross-app (X) | X01–X15 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot. X08–X10: the emulator owns a group and adds a member, makes one an owner, and removes one; the simulator's Group Info shows each change, and the removed member's messages no longer arrive. X11–X14: stickers and GIFs both ways. X15: each app sets a profile photo; the emulator blocks the simulator and both chat lists drop to initials, then unblocks from Settings and both photos return |
+| Cross-app (X) | X01–X16 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot. X08–X10: the emulator owns a group and adds a member, makes one an owner, and removes one; the simulator's Group Info shows each change, and the removed member's messages no longer arrive. X11–X14: stickers and GIFs both ways. X15: each app sets a profile photo; the emulator blocks the simulator and both chat lists drop to initials, then unblocks from Settings and both photos return. X16: the emulator reacts to the simulator's message, the simulator joins it from the pill (both show 2), the emulator removes its own (both show 1) |
 | Profile pictures (I) | I01–I04 | 14 chats with a picture plus one without (the control) on an empty cache (each within 15 s), after fast scrolling, after a relaunch from cache (within 4 s), and offline (Android). Load times per row and a p50/p90/max summary per phase go to `bot.log` and `e2e/.out/<platform>/avatar-metrics.jsonl`. Pictures are generated PNGs (`bot/avatars.mjs`, about 3 KB to 900 KB) uploaded the way the app uploads one. Account reset doesn't remove profile pictures, so BOT1 must never get one |
 | Weekly (P) | P01–P05 | Real push notification opens the chat, Samsung network drop, real keyboard, four-device group smoke, Pixel ↔ simulator 1:1 with offline |
 
@@ -181,7 +181,7 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   message content") and match bubbles on `output.content.pattern`.
 - `ACTION` can be any bot route: `send`, `typing`, `react`, `presence`,
   `subscribe`, `ack`, `auto-receipts`, `wait-message`, `wait-ack`,
-  `wait-chatstate`, `wait-reaction`, `inbox`, `burst` (N messages back to
+  `wait-chatstate`, `wait-reaction`, `wait-group-reaction`, `inbox`, `burst` (N messages back to
   back), `drop` (cuts the bot's own socket, for testing the bot itself), and
   the group routes `group-create` (with `KEY` to name the room for later
   flows), `group-create-many`, `group-add`, `group-remove`, `group-leave`,
@@ -194,9 +194,11 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
   (see `bot.js`). The bot reconnects itself before any
   call if the server dropped its idle session. Parameters are upper-case env
   names: `BOT`, `TO`, `TEXT`, `ID` (explicit message id), `COUNT`, `FORWARDED`,
-  `MSG_ID`, `STATE`, `EMOJIS` (`,` alone clears), `KIND`, `CONTAINS`,
+  `MSG_ID`, `STATE`, `EMOJIS` (`,` alone clears; on `wait-*reaction` it must match the set exactly),
+  `CREATOR` and `STORE` (`react`/`group-react`: send it the way the app does, naming the message's
+  author and asking the server to archive it), `KIND`, `CONTAINS`,
   `AVAILABLE`, `REPLY_TO_ID`, `REPLY_TO_CREATOR`, `TIMEOUT_MS`,
-  `EXPECT_REPLY_TO`, `EXPECT_FORWARDED`, and for groups `ROOM` (a room JID or
+  `EXPECT_REPLY_TO`, `EXPECT_FORWARDED`, `EXPECT_CREATOR`, `EXPECT_STORE` (on a waited-for reaction), and for groups `ROOM` (a room JID or
   `@<key>`), `NAME`, `MEMBERS`, `MEMBER`, `AFFILIATION`, `SENDER`, `KEY`.
   `MEMBERS`/`MEMBER`/`SENDER`/`TO` take `device`, a bot name or a raw JID.
   The result is stored in `output.bot`.

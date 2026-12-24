@@ -1,0 +1,13 @@
+# Step: in the open chat, long-press ${TEXT} and pick reaction ${OPTION}
+# (0-5, QuickReactionBar's QUICK_REACTIONS order: 👍 ❤️ 😂 😮 😢 🙏).
+# Picking the one already ours removes it. Selection ends afterwards.
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: select-start.yaml
+    env: { TEXT: "${TEXT}" }
+- assertVisible: { id: "chat-detail.reaction-picker" }
+- tapOn: { id: "chat-detail.reaction-picker.option.${OPTION}" }
+- extendedWaitUntil:
+    notVisible: { id: "chat-detail.selection" }
+    timeout: 5000
