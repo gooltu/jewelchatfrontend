@@ -340,6 +340,17 @@ and reads the stanza; its header has the full format.
 
 ## Message actions & conversation management
 
+**Single-emoji messages** draw large with no bubble, like a sticker (WhatsApp-style): a text
+message whose whole text (trimmed) is one emoji, sent or received, 1:1 or group, renders through
+`components/shared/EmojiStickerBubble.tsx` instead of `MessageBubble`, with the time and ticks in a
+small pill underneath. Detection is `utils/singleEmoji.isSingleEmoji` (one emoji sequence: ZWJ,
+skin tones, flags, keycaps; a bare digit, `#`, ©, or two emojis don't count). It is a whole-string
+Unicode-property regex, plus an `Intl.Segmenter` one-grapheme check where the engine has one (Hermes
+doesn't). It's app-side because `MessageBubble` has no emoji content kind, and its `sticker` kind
+takes an image. The row keeps the jewel, reactions, Forwarded label, selection, long-press and
+swipe-to-reply, plus the bubble's testIDs (`.text`, `.sender`, `.meta`, `.timestamp`, `.status`). A
+reply keeps the normal bubble, which carries the quote. Chat-list previews are unchanged.
+
 Reply wires through `ChatMessage.IS_REPLY`/`REPLY_PARENT` (pre-existing columns) plus the
 design-system's already-built `ChatInputBar` reply bar / `MessageBubble` swipe-to-reply / in-bubble
 quote — this app only had to supply the data, not the UI. **Correctness point worth knowing**:
