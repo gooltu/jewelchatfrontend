@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, CircleCheck, Download, MoreVertical, Phone } from 'lucide-react-native';
+import { Circle, CircleCheck, Download, Hourglass, MoreVertical, Phone } from 'lucide-react-native';
 import {
   ActivityIndicator,
   Alert,
@@ -124,6 +124,21 @@ const JEWEL_ICON_BY_TYPE: Partial<Record<number, SVGIconName>> = {
  */
 const TRANSPARENT_PIXEL_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+/**
+ * Voice notes: AAC in .m4a, mono, 22.05 kHz, 32 kbps (~0.24 MB a minute).
+ * expo-audio's HIGH_QUALITY preset (stereo, 44.1 kHz, 128 kbps) is 4x larger
+ * for no audible gain on speech, and every voice note is stored in S3 and
+ * auto-downloaded by every recipient. Same container and codec as before, so
+ * playback of older notes and on other devices is unchanged.
+ */
+const VOICE_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 22050,
+  numberOfChannels: 1,
+  bitRate: 32000,
+  web: { ...RecordingPresets.HIGH_QUALITY.web, bitsPerSecond: 32000 },
+};
 
 /** Vertical gap between consecutive list items — bubbles, dividers, all of it. */
 function ItemSeparator() {
@@ -270,6 +285,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const dismissForwardedToast = useCallback(() => setForwardedToast(null), []);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const dismissMediaError = useCallback(() => setMediaError(null), []);
+  // Set while a picked video is re-encoded smaller, which takes a few seconds before its row appears.
+  const [compressingVideo, setCompressingVideo] = useState(false);
   // The message currently being composed as a reply (swipe-to-reply or the
   // long-press menu's "Reply" action) — cleared once sent or cancelled.
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
@@ -339,7 +356,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const replyingToSenderName = useDisplayName(
     isGroup && replyingTo && replyingTo.CREATOR_JID !== myJid ? replyingTo.CREATOR_JID : null,
   );
-  const voiceRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const voiceRecorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
   // Hands the finalized recording off from onRecordingStop to
   // onSendVoiceNote — ChatInputBar's mock only carries duration/waveform
   // through that callback, not the real file, so this is the one place the
@@ -650,7 +667,13 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
 
     try {
       if (asset.type === 'video') {
-        const prepared = await prepareVideoForUpload(asset);
+        setCompressingVideo(true);
+        let prepared;
+        try {
+          prepared = await prepareVideoForUpload(asset);
+        } finally {
+          setCompressingVideo(false);
+        }
         await chatService.sendVideoMessage({
           chatRoomJid,
           isGroupMsg: isGroup,
@@ -800,6 +823,19 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             title="Original message not found"
             description="It was deleted from this chat."
             onDismiss={dismissReplyParentMissing}
+          />
+        </View>
+      ) : null}
+
+      {compressingVideo ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.compressing-video"
+            variant="success"
+            icon={Hourglass}
+            persist
+            title="Compressing video…"
+            description="It will send in a moment."
           />
         </View>
       ) : null}

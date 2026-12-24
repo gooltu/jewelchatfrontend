@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
+import { Video as VideoCompressor } from 'react-native-compressor';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { getUploadUrl } from '@gameserver/getUploadUrlApi';
 import { getDownloadUrl } from '@gameserver/getDownloadUrlApi';
@@ -19,6 +20,11 @@ export const IMAGE_MAX_DIMENSION = 1600;
 export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const VIDEO_MAX_DURATION_MS = 60_000;
 export const AUDIO_MAX_DURATION_MS = 180_000;
+
+/** Long edge of a sent video: 1280 px is 720p, sharp on a phone screen. */
+export const VIDEO_MAX_DIMENSION = 1280;
+/** 2 Mbps H.264: a 60 s clip is ~15 MB instead of the camera's ~100 MB. */
+export const VIDEO_BITRATE = 2_000_000;
 
 /** Subset of expo-image-picker's result this module cares about. */
 export type PickedMedia = ImagePickerAsset;
@@ -50,9 +56,9 @@ export interface UploadResult {
  * Pure client-side rejection, before any DB row or network call — checked
  * against the picker's *original* asset, before any downscaling. Images
  * over the byte cap are rejected outright rather than downscaled away (only
- * over-dimension images get downscaled, in prepareImageForUpload); videos
- * have no transcoding in v1, so both byte and duration caps are hard
- * rejections.
+ * over-dimension images get downscaled, in prepareImageForUpload). Videos
+ * are re-encoded smaller in prepareVideoForUpload, but the caps still apply
+ * to the original, since a long clip takes long to compress.
  */
 export function checkMediaCaps(media: PickedMedia): CapCheckResult {
   if (media.type === 'video') {
@@ -220,8 +226,9 @@ function waitUntilLoaded(player: VideoPlayer, timeoutMs = 5_000): Promise<void> 
 }
 
 /**
- * Extracts a local JPEG poster frame (no re-encoding/trimming — future
- * work) and captures duration in ms from the picker's own metadata.
+ * Extracts a local JPEG poster frame, re-encodes the video smaller
+ * (compressVideo, below; no trimming) and captures duration in ms from the
+ * picker's own metadata.
  * expo-video-thumbnails is deprecated as of SDK 57 in favor of
  * expo-video's own createVideoPlayer + generateThumbnailsAsync, used here
  * instead — the returned VideoThumbnail is a native image ref (not a saved
@@ -246,19 +253,75 @@ export async function prepareVideoForUpload(media: PickedMedia): Promise<Prepare
     player.release();
   }
 
-  const videoLocalUri = await persistToPendingUploads(media.uri, extensionFromUri(media.uri, 'mp4'));
+  const compressed = await compressVideo(media);
+  const videoLocalUri = compressed
+    ? await persistToPendingUploads(compressed.uri, 'mp4')
+    : await persistToPendingUploads(media.uri, extensionFromUri(media.uri, 'mp4'));
+  if (compressed) {
+    // Keep the old contract (the source is consumed): the share flow hands
+    // over a per-target copy and relies on it being cleaned up here.
+    try {
+      new File(toFileUri(media.uri)).delete();
+    } catch {
+      // Already gone, or a picker file we can't delete: harmless either way.
+    }
+  }
   const file = new File(videoLocalUri);
 
   return {
     localUri: videoLocalUri,
     thumbnailLocalUri,
-    width: media.width || null,
-    height: media.height || null,
+    width: compressed ? compressed.width : media.width || null,
+    height: compressed ? compressed.height : media.height || null,
     // iOS reports fractional ms (e.g. 4688.333…); the column and the wire want whole ms.
     durationMs: media.duration != null ? Math.round(media.duration) : null,
     sizeBytes: file.size,
-    mimeType: media.mimeType ?? 'video/mp4',
+    mimeType: compressed ? 'video/mp4' : media.mimeType ?? 'video/mp4',
   };
+}
+
+/** Scales width × height so the long edge is at most `max` (never up), keeping the ratio. */
+export function scaleToMaxDimension(
+  width: number | null | undefined,
+  height: number | null | undefined,
+  max: number,
+): { width: number | null; height: number | null } {
+  if (!width || !height) return { width: width || null, height: height || null };
+  const scale = Math.min(1, max / Math.max(width, height));
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
+/**
+ * Re-encodes a picked video to H.264 MP4, long edge VIDEO_MAX_DIMENSION, at
+ * VIDEO_BITRATE, and drops its metadata (GPS location, creation date) so it
+ * doesn't leave the device. Videos are the bulk of the S3 bill: each one is
+ * stored and downloaded by every recipient who opens it.
+ *
+ * Returns null, and the caller sends the original, when compression fails
+ * or doesn't make the file smaller (an already small, low-bitrate clip):
+ * a video that sends uncompressed beats one that doesn't send at all.
+ */
+async function compressVideo(
+  media: PickedMedia,
+): Promise<{ uri: string; width: number | null; height: number | null } | null> {
+  try {
+    const output = await VideoCompressor.compress(toFileUri(media.uri), {
+      compressionMethod: 'manual',
+      maxSize: VIDEO_MAX_DIMENSION,
+      bitrate: VIDEO_BITRATE,
+      preserveMetadata: false,
+    });
+    const outputFile = new File(toFileUri(output));
+    const sourceSize = new File(toFileUri(media.uri)).size;
+    if (!outputFile.exists || outputFile.size === 0 || outputFile.size >= sourceSize) {
+      if (outputFile.exists && outputFile.uri !== toFileUri(media.uri)) outputFile.delete();
+      return null;
+    }
+    return { uri: outputFile.uri, ...scaleToMaxDimension(media.width, media.height, VIDEO_MAX_DIMENSION) };
+  } catch (err) {
+    console.warn('prepareVideoForUpload: compression failed, sending the original', err);
+    return null;
+  }
 }
 
 /**
