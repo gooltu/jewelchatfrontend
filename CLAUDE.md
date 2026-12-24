@@ -393,6 +393,9 @@ back for every jewel collected from it.
   the claim unverified: `jewelPoolService` drops a persisted pool with an older code (and resets
   `lastFetchedAt`, so it refetches at once), and `flushPickedJewels` drops stale picks
   (`stalePickedJewelsDropped`) before sending. A jewel from before that change is lost when picked.
+- A flush clears the picks it sent whenever the server answers: credited, or refused (`error:true`
+  or an HTTP error), in which case they're lost. Only no answer (offline, timeout, 401, 502–504;
+  `bulkPickJewel` throws) keeps them queued. Picks made during the request always stay.
 
 ## Google Play purchases
 

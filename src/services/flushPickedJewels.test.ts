@@ -51,13 +51,13 @@ beforeEach(() => {
 
 describe('authService.flushPickedJewels', () => {
   it('sends the queue once when several triggers fire together (e2e M03 double credit)', async () => {
-    let resolve!: (ok: boolean) => void;
+    let resolve!: (outcome: 'credited' | 'refused') => void;
     mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
     pick(A);
 
     const first = flushPickedJewels();
     const second = flushPickedJewels();
-    resolve(true);
+    resolve('credited');
     await Promise.all([first, second]);
 
     expect(mockedBulkPick).toHaveBeenCalledTimes(1);
@@ -65,25 +65,56 @@ describe('authService.flushPickedJewels', () => {
   });
 
   it('keeps a jewel picked while the request was in flight', async () => {
-    let resolve!: (ok: boolean) => void;
+    let resolve!: (outcome: 'credited' | 'refused') => void;
     mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
     pick(A);
 
     const flushing = flushPickedJewels();
     pick(B);
-    resolve(true);
+    resolve('credited');
     await flushing;
 
     expect(mockedBulkPick).toHaveBeenCalledWith([{ type: 3, code: A }]);
     expect(game.pickedJewels).toEqual([{ type: 3, code: B }]);
   });
 
-  it('keeps the queue when the server refuses it, and can flush again afterwards', async () => {
-    mockedBulkPick.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  it('drops the sent picks when the server refuses the batch, without refreshing game state', async () => {
+    mockedBulkPick.mockResolvedValueOnce('refused');
+    pick(A);
+    pick(B);
+
+    await flushPickedJewels();
+
+    expect(mockedBulkPick).toHaveBeenCalledTimes(1);
+    expect(game.pickedJewels).toEqual([]);
+    expect(getGameState).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pick made while a refused request was in flight, and sends it next time', async () => {
+    let resolve!: (outcome: 'credited' | 'refused') => void;
+    mockedBulkPick.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    pick(A);
+
+    const flushing = flushPickedJewels();
+    pick(B);
+    resolve('refused');
+    await flushing;
+    expect(game.pickedJewels).toEqual([{ type: 3, code: B }]);
+
+    mockedBulkPick.mockResolvedValueOnce('credited');
+    await flushPickedJewels();
+    expect(mockedBulkPick).toHaveBeenLastCalledWith([{ type: 3, code: B }]);
+    expect(game.pickedJewels).toEqual([]);
+  });
+
+  it('keeps the queue when no response came back, and can flush it again afterwards', async () => {
+    mockedBulkPick
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce('credited');
     pick(A);
 
     await flushPickedJewels();
-    expect(game.pickedJewels).toHaveLength(1);
+    expect(game.pickedJewels).toEqual([{ type: 3, code: A }]);
 
     await flushPickedJewels();
     expect(mockedBulkPick).toHaveBeenCalledTimes(2);
@@ -91,7 +122,7 @@ describe('authService.flushPickedJewels', () => {
   });
 
   it('sends only jewel-code picks and clears the stale ones with them', async () => {
-    mockedBulkPick.mockResolvedValue(true);
+    mockedBulkPick.mockResolvedValue('credited');
     pick(STALE);
     pick(A);
     pick('not-a-jwt');
@@ -107,14 +138,14 @@ describe('authService.flushPickedJewels', () => {
   });
 
   it('keeps a valid pick made during the request after dropping stale ones', async () => {
-    let resolve!: (ok: boolean) => void;
+    let resolve!: (outcome: 'credited' | 'refused') => void;
     mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
     pick(STALE);
     pick(A);
 
     const flushing = flushPickedJewels();
     pick(B);
-    resolve(true);
+    resolve('credited');
     await flushing;
 
     expect(mockedBulkPick).toHaveBeenCalledWith([{ type: 3, code: A }]);
