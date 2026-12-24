@@ -203,6 +203,34 @@ describe('getProfilePicSource', () => {
     expect(getUrl).toHaveBeenCalledTimes(3);
   });
 
+  it('an expired (deleted) photo falls back to initials and drops the cached file', async () => {
+    answer('"v1"');
+    const first = (await getProfilePicSource(BOB)) as { uri: string };
+    const listener = jest.fn();
+    subscribeProfilePicChanges(listener);
+
+    // The server stops serving it after 60 days.
+    now += CHECK_INTERVAL_MS;
+    getUrl.mockRejectedValueOnce(new NoProfilePictureError());
+    await getProfilePicSource(BOB);
+    await flush();
+    expect(listener).toHaveBeenCalledWith(42);
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    expect(mockFs.has(first.uri)).toBe(false);
+  });
+
+  it('a 404 on the download itself is "no picture", not a failure', async () => {
+    answer('"v1"');
+    download.mockRejectedValueOnce(
+      new Error('Unable to download a file: response has status: 404'),
+    );
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    // Remembered like any "no picture" answer: no retry for a day.
+    now += RETRY_AFTER_FAILURE_MS;
+    expect(await getProfilePicSource(BOB)).toBeUndefined();
+    expect(getUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('with nothing cached and the check failing, answers undefined', async () => {
     getUrl.mockRejectedValueOnce(new Error('offline'));
     expect(await getProfilePicSource(BOB)).toBeUndefined();

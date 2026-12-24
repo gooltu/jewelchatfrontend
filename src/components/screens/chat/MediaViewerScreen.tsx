@@ -20,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStyles, type ThemeColors, spacing, typography } from '@components/design-system';
-import { useViewedMediaUri } from '@hooks/useViewedMediaUri';
+import { useViewedMediaUri, type ViewedMedia } from '@hooks/useViewedMediaUri';
 import { useAvatarSource } from '@hooks/useAvatarSource';
 import type { RootScreenProps } from '@navigation/types';
 
@@ -69,8 +69,9 @@ export function MediaViewerScreen({ route, navigation }: RootScreenProps<'MediaV
 }
 
 function MediaImageViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
-  const uri = useViewedMediaUri(mediaKey, 'image');
-  return <ImageViewer uri={uri} onDismiss={onDismiss} />;
+  const media = useViewedMediaUri(mediaKey, 'image');
+  if (media.error) return <DownloadError media={media} kind="image" />;
+  return <ImageViewer uri={media.uri} onDismiss={onDismiss} />;
 }
 
 /**
@@ -180,15 +181,50 @@ function ImageViewer({
 function VideoViewer({ mediaKey, onDismiss }: { mediaKey: string; onDismiss: () => void }) {
   void onDismiss;
   const styles = useStyles(makeStyles);
-  const uri = useViewedMediaUri(mediaKey, 'video');
+  const media = useViewedMediaUri(mediaKey, 'video');
+  const { uri } = media;
   const player = useVideoPlayer(uri, (p) => {
     p.play();
   });
 
+  if (media.error) return <DownloadError media={media} kind="video" />;
   return (
     <View style={styles.flexFill}>
       <VideoView style={styles.flexFill} player={player} nativeControls contentFit="contain" />
       {uri ? null : <DownloadingIndicator />}
+    </View>
+  );
+}
+
+/**
+ * Replaces the spinner when the download can't finish. Expired media is
+ * final (S3 deletes chat media after a while); any other
+ * failure offers a retry.
+ */
+function DownloadError({ media, kind }: { media: ViewedMedia; kind: 'image' | 'video' }) {
+  const styles = useStyles(makeStyles);
+  const noun = kind === 'image' ? 'photo' : 'video';
+  const expired = media.error === 'expired';
+  return (
+    <View testID={expired ? 'media-viewer.expired' : 'media-viewer.error'} style={styles.errorWrap}>
+      <Text style={styles.errorTitle}>
+        {expired ? `This ${noun} has expired` : `Couldn't download this ${noun}`}
+      </Text>
+      <Text style={styles.errorBody}>
+        {expired
+          ? 'It is no longer available. Ask the sender to send it again.'
+          : 'Check your connection and try again.'}
+      </Text>
+      {expired ? null : (
+        <Pressable
+          testID="media-viewer.retry"
+          onPress={media.retry}
+          hitSlop={8}
+          style={styles.retryButton}
+        >
+          <Text style={styles.retryText}>Try again</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -218,6 +254,28 @@ const makeStyles = (_colors: ThemeColors) =>
       alignItems: 'center',
     },
     title: { ...typography.headlineMd, flex: 1, color: '#FFFFFF', marginRight: spacing.md },
+    errorWrap: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xl,
+    },
+    errorTitle: { ...typography.headlineMd, color: '#FFFFFF', textAlign: 'center' },
+    errorBody: {
+      ...typography.bodyMd,
+      color: 'rgba(255,255,255,0.75)',
+      textAlign: 'center',
+      marginTop: spacing.sm,
+    },
+    retryButton: {
+      marginTop: spacing.lg,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.6)',
+    },
+    retryText: { ...typography.labelLg, color: '#FFFFFF' },
     closeButton: {
       margin: spacing.sm,
       width: 40,

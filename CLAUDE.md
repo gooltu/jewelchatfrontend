@@ -115,6 +115,15 @@ playback); voice-note playback is inline in the bubble via `hooks/useVoicePlayba
 enforces single-active-playback across every voice bubble on screen (starting one pauses whichever
 other one was playing), backed by `expo-audio`.
 
+**Chat media expires on the server only.** New uploads go under `uploads/media/<userId>/`, which an
+S3 lifecycle rule empties after 7 days (ChatServerConf `infra/s3/uploads-lifecycle.json`). The app
+never knows or checks the retention, so it can change without an app release: a 403/404 on the
+S3 GET is `MediaExpiredError` (`media/mediaExpiry.ts`), remembered for the run. A copy already on
+the device still opens. `MediaViewerScreen` then shows "This photo/video has expired" (`media-viewer.expired`; any
+other failure shows `media-viewer.error` with a `media-viewer.retry` button). An expired voice
+note or video poster stops its spinner, and tapping play on that voice note shows an Alert. No copy
+names a number of days.
+
 `MSG_TYPE.IMAGE`/`VIDEO`/`VOICE` (`types/chat.ts`) all reuse the migration-004 metadata columns
 (`MEDIA_WIDTH`/`HEIGHT`/`DURATION_MS`/`SIZE_BYTES`/`MIME`) — VOICE only ever populates
 `DURATION_MS`/`SIZE_BYTES`/`MIME` (no thumbnail/width/height). On the wire, the bare `<media/>` element
@@ -184,6 +193,12 @@ answers them, and `stropheClient` initialises its `items` so a `remove` push doe
 persisted so cached photos show offline, and cleared on sign-out. `useAvatarSource` re-resolves when
 that person's subscription changes. This is enforced in the app only: `/getProfilePicDownloadUrl`
 still serves any signed-in user.
+
+**Photos expire 60 days after their last upload.** They live under `uploads/profiles/<userId>/`
+(a lifecycle rule deletes them at 60 days; older uploads under `uploads/<userId>/` are still read
+as a fallback), and the server answers "no picture" for anything older (it already HEADs the
+object for its version, so the age check is free). The app shows initials,
+with no error. A 403/404 on the file download counts as "no picture" too.
 
 Other devices see a new or removed photo within a day, or as soon as they open that person's chat.
 Why: the hourly re-download of full-size photos made data transfer out the bulk of the S3 bill.
@@ -528,7 +543,8 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `share-to-chat.header.action.send`.
 - Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
 - Profile picture: `profile.avatar` (Profile tab, opens the editor), `edit-profile-picture.change`, `edit-profile-picture.remove`.
-- Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`.
+- Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`,
+  `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`).
 - Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
   `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.

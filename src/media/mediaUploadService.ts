@@ -4,6 +4,7 @@ import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import { getUploadUrl } from '@gameserver/getUploadUrlApi';
 import { getDownloadUrl } from '@gameserver/getDownloadUrlApi';
+import { isMissingObjectError, MediaExpiredError } from './mediaExpiry';
 import { putFileToSignedUrl } from './s3Upload';
 
 /**
@@ -360,26 +361,43 @@ export interface DownloadedMedia {
 
 /** One fetch per key at a time, so two screens resolving the same key never download (or gallery-save) it twice. */
 const inFlightDownloads = new Map<string, Promise<string>>();
+/**
+ * Keys found gone from S3 (expired) this run, so reopening one
+ * answers at once with no request. Not persisted: expiry is final, but a cold
+ * launch asking once more costs one small request.
+ */
+const expiredKeys = new Set<string>();
 const mediaCachedListeners = new Set<(key: string) => void>();
 
 /**
  * resolveMediaUri, plus whether this call is the one that downloaded the
  * file. Concurrent callers share the download; only the first gets
- * `fresh: true`.
+ * `fresh: true`. Throws MediaExpiredError when S3 no longer has the file
+ * (deleted by its lifecycle rule) and it isn't on this device; a cached copy
+ * is still returned, since expiry only removes the server's copy.
  */
 export async function downloadMedia(cloudValue: string | null): Promise<DownloadedMedia | null> {
   if (!cloudValue) return null;
   const cached = getCachedMediaUri(cloudValue);
   if (cached) return { uri: cached, fresh: false };
 
+  if (expiredKeys.has(cloudValue)) throw new MediaExpiredError();
+
   const pending = inFlightDownloads.get(cloudValue);
   if (pending) return { uri: await pending, fresh: false };
 
   const download = (async () => {
     const cacheFile = new File(mediaCacheDir(), encodeURIComponent(cloudValue));
-    const downloadUrl = await getDownloadUrl(cloudValue);
-    const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
-    return downloaded.uri;
+    try {
+      const downloadUrl = await getDownloadUrl(cloudValue);
+      const downloaded = await File.downloadFileAsync(downloadUrl, cacheFile, { idempotent: true });
+      return downloaded.uri;
+    } catch (error) {
+      // S3 answers 403/404 once the lifecycle rule has deleted the file.
+      const expired = isMissingObjectError(error);
+      if (expired) expiredKeys.add(cloudValue);
+      throw expired ? new MediaExpiredError() : error;
+    }
   })();
   inFlightDownloads.set(cloudValue, download);
   try {
