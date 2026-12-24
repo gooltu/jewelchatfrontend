@@ -41,6 +41,7 @@ access to the database, the chat server, and the game server — screens never i
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
 | Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
 | Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
+| Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
 ## Leaving a group
@@ -551,6 +552,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`).
 - Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
   `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
+- Transaction history: `settings.transaction-history`; `transaction-history.list`, `transaction-history.row.<server purchase id>` (+ `.title`, `.order`, `.credited`/`.refunded`, `.test`), `transaction-history.empty`, `transaction-history.error` (+ `.action`), `transaction-history.retry`.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.

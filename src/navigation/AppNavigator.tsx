@@ -21,6 +21,7 @@ import { GiftTaskDetailScreen } from '@components/screens/game/GiftTaskDetailScr
 import { ReferralsScreen } from '@components/screens/profile/ReferralsScreen';
 import { BlockedContactsScreen } from '@components/screens/profile/BlockedContactsScreen';
 import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
+import { TransactionHistoryScreen } from '@components/screens/profile/TransactionHistoryScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
 import { ForwardMessageScreen } from '@components/screens/chat/ForwardMessageScreen';
@@ -57,6 +58,7 @@ function SignedInNavigator() {
       <RootStack.Screen name="Referrals" component={ReferralsScreen} />
       <RootStack.Screen name="Settings" component={SettingsScreen} />
       <RootStack.Screen name="BlockedContacts" component={BlockedContactsScreen} />
+      <RootStack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
       <RootStack.Screen name="EditProfilePicture" component={EditProfilePictureScreen} />
       <RootStack.Screen
         name="MediaViewer"
