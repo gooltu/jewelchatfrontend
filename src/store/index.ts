@@ -19,7 +19,7 @@ import chatReducer from './slices/chatSlice';
 import childrenReducer from './slices/childrenSlice';
 import factoryReducer from './slices/factorySlice';
 import gameReducer from './slices/gameSlice';
-import giftTasksReducer from './slices/giftTasksSlice';
+import giftCatalogReducer from './slices/giftCatalogSlice';
 import inviteesReducer from './slices/inviteesSlice';
 import jewelPoolReducer from './slices/jewelPoolSlice';
 import loadingReducer from './slices/loadingSlice';
@@ -42,7 +42,7 @@ const rootReducer = combineReducers({
   children: childrenReducer,
   factory: factoryReducer,
   game: gameReducer,
-  giftTasks: giftTasksReducer,
+  giftCatalog: giftCatalogReducer,
   invitees: inviteesReducer,
   jewelPool: jewelPoolReducer,
   loading: loadingReducer,
@@ -83,10 +83,10 @@ const persistConfig = {
   //    useTaskElements.ts) — "don't refetch on re-entering the same task"
   //    only needs to survive navigation within a session, which plain
   //    (non-persisted) Redux state already does.
-  //  - `giftTasks` (the paginated /getGiftTasks catalog + per-gift-task
-  //    jewel-requirement cache) is NOT persisted — remaining stock changes
-  //    with every redeem, so GameScreen refetches page 0 on every focus
-  //    anyway; same ephemeral treatment as `tasks`/`taskElements`.
+  //  - `giftCatalog` (the Game tab's /gifts/catalog + selected tab/chip)
+  //    is NOT persisted — stock, wins and AI availability change on the
+  //    server, so GameScreen refetches it on every focus anyway; same
+  //    ephemeral treatment as `tasks`/`taskElements`.
   //  - `factory` (the /getFactories catalog: definitions + material costs)
   //    IS persisted, like `game` — it's static reference data, not per-user
   //    state, so authService.refreshFactories fetches it once ever (skipped

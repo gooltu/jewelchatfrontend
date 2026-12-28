@@ -1,8 +1,8 @@
-# M10: an admin-made test gift (this device's own, stock 1, needs one j3)
-# shows in the gift list. Without a j3 it can't be won; once the player holds
-# some, "Win gift" wins it, the jewel is spent, and it then shows as won.
-# Disabled through the admin API afterwards, it leaves the list.
-# (The gift's requirements stay fixed: the app caches them for the session.)
+# M10: this device's admin test gifts on the Game tab's Digital gifts tab.
+# A 5-diamond pack (needs one j3) is locked without the jewel; once the player
+# holds some, Win spends the j3 and credits the diamonds. A story card (costs
+# 2 diamonds) is then won: the diamonds are spent and its card shows "Owned".
+# Disabled through the admin API afterwards, they leave the list.
 appId: net.jewelchat.app
 name: M10
 tags: [game]
@@ -12,19 +12,20 @@ tags: [game]
     env: { ACTION: reset }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: game-gift-setup, JEWELS: "3:1", QTY: "1" }
+    env: { ACTION: game-gift-setup, GIFT_KIND: currency, JEWELS: "3:1", QTY: unlimited }
 - runScript:
     file: ../scripts/bot.js
-    env: { ACTION: game-set-jewels, JEWELS: "3:0" }
+    env: { ACTION: game-set-jewels, JEWELS: "3:0,0:0" }
 - runFlow: ../game/refresh.yaml
 - runFlow:
     file: ../game/open-gift.yaml
     env: { GIFT: "game.gift.${output.giftId}" }
-- assertVisible: "${output.giftName}"
+- assertVisible: "5 diamonds"
 - extendedWaitUntil:
     visible: { id: "gift-detail.locked" }
     timeout: 15000
-- tapOn: { id: "gift-task-detail.header.back" }
+- assertVisible: { id: "gift-detail.jewel.3.missing" }
+- tapOn: { id: "gift-detail.header.back" }
 # Now the player holds five j3.
 - runScript:
     file: ../scripts/bot.js
@@ -36,6 +37,7 @@ tags: [game]
 - extendedWaitUntil:
     visible: { id: "gift-detail.redeem" }
     timeout: 15000
+- assertVisible: "Win 5 diamonds"
 - tapOn: { id: "gift-detail.redeem" }
 - extendedWaitUntil:
     visible: { id: "task-celebration" }
@@ -43,19 +45,40 @@ tags: [game]
 - tapOn: { id: "task-celebration" }
 - runScript:
     file: ../scripts/bot.js
+    env: { ACTION: game-wait, JEWEL: "0", COUNT: "5" }
+- runScript:
+    file: ../scripts/bot.js
     env: { ACTION: game-wait, JEWEL: "3", COUNT: "4" }
+# A story card that costs 2 of those diamonds.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-gift-setup, GIFT_KIND: story_card, JEWELS: "0:2", QTY: unlimited }
 - runFlow: ../game/refresh.yaml
 - runFlow:
     file: ../game/open-gift.yaml
     env: { GIFT: "game.gift.${output.giftId}" }
 - extendedWaitUntil:
-    visible: { id: "gift-detail.won" }
+    visible: { id: "gift-detail.redeem" }
     timeout: 15000
-- tapOn: { id: "gift-task-detail.header.back" }
+- assertVisible: { id: "gift-detail.set-progress" }
+- tapOn: { id: "gift-detail.redeem" }
+- extendedWaitUntil:
+    visible: { id: "task-celebration" }
+    timeout: 15000
+- tapOn: { id: "task-celebration" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: game-wait, JEWEL: "0", COUNT: "3" }
+- runFlow: ../game/refresh.yaml
+- tapOn: { id: "game.gifts.tab.digital.*" }
+- scrollUntilVisible:
+    element: { id: "game.gift.${output.giftId}.owned" }
+    timeout: 15000
 - runScript:
     file: ../scripts/bot.js
     env: { ACTION: game-gift-off }
 - runFlow: ../game/refresh.yaml
+- tapOn: { id: "game.gifts.tab.digital.*" }
 - scrollUntilVisible:
     element: { id: "game.gift.*" }
     timeout: 10000

@@ -1,7 +1,9 @@
-# Game suite step: on the Game tab, scroll to gift card ${GIFT} (game.gift.<id>)
-# and open it.
+# Game suite step: on the Game tab, open the Digital gifts tab, scroll to gift
+# card ${GIFT} (game.gift.<id>) and open it.
 appId: net.jewelchat.app
 ---
+- tapOn:
+    id: "game.gifts.tab.digital.*"
 - scrollUntilVisible:
     element:
       id: "${GIFT}"
@@ -10,5 +12,5 @@ appId: net.jewelchat.app
     id: "${GIFT}"
 - extendedWaitUntil:
     visible:
-      id: "gift-detail\\..*"
+      id: "gift-detail\\.(redeem|locked|level-locked|unavailable|coming-soon|already-won|limit|not-found)"
     timeout: 15000

@@ -139,6 +139,7 @@ var body = {
   task: opt('TASK'),
   bombStatus: opt('BOMB_STATUS'),
   qty: opt('QTY'),
+  giftKind: opt('GIFT_KIND'),
   // Random content (contentRoutes.mjs)
   label: opt('LABEL'),
   index: opt('INDEX'),

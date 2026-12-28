@@ -17,7 +17,7 @@ import { GroupInfoScreen } from '@components/screens/chat/GroupInfoScreen';
 import { ProfileDetailScreen } from '@components/screens/chat/ProfileDetailScreen';
 import { TaskDetailScreen } from '@components/screens/game/TaskDetailScreen';
 import { FactoryScreen } from '@components/screens/game/FactoryScreen';
-import { GiftTaskDetailScreen } from '@components/screens/game/GiftTaskDetailScreen';
+import { GiftDetailScreen } from '@components/screens/game/GiftDetailScreen';
 import { ReferralsScreen } from '@components/screens/profile/ReferralsScreen';
 import { BlockedContactsScreen } from '@components/screens/profile/BlockedContactsScreen';
 import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
@@ -56,7 +56,7 @@ function SignedInNavigator() {
       <RootStack.Screen name="GroupInfo" component={GroupInfoScreen} />
       <RootStack.Screen name="ProfileDetail" component={ProfileDetailScreen} />
       <RootStack.Screen name="TaskDetail" component={TaskDetailScreen} />
-      <RootStack.Screen name="GiftTaskDetail" component={GiftTaskDetailScreen} />
+      <RootStack.Screen name="GiftDetail" component={GiftDetailScreen} />
       <RootStack.Screen name="Factory" component={FactoryScreen} />
       <RootStack.Screen name="Referrals" component={ReferralsScreen} />
       <RootStack.Screen name="Settings" component={SettingsScreen} />

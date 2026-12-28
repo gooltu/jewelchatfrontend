@@ -146,6 +146,7 @@ jest.mock('@services/unknownSenderService', () => ({}));
 jest.mock('@hooks/useJewelAi', () => ({
   useJewelAi: () => ({ enabled: false, wallet: null, models: [], active: null }),
 }));
+jest.mock('@services/gameService', () => ({ showAiGifts: jest.fn() }));
 jest.mock('@services/aiService', () => ({
   JEWEL_AI_NAME: 'Jewel AI',
   JEWEL_AI_MENTION: '@Jewel AI',

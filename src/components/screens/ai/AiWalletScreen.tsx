@@ -14,6 +14,7 @@ import {
 } from '@components/design-system';
 import { useAiHistory, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
+import * as gameService from '@services/gameService';
 import {
   describeLedgerEntry,
   expiresSoon,
@@ -78,7 +79,10 @@ export function AiWalletScreen({ navigation }: RootScreenProps<'AiWallet'>) {
       title: 'AI credits',
       headerProps: {
         actions: [
-          { key: 'earn', label: 'Earn more', icon: Gift, onPress: () => navigation.navigate('App', { screen: 'GameTab' }) },
+          { key: 'earn', label: 'Earn more', icon: Gift, onPress: () => {
+            gameService.showAiGifts();
+            navigation.navigate('App', { screen: 'GameTab' });
+          } },
         ],
       },
     };

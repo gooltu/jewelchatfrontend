@@ -59,6 +59,7 @@ import { useAppSelector } from '@store/hooks';
 import { typingSelectors, presenceSelectors } from '@store/slices/chatSlice';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
+import * as gameService from '@services/gameService';
 import * as unknownSenderService from '@services/unknownSenderService';
 import {
   checkMediaCaps,
@@ -399,7 +400,10 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       ? (route.params.unreadCount ?? null)
       : null,
   );
-  const openGameTab = useCallback(() => navigation.navigate('App', { screen: 'GameTab' }), [navigation]);
+  const openGameTab = useCallback(() => {
+    gameService.showAiGifts();
+    navigation.navigate('App', { screen: 'GameTab' });
+  }, [navigation]);
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
   const resolveRequestedRef = useRef(false);
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real

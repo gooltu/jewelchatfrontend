@@ -3,6 +3,8 @@ import { alternativeChoice } from './OutOfAnswersCard';
 import { walletRows } from '@components/screens/ai/AiWalletScreen';
 import type { AiModel, AiWallet } from '@app-types/ai';
 
+jest.mock('@services/gameService', () => ({ showAiGifts: jest.fn() }));
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 jest.mock('react-native-worklets', () => require('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));

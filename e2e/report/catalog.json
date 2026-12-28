@@ -1050,8 +1050,8 @@
     "emu",
     "ios"
    ],
-   "title": "Win a gift",
-   "description": "This device's admin test gift is locked while its jewels are missing, is won once they're held (jewel spent, then shown as won), and leaves the list when disabled.",
+   "title": "Win digital gifts",
+   "description": "On the Digital gifts tab, this device's 5-diamond pack is locked while its jewel is missing and is won once it's held (jewel spent, diamonds credited); a story card is then won with 2 of those diamonds and shows as owned. Both leave the list when disabled.",
    "edge": false,
    "flow": "maestro/cases/M10-gift.yaml",
    "needs": "B01"
@@ -1065,7 +1065,7 @@
     "ios"
    ],
    "title": "Profile game section",
-   "description": "The Profile tab shows the player's level (as the server holds it) and the Win game diamonds checklist, and opens Referrals.",
+   "description": "The Profile tab shows the player's level (as the server holds it) and the Win game diamonds checklist, has no Buy Jewels buttons, and opens Referrals.",
    "edge": false,
    "flow": "maestro/cases/M11-profile-game.yaml",
    "needs": "B01"

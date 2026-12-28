@@ -33,14 +33,14 @@ access to the database, the chat server, and the game server — screens never i
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
 | XMPP roster + presence-subscription protocol (add/subscribe/accept/reject) | `chatserver/roster.ts`, orchestrated only via `services/chatService.ts` |
 | One-time roster/presence backfill "already ran" flag + queued roster adds/removes from the phonebook sync + our roster's subscription states (persisted) | `store/slices/rosterSlice.ts` |
-| Gift-task catalog (paginated `/getGiftTasks`) + per-gift jewel-requirement cache (not persisted); per-cycle target level + redeem | `store/slices/giftTasksSlice.ts`, fetched/redeemed only via `services/gameService.ts`; level record is per-mount local state in `hooks/useGiftTaskLevel.ts` |
+| Game tab gift catalog (`/gifts/catalog`: AI credits, story cards, currency packs) + selected tab/chip (not persisted); winning a gift | `store/slices/giftCatalogSlice.ts`, fetched/redeemed only via `services/gameService.ts` (`refreshGiftCatalog`, `redeemGift`); pure filtering/readiness/wording in `utils/giftCatalog.ts`. See "Game tab gifts" |
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
 | Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
 | Notification presentation and tap-to-open routing | `notifications/pushNotifications.ts` (`useNotificationDeepLinking`, mounted in `App.tsx`) |
 | Phonebook → `Contact` sync (every number per contact; diffed, one transaction; deleted contacts dropped; automatic on phonebook change + throttled foreground) | `services/contactSyncService.ts` (`syncPhonebook` interactive, `syncPhonebookSilently`, `startPhonebookAutoSync` via `hooks/usePhonebookAutoSync.ts` in `TabNavigator`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
 | Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
-| Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
+| Google Play purchases of diamond/coin packs (no longer sold; recovering unfinished ones only) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
 | Jewel AI: catalog, wallet, the one answer in flight, device-only AI threads, private ask, catch-up, group ＠Jewel AI | `services/aiService.ts` (API `gameserver/aiApi.ts`, stream `gameserver/aiStream.ts`; threads `database/aiThreadRepository.ts`); Redux `store/slices/aiSlice.ts` (not persisted); hooks `hooks/useJewelAi.ts`. See "Jewel AI" |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
@@ -427,12 +427,24 @@ back for every jewel collected from it.
   `POST /bulkPickJewelVerified` (renamed from `/bulkPickJewel` — the backend now verifies `code`
   before crediting a pick).
 
+## Game tab gifts
+
+"Win gifts" on the Game tab lists ServerProjextX `GET /gifts/catalog` (CLAUDE.md "Game tab gifts" there). The physical weekly gifts (`/getGiftTasks`) are gone from this app; the server keeps serving them to old versions.
+- **Data:** `gameserver/giftCatalogApi.ts` parses each row into a `Gift` (`types/gifts.ts`), a union on `kind`: `ai_credit`, `story_card`, `currency`. Unknown kinds and malformed rows are dropped. An AI gift's unit is always derived from its modality.
+- **Tabs:** AI credits (Text/Image/Video/Audio chips; open models first, then closed, by priority: `aiGiftsFor`) and Digital gifts (story cards, then diamond packs, then coin packs: `digitalGifts`). Tab and chip live in `giftCatalogSlice`. `gameService.showAiGifts()` selects the AI tab before Jewel AI's "Win more answers"/"Earn more" links open the Game tab.
+- **Cards** (`components/shared/gifts/`: `GiftTabs`, `FilterChips`, `GiftCard`, `GiftArt`; built from design-system tokens, which has no tab bar, chip or card yet) never show a level, price or lock. A closed model differs from an open one only by its "Closed" tag. A story card without `artUrl` shows its Devanagari name on a panel tinted by rarity, in the system font.
+- **Details** (`GiftDetailScreen`, route `GiftDetail { giftId }`): "You win", Reach level (fixed `minLevel`), Collect jewels (`JewelRequirementRow`), set progress for story cards, About, and one button from `giftReadiness`: Win, Coming soon (AI gift not switched on), Already won, Out of stock, weekly limit, Reach level N, Collect all jewels. "Want more?" packs aren't shown yet.
+- **Win:** `gameService.redeemGift` makes one 24-char `requestId` per tap and reuses it for the single retry after a network failure, so the server never spends twice. On success it refreshes `/getGameState`, the catalog and (AI gifts) the AI wallet, then `TaskCelebrationOverlay` shows.
+- **Wording for AI amounts:** count what you get: text = answers, image = images, video = videos, audio = minutes ("100 answers", "1 answer", "30 minutes of speech to text", "Win 100 answers"). Never "credits", "replies", "clips" or "min" as a unit; "AI credits" names the tab and wallet only. Every such string comes from `utils/giftCatalog.formatAiAmount`.
+
 ## Google Play purchases
 
-The Profile tab's six "Buy Jewels" buttons sell consumable Play products (`diamond_1`, `diamonds_5/10`, `coins_50/100/500`; `diamonds_1` was deleted in Play Console and can never be reused), Android only. The ids must match Play Console and ServerProjextX `utils/iapCatalog.js`, which decides what each credits. Play Console setup, test plan and policy notes: `docs/play-store-release.md` §9.
+**Diamonds and coins are no longer sold**: they're won as Digital gifts on the Game tab, and the Profile tab's "Buy Jewels" buttons are gone. Profile focus still runs `purchaseService.recoverUnfinishedPurchases`, so a purchase made just before the update is still credited, and Settings › Transaction history still lists past purchases and refunds. `buy`/`prepareStore` are kept, unused, for the planned one-time AI packs. The rest of this section describes how a purchase is credited.
+
+The Profile tab's six "Buy Jewels" buttons sold consumable Play products (`diamond_1`, `diamonds_5/10`, `coins_50/100/500`; `diamonds_1` was deleted in Play Console and can never be reused), Android only. The ids must match Play Console and ServerProjextX `utils/iapCatalog.js`, which decides what each credits. Play Console setup, test plan and policy notes: `docs/play-store-release.md` §9.
 
 - **The server credits and consumes; the app never does.** `purchaseService` sends each Play purchase token to `POST /iap/google/verify` (`gameserver/verifyPlayPurchaseApi.ts`), then refreshes `/getGameState`. It never calls `finishTransaction`: until the server has credited a purchase it stays unconsumed in Play, so nothing is lost if the app dies or the server is unreachable.
-- **Recovery:** `prepareStore` (on every Profile focus) loads prices once per launch and runs `recoverUnfinishedPurchases`, which re-sends whatever `getAvailablePurchases` still holds for this user. That covers a kill mid-purchase, a network failure, and a pending (cash) payment that completed later. Play's `already-owned` error on a buy triggers the same recovery.
+- **Recovery:** `recoverUnfinishedPurchases` (on every Profile focus; `prepareStore` also runs it), which re-sends whatever `getAvailablePurchases` still holds for this user. That covers a kill mid-purchase, a network failure, and a pending (cash) payment that completed later. Play's `already-owned` error on a buy triggers the same recovery.
 - **Account binding:** every purchase carries `obfuscatedAccountId = auth.userId`. The server rejects a token whose id doesn't match, and its RTDN webhook uses the id to credit a purchase the app never reported. Recovery skips purchases another signed-in user made on the same device.
 - One purchase at a time (`purchases.buyingProductId` disables every button). iOS, no Play, or no products returned → `status: 'unavailable'` and the buttons show "Unavailable".
 - `expo-iap` is native and pinned to the Play store (`app.config.ts`, `android.store: 'play'`): it needs a dev or release build, and testing a real purchase needs a license tester installing from a Play track. Jest mocks it (`purchaseService.test.ts`).
@@ -604,7 +616,6 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Contacts screen (`SelectContactScreen`): `select-contact.new-contact` (opens the full OS contact editor, blank, via `expo-intent-launcher` on Android, then re-syncs the phonebook), `select-contact.create-group`, `select-contact.search`.
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
-- Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
 - Profile picture: `profile.avatar` (Profile tab, opens the editor), `edit-profile-picture.change`, `edit-profile-picture.remove`.
 - Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`,
   `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`).
@@ -615,9 +626,13 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
-- Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`), `game.gift.<gift id>`;
+- Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`);
+  gifts: `game.gifts.tab.<ai|digital>` (+ `.selected`), `game.gifts.kind.<text|image|video|audio>` (+ `.selected`),
+  `game.gifts.loading`/`.empty`/`.error`, `game.gift.<gift id>` (+ `.tag` Open source/Closed, `.rarity`, `.owned`; no level or price ids);
   `task-detail.redeem`/`.locked`/`.timer`, `task-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`);
-  `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.won`/`.error`;
+  `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.coming-soon`/`.already-won`/`.limit`/`.error`/`.not-found`,
+  `gift-detail.level` (+ `.ok`/`.missing`), `gift-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`), `gift-detail.amount`,
+  `gift-detail.tag`, `gift-detail.rarity`, `gift-detail.set-progress`;
   `factory.<factory_id>` (+ `.start`/`.locked`/`.stop`/`.stop-locked`/`.transfer`), `factory.store-full`;
   `jewel-store`, `jewel-store.total` (`.total.full` when full), `jewel-store.count.<jeweltype>`;
   overlays `task-celebration`, `task-explosion`. `task_id` is the catalog task id, the same on

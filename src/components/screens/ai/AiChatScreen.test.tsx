@@ -48,6 +48,7 @@ jest.mock('@hooks/useJewelAi', () => ({
 }));
 
 // The real helpers (wording, model maths), with the actions faked.
+jest.mock('@services/gameService', () => ({ showAiGifts: jest.fn() }));
 jest.mock('@services/aiService', () => {
   const helpers = jest.requireActual('@services/aiService');
   return {
@@ -175,6 +176,7 @@ describe('AiChatScreen', () => {
 
     await user.press(screen.getByTestId('ai-chat.message.2.out-of-answers.win-more'));
     expect(navigation.navigate).toHaveBeenCalledWith('App', { screen: 'GameTab' });
+    expect(jest.requireMock('@services/gameService').showAiGifts).toHaveBeenCalled();
   });
 
   it('other failures say why and can be retried', async () => {

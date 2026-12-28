@@ -1,0 +1,149 @@
+import type {
+  AiAmountUnit,
+  AiCreditGift,
+  AiModality,
+  Gift,
+  StoryCardGift,
+  CurrencyGift,
+} from '../types/gifts';
+import type { JewelEntry } from '../types/game';
+
+/**
+ * Pure helpers for the Game tab's gifts (CLAUDE.md "Game tab gifts"): which
+ * gifts each tab and chip shows, in what order, whether one can be won, and
+ * every string that names an AI amount.
+ */
+
+const SINGULAR: Record<AiAmountUnit, string> = {
+  answers: 'answer',
+  images: 'image',
+  videos: 'video',
+  minutes: 'minute',
+};
+
+const numberFormat = new Intl.NumberFormat('en-IN');
+
+/**
+ * The one place an AI amount becomes text: "100 answers", "1 answer",
+ * "20 images", "3 videos", "30 minutes of speech to text". The unit always
+ * follows the modality and is never "credits", "replies", "clips" or "min".
+ * `modelName` goes between the number and the unit: "1,000 Llama answers".
+ */
+export function formatAiAmount(
+  amount: number,
+  unit: AiAmountUnit,
+  unitDetail?: string,
+  modelName?: string,
+): string {
+  const word = amount === 1 ? SINGULAR[unit] : unit;
+  const parts = [numberFormat.format(amount), modelName, word, unitDetail].filter(Boolean);
+  return parts.join(' ');
+}
+
+/** What a gift gives, as a card or "You win" line: "100 answers", "50 diamonds", "Hanuman's Leap". */
+export function formatGiftAmount(gift: Gift): string {
+  switch (gift.kind) {
+    case 'ai_credit':
+      return formatAiAmount(gift.reward.amount, gift.reward.unit, gift.reward.unitDetail);
+    case 'currency': {
+      const { amount, currency } = gift.reward;
+      const word = currency === 'diamond' ? 'diamond' : 'coin';
+      return `${numberFormat.format(amount)} ${amount === 1 ? word : `${word}s`}`;
+    }
+    case 'story_card':
+      return gift.reward.name;
+  }
+}
+
+/** The details page's button: "Win 100 answers", "Win 50 diamonds", "Win this card". */
+export function winLabel(gift: Gift): string {
+  if (gift.kind === 'story_card') return 'Win this card';
+  return `Win ${formatGiftAmount(gift)}`;
+}
+
+function byPriority(a: Gift, b: Gift): number {
+  return a.priority - b.priority || a.id - b.id;
+}
+
+/** The AI tab for one chip: that modality's models, open ones first, then closed, each by priority. */
+export function aiGiftsFor(gifts: readonly Gift[], modality: AiModality): AiCreditGift[] {
+  return gifts
+    .filter((g): g is AiCreditGift => g.kind === 'ai_credit' && g.reward.modality === modality)
+    .sort((a, b) => {
+      const license = Number(a.reward.license === 'closed') - Number(b.reward.license === 'closed');
+      return license || byPriority(a, b);
+    });
+}
+
+/** Which modality chips have any gifts, in chip order. */
+export function aiModalitiesWithGifts(gifts: readonly Gift[]): AiModality[] {
+  const order: AiModality[] = ['text', 'image', 'video', 'audio'];
+  return order.filter((m) => gifts.some((g) => g.kind === 'ai_credit' && g.reward.modality === m));
+}
+
+/** The Digital tab: story cards, then diamond packs, then coin packs, each by priority. */
+export function digitalGifts(gifts: readonly Gift[]): (StoryCardGift | CurrencyGift)[] {
+  const rank = (g: Gift) =>
+    g.kind === 'story_card' ? 0 : g.kind === 'currency' && g.reward.currency === 'diamond' ? 1 : 2;
+  return gifts
+    .filter(
+      (g): g is StoryCardGift | CurrencyGift => g.kind === 'story_card' || g.kind === 'currency',
+    )
+    .sort((a, b) => rank(a) - rank(b) || byPriority(a, b));
+}
+
+export interface RequirementRow {
+  jeweltypeId: number;
+  required: number;
+  owned: number;
+  met: boolean;
+}
+
+export type GiftCta = 'win' | 'collect' | 'level' | 'soon' | 'unavailable' | 'limit' | 'won';
+
+export interface GiftReadiness {
+  levelMet: boolean;
+  rows: RequirementRow[];
+  allJewelsMet: boolean;
+  cta: GiftCta;
+}
+
+/** Whether `gift` can be won now, and if not, the first reason, in the order the details page shows them. */
+export function giftReadiness(
+  gift: Gift,
+  level: number,
+  jewels: readonly Pick<JewelEntry, 'jeweltype_id' | 'count'>[] | null | undefined,
+): GiftReadiness {
+  const rows = gift.requirements.map((r) => {
+    const owned = jewels?.find((j) => j.jeweltype_id === r.jeweltypeId)?.count ?? 0;
+    return { jeweltypeId: r.jeweltypeId, required: r.count, owned, met: owned >= r.count };
+  });
+  const levelMet = level >= gift.minLevel;
+  const allJewelsMet = rows.every((r) => r.met);
+  let cta: GiftCta;
+  if (!gift.available) cta = 'soon';
+  else if (!gift.repeatable && gift.wins > 0) cta = 'won';
+  else if (!gift.inStock) cta = 'unavailable';
+  else if (gift.weeklyCap !== null && gift.winsThisWeek >= gift.weeklyCap) cta = 'limit';
+  else if (!levelMet) cta = 'level';
+  else if (!allJewelsMet) cta = 'collect';
+  else cta = 'win';
+  return { levelMet, rows, allJewelsMet, cta };
+}
+
+/** "Open source" / "Closed": the only thing that sets a closed model's card apart. */
+export function licenseTag(gift: AiCreditGift): string {
+  return gift.reward.license === 'closed' ? 'Closed' : 'Open source';
+}
+
+export function rarityLabel(rarity: StoryCardGift['reward']['rarity']): string {
+  return rarity.charAt(0).toUpperCase() + rarity.slice(1);
+}
+
+/** A fresh redeem id: 24 characters of [A-Za-z0-9], one per tap on Win. */
+export function newRedeemRequestId(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let id = '';
+  for (let i = 0; i < 24; i++) id += chars[Math.floor(Math.random() * chars.length)];
+  return id;
+}

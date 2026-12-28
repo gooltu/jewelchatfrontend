@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Gift, MoreVertical, Settings, Share2, Trophy } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -12,7 +12,6 @@ import {
   Avatar,
   ProgressBar,
   SVGImageIcon,
-  type SVGIconName,
   spacing,
   radius,
   states,
@@ -29,11 +28,6 @@ import * as gameService from '@services/gameService';
 import * as gameSyncService from '@services/gameSyncService';
 import { withLoading } from '@services/loadingService';
 import * as purchaseService from '@services/purchaseService';
-import {
-  describePurchaseProduct,
-  getPurchaseProduct,
-  type PurchaseProductId,
-} from '@services/purchaseCatalog';
 import { initialsFor } from '../../../utils/initials';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
 import type { DiamondChecklistItem } from '@app-types/game';
@@ -56,60 +50,6 @@ interface QuickAction {
   onPress?: () => void;
 }
 
-interface BuyJewelOption {
-  key: string;
-  productId: PurchaseProductId;
-  label: string;
-  icon: SVGIconName;
-}
-
-const BUY_JEWEL_ROWS: BuyJewelOption[][] = [
-  [
-    { key: 'diamond-1', productId: 'diamond_1', label: 'Buy 1 Diamond', icon: 'diamond' },
-    { key: 'diamond-5', productId: 'diamonds_5', label: 'Buy 5 Diamonds', icon: 'diamond' },
-    { key: 'diamond-10', productId: 'diamonds_10', label: 'Buy 10 Diamonds', icon: 'diamond' },
-  ],
-  [
-    { key: 'coin-50', productId: 'coins_50', label: 'Buy 50 Coins', icon: 'coin' },
-    { key: 'coin-100', productId: 'coins_100', label: 'Buy 100 Coins', icon: 'coin' },
-    { key: 'coin-500', productId: 'coins_500', label: 'Buy 500 Coins', icon: 'coin' },
-  ],
-];
-
-/** Tells the user how a purchase ended. Nothing for a cancel. */
-function showPurchaseOutcome(productId: PurchaseProductId, outcome: purchaseService.PurchaseOutcome): void {
-  const product = getPurchaseProduct(productId);
-  const what = product ? describePurchaseProduct(product) : 'Your purchase';
-  switch (outcome.kind) {
-    case 'credited':
-      Alert.alert('Purchase complete', `${what} added to your wallet.`);
-      return;
-    case 'recovered':
-      Alert.alert(
-        'Earlier purchase added',
-        `An earlier purchase of ${what} was still being processed and has now been added to your wallet. Tap again to buy more.`,
-      );
-      return;
-    case 'pending':
-      Alert.alert(
-        'Payment pending',
-        `${what} will be added to your wallet once Google Play confirms your payment.`,
-      );
-      return;
-    case 'failed':
-      Alert.alert('Purchase not completed', outcome.message);
-      return;
-    case 'cancelled':
-      return;
-  }
-}
-
-function priceLabel(status: string, price: string | undefined): string {
-  if (price) return price;
-  if (status === 'unavailable') return 'Unavailable';
-  return '…';
-}
-
 export function ProfileScreen({ navigation }: ProfileScreenProps) {
   const styles = useStyles(makeStyles);
   const colors = useThemeColors();
@@ -126,8 +66,9 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
       if (authService.isUnsetName(displayName)) {
         void authService.refreshUserProfile();
       }
-      // Play prices, plus crediting any purchase left unfinished.
-      void purchaseService.prepareStore();
+      // Diamonds and coins are no longer sold, but a purchase made just before
+      // this update may still be unconsumed in Play: credit it.
+      void purchaseService.recoverUnfinishedPurchases();
       // Profile name + achievements load on first open after launch/foreground.
       return gameSyncService.profileScreenFocused();
     }, [displayName]),
@@ -139,13 +80,6 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
   const gamebar = useGamebarStats();
   const wallet = useWalletCounts();
   const [jewelStoreVisible, setJewelStoreVisible] = useState(false);
-  const purchaseStatus = useAppSelector((state) => state.purchases.status);
-  const prices = useAppSelector((state) => state.purchases.prices);
-  const buyingProductId = useAppSelector((state) => state.purchases.buyingProductId);
-  const handleBuy = useCallback(async (productId: PurchaseProductId) => {
-    const outcome = await purchaseService.buy(productId);
-    showPurchaseOutcome(productId, outcome);
-  }, []);
   const [redeemingIds, setRedeemingIds] = useState<Set<number>>(() => new Set());
   const redeemingIdsRef = useRef<Set<number>>(new Set());
 
@@ -223,45 +157,6 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
               </Pressable>
             );
           })}
-        </View>
-
-        <Text style={styles.sectionTitle}>Buy Jewels</Text>
-        <View style={styles.buyJewelsGrid}>
-          {BUY_JEWEL_ROWS.map((row, rowIndex) => (
-            <View key={rowIndex} style={styles.buyJewelsRow}>
-              {row.map((option) => {
-                const price = prices[option.productId];
-                const buying = buyingProductId === option.productId;
-                const disabled = !price || buyingProductId !== null;
-                return (
-                  <Pressable
-                    key={option.key}
-                    testID={`profile.buy-jewels.${option.key}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={price ? `${option.label}, ${price}` : option.label}
-                    accessibilityState={{ disabled, busy: buying }}
-                    disabled={disabled}
-                    style={({ pressed }) => [
-                      styles.buyJewelButton,
-                      pressed && { opacity: states.pressedOpacity },
-                      disabled && !buying && { opacity: states.disabledOpacity },
-                    ]}
-                    onPress={() => void handleBuy(option.productId)}
-                  >
-                    <SVGImageIcon icon={option.icon} size={24} />
-                    <Text style={styles.buyJewelLabel}>{option.label}</Text>
-                    {buying ? (
-                      <ActivityIndicator size="small" color={colors.primary} />
-                    ) : (
-                      <Text testID={`profile.buy-jewels.${option.key}.price`} style={styles.buyJewelPrice}>
-                        {priceLabel(purchaseStatus, price)}
-                      </Text>
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
         </View>
 
         <Text style={styles.sectionTitle}>Win game diamonds</Text>
@@ -347,36 +242,6 @@ const makeStyles = (colors: ThemeColors) =>
       paddingVertical: spacing.md,
     },
     quickActionLabel: { ...typography.labelSm, color: colors.onPrimaryContainer },
-    buyJewelsGrid: {
-      paddingHorizontal: spacing.md,
-      gap: spacing.sm,
-    },
-    buyJewelsRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    buyJewelButton: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.outlineVariant,
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.xs,
-    },
-    buyJewelLabel: {
-      ...typography.labelSm,
-      color: colors.onSurface,
-      textAlign: 'center',
-    },
-    buyJewelPrice: {
-      ...typography.labelSm,
-      color: colors.primary,
-      textAlign: 'center',
-    },
     sectionTitle: {
       ...typography.labelSm,
       color: colors.onSurfaceVariant,

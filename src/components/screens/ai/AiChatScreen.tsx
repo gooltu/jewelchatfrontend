@@ -20,6 +20,7 @@ import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
 import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
 import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
+import * as gameService from '@services/gameService';
 import { tierTag } from '../../../utils/aiFormat';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import type { AiMessage, AiModelChoice, AiThread } from '@app-types/ai';
@@ -60,6 +61,7 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
 
   const openGameTab = useCallback(() => {
     setPickerOpen(false);
+    gameService.showAiGifts();
     navigation.navigate('App', { screen: 'GameTab' });
   }, [navigation]);
 
