@@ -141,6 +141,18 @@ jest.mock('@services/chatService', () => ({
   resolveUnknownSender: jest.fn(async () => {}),
 }));
 jest.mock('@services/unknownSenderService', () => ({}));
+// Jewel AI is off here (its own tests cover it); the screen only needs the
+// helpers it calls while rendering.
+jest.mock('@hooks/useJewelAi', () => ({
+  useJewelAi: () => ({ enabled: false, wallet: null, models: [], active: null }),
+}));
+jest.mock('@services/aiService', () => ({
+  JEWEL_AI_NAME: 'Jewel AI',
+  JEWEL_AI_MENTION: '@Jewel AI',
+  CATCH_UP_MIN_UNREAD: 30,
+  modelName: (key: string | null) => key ?? 'Auto',
+  hasJewelAiMention: () => false,
+}));
 jest.mock('@media/mediaUploadService', () => ({ msToClockString: () => '0:05' }));
 jest.mock('./ChatListScreen', () => ({ initialsFor: () => 'A' }));
 /* eslint-enable @typescript-eslint/no-require-imports */

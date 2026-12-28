@@ -1,0 +1,111 @@
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { AiModel, AiModelBalance, AiWallet } from '../../types/ai';
+
+/**
+ * Jewel AI UI state (services/aiService.ts is its only writer). Not
+ * persisted: the catalog and wallet are re-read from the server, threads
+ * live in SQLite, and an answer in flight never survives a relaunch.
+ *
+ * - `availability`: `disabled` when the server answers `ai_disabled` (the
+ *   Jewel AI entry is then hidden); `unknown` until the first /ai/models.
+ * - `active`: the one answer being made, app-wide (the server allows one per
+ *   user). `text` grows with each streamed delta.
+ * - `threadsVersion`: bumped on every thread/message write, so hooks reading
+ *   SQLite know to reload.
+ */
+export type AiAvailability = 'unknown' | 'enabled' | 'disabled';
+
+export type AiActiveTarget =
+  | { kind: 'thread'; threadId: number; messageId: number }
+  | { kind: 'sheet'; sheetId: string }
+  | { kind: 'group'; roomJid: string; question: string; holdId: string | null };
+
+export interface AiActiveAnswer {
+  requestId: string;
+  target: AiActiveTarget;
+  /** `holding` = group ask waiting for its hold; `streaming` = answer coming in; `sending` = group answer being posted. */
+  phase: 'holding' | 'streaming' | 'sending';
+  /** The model answering, once the server said (meta), or the held one. */
+  model: string | null;
+  text: string;
+}
+
+interface AiState {
+  availability: AiAvailability;
+  models: AiModel[];
+  wallet: AiWallet | null;
+  active: AiActiveAnswer | null;
+  threadsVersion: number;
+}
+
+const initialState: AiState = {
+  availability: 'unknown',
+  models: [],
+  wallet: null,
+  active: null,
+  threadsVersion: 0,
+};
+
+const aiSlice = createSlice({
+  name: 'ai',
+  initialState,
+  reducers: {
+    aiModelsLoaded(state, action: PayloadAction<AiModel[]>) {
+      state.availability = 'enabled';
+      state.models = action.payload;
+    },
+    aiDisabled(state) {
+      state.availability = 'disabled';
+    },
+    aiWalletLoaded(state, action: PayloadAction<AiWallet>) {
+      state.wallet = action.payload;
+    },
+    /** `done.balance` / a hold release: the models list only; autoOrder is kept. */
+    aiBalanceUpdated(state, action: PayloadAction<AiModelBalance[]>) {
+      state.wallet = { models: action.payload, autoOrder: state.wallet?.autoOrder ?? [] };
+    },
+    aiAnswerStarted(state, action: PayloadAction<Omit<AiActiveAnswer, 'text'> & { text?: string }>) {
+      state.active = { ...action.payload, text: action.payload.text ?? '' };
+    },
+    aiAnswerPhase(
+      state,
+      action: PayloadAction<{ requestId: string; phase: AiActiveAnswer['phase']; holdId?: string; model?: string }>,
+    ) {
+      const a = state.active;
+      if (!a || a.requestId !== action.payload.requestId) return;
+      a.phase = action.payload.phase;
+      if (action.payload.model) a.model = action.payload.model;
+      if (action.payload.holdId && a.target.kind === 'group') a.target.holdId = action.payload.holdId;
+    },
+    aiAnswerModel(state, action: PayloadAction<{ requestId: string; model: string }>) {
+      if (state.active?.requestId === action.payload.requestId) state.active.model = action.payload.model;
+    },
+    aiAnswerText(state, action: PayloadAction<{ requestId: string; text: string }>) {
+      if (state.active?.requestId === action.payload.requestId) state.active.text = action.payload.text;
+    },
+    aiAnswerEnded(state, action: PayloadAction<{ requestId: string }>) {
+      if (state.active?.requestId === action.payload.requestId) state.active = null;
+    },
+    aiThreadsChanged(state) {
+      state.threadsVersion += 1;
+    },
+    aiReset() {
+      return initialState;
+    },
+  },
+});
+
+export const {
+  aiModelsLoaded,
+  aiDisabled,
+  aiWalletLoaded,
+  aiBalanceUpdated,
+  aiAnswerStarted,
+  aiAnswerPhase,
+  aiAnswerModel,
+  aiAnswerText,
+  aiAnswerEnded,
+  aiThreadsChanged,
+  aiReset,
+} = aiSlice.actions;
+export default aiSlice.reducer;

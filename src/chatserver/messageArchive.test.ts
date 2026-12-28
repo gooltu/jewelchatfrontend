@@ -136,4 +136,14 @@ describe('archived reactions', () => {
       reaction: null,
     });
   });
+
+  it('carries the model of a Jewel AI answer', () => {
+    expect(archived('', '<jewelai xmlns="urn:jewelchat:ai" model="llama"/>')).toMatchObject({
+      aiModel: 'llama',
+    });
+  });
+
+  it('is no Jewel AI answer without the element', () => {
+    expect(archived('')?.aiModel ?? null).toBeNull();
+  });
 });

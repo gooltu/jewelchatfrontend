@@ -135,8 +135,8 @@ export async function insertOutgoingMessage(
       SENDER_NAME, IS_READ, IS_DELIVERED, IS_SUBMITTED, TIME_CREATED,
       IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT, MEDIA_UPLOADED, MEDIA_CLOUD,
       MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME, AI_MODEL
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -164,6 +164,7 @@ export async function insertOutgoingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      message.AI_MODEL ?? null,
     ],
   );
 
@@ -199,8 +200,8 @@ export async function insertIncomingMessage(
       IS_SUBMITTED, TIME_CREATED, IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT,
       MEDIA_UPLOADED, MEDIA_CLOUD, MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY,
       REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME, AI_MODEL
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -233,6 +234,7 @@ export async function insertIncomingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      message.AI_MODEL ?? null,
     ],
   );
 }

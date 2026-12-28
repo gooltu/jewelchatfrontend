@@ -22,6 +22,9 @@ import { ReferralsScreen } from '@components/screens/profile/ReferralsScreen';
 import { BlockedContactsScreen } from '@components/screens/profile/BlockedContactsScreen';
 import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
 import { TransactionHistoryScreen } from '@components/screens/profile/TransactionHistoryScreen';
+import { AiThreadsScreen } from '@components/screens/ai/AiThreadsScreen';
+import { AiChatScreen } from '@components/screens/ai/AiChatScreen';
+import { AiWalletScreen } from '@components/screens/ai/AiWalletScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
 import { ForwardMessageScreen } from '@components/screens/chat/ForwardMessageScreen';
@@ -59,6 +62,9 @@ function SignedInNavigator() {
       <RootStack.Screen name="Settings" component={SettingsScreen} />
       <RootStack.Screen name="BlockedContacts" component={BlockedContactsScreen} />
       <RootStack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
+      <RootStack.Screen name="AiThreads" component={AiThreadsScreen} />
+      <RootStack.Screen name="AiChat" component={AiChatScreen} />
+      <RootStack.Screen name="AiWallet" component={AiWalletScreen} />
       <RootStack.Screen name="EditProfilePicture" component={EditProfilePictureScreen} />
       <RootStack.Screen
         name="MediaViewer"

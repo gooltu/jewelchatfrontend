@@ -72,6 +72,8 @@ export interface ChatMessage {
   MEDIA_SIZE_BYTES: number | null;
   MEDIA_MIME: string | null;
   IS_STARRED: number;
+  /** Set on a group message that is a Jewel AI answer: the model key (migration 011). Optional so older fixtures still type-check. */
+  AI_MODEL?: string | null;
 }
 
 export interface GroupMember {

@@ -977,7 +977,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     void resolveSenderIfBare(message.chatRoomJid);
   }
 
-  const jewel = isOwnSentMessage ? null : takeJewel();
+  // A Jewel AI answer in a group carries no jewel (see chatserver/jewelAi.ts).
+  const jewel = isOwnSentMessage || message.aiModel ? null : takeJewel();
   // Same resolution as live receive. The archive returns a room's (and the
   // 1:1 archive's) messages oldest first and they're stored in that order, so
   // a parent sent in the same gap is already stored when its reply comes.
@@ -1018,6 +1019,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_DURATION_MS: message.mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: message.aiModel ?? null,
   });
 
   if (!isOwnSentMessage) await incrementUnreadCount(message.chatRoomJid);
@@ -1537,6 +1539,11 @@ export interface SendTextMessageParams {
   senderJid: string;
   senderName: string | null;
   replyParent?: number | null;
+  /**
+   * A Jewel AI answer posted to a group (services/aiService.askInGroup): the
+   * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
+   */
+  aiModel?: string | null;
 }
 
 /**
@@ -1571,6 +1578,7 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     MEDIA_DURATION_MS: null,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: params.aiModel ?? null,
   });
 
   await updateLastMessagePreview(params.chatRoomJid, {

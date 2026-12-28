@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Copy, Forward, Reply, Star, StarOff, Trash2, X } from 'lucide-react-native';
+import { Copy, Forward, Reply, Sparkles, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import {
   IconButton,
   useStyles,
@@ -23,8 +23,11 @@ interface MessageSelectionBarProps {
   onDelete: () => void;
   /** Set only while exactly one message is selected: Reply shows then. */
   onReply?: () => void;
+  /** Set only while exactly one text message is selected and Jewel AI can be
+   * asked here: opens the private Ask AI sheet. */
+  onAskAi?: () => void;
   /** Root id; children `.count`, `.cancel`, `.reply`, `.forward`,
-   * `.star`/`.unstar`, `.copy`, `.delete`. */
+   * `.star`/`.unstar`, `.copy`, `.delete`, `.ask-ai`. */
   testID?: string;
 }
 
@@ -49,6 +52,7 @@ export function MessageSelectionBar({
   onCopy,
   onDelete,
   onReply,
+  onAskAi,
   testID,
 }: MessageSelectionBarProps) {
   const styles = useStyles(makeStyles);
@@ -66,6 +70,14 @@ export function MessageSelectionBar({
           {count}
         </Text>
         <View style={styles.actions}>
+          {onAskAi ? (
+            <IconButton
+              testID={subTestID(testID, 'ask-ai')}
+              icon={Sparkles}
+              label="Ask AI"
+              onPress={onAskAi}
+            />
+          ) : null}
           {onReply ? (
             <IconButton
               testID={subTestID(testID, 'reply')}

@@ -9,6 +9,7 @@ import * as m007 from './007_unknown_sender';
 import * as m008 from './008_received_media_repair';
 import * as m009 from './009_group_left';
 import * as m010 from './010_reaction_target';
+import * as m011 from './011_jewel_ai';
 
 /**
  * Ordered list of migrations, applied sequentially against
@@ -26,4 +27,5 @@ export const migrations: { version: number; up: (db: SQLiteDatabase) => Promise<
   { version: m008.version, up: m008.up },
   { version: m009.version, up: m009.up },
   { version: m010.version, up: m010.up },
+  { version: m011.version, up: m011.up },
 ];

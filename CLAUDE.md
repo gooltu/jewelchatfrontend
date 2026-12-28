@@ -42,6 +42,7 @@ access to the database, the chat server, and the game server — screens never i
 | Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
 | Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
+| Jewel AI: catalog, wallet, the one answer in flight, device-only AI threads, private ask, catch-up, group ＠Jewel AI | `services/aiService.ts` (API `gameserver/aiApi.ts`, stream `gameserver/aiStream.ts`; threads `database/aiThreadRepository.ts`); Redux `store/slices/aiSlice.ts` (not persisted); hooks `hooks/useJewelAi.ts`. See "Jewel AI" |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
 ## Leaving a group
@@ -436,6 +437,25 @@ The Profile tab's six "Buy Jewels" buttons sell consumable Play products (`diamo
 - One purchase at a time (`purchases.buyingProductId` disables every button). iOS, no Play, or no products returned → `status: 'unavailable'` and the buttons show "Unavailable".
 - `expo-iap` is native and pinned to the Play store (`app.config.ts`, `android.store: 'play'`): it needs a dev or release build, and testing a real purchase needs a license tester installing from a Play track. Jest mocks it (`purchaseService.test.ts`).
 
+## Jewel AI
+
+An AI contact backed by ServerProjextX `/ai/*` (JWT + App Check: `client.ts`'s `APP_CHECK_PROTECTED_PREFIXES`). Screens call only `services/aiService.ts`.
+
+- **Wording:** users never see tokens or money. The unit is "answers" ("155 answers", "uses 1 Llama answer"). "AI credits" names the category only, never next to a number. A cost is shown only before spending.
+- **Availability:** `JewelAiChatRow` (top of Chats) loads `GET /ai/models` once per launch, after `whenChatSynced()`. `ai_disabled`/404 sets `ai.availability = 'disabled'`, which hides every Jewel AI entry (row, Ask AI, ＠Jewel AI, catch-up, Settings › AI credits).
+- **Streaming:** `gameserver/aiStream.ts` POSTs `/ai/chat` with `expo/fetch` (RN's fetch can't stream) and parses SSE (`utils/sseParser.ts`): `meta`, `delta`…, then `done` or `error`. On a 401 it refreshes the token once and retries (`setTokenRefresher` in `client.ts`). Closing the connection (`cancelActiveAnswer`) cancels the answer on the server. Every ask has a fresh 24-char `requestId`.
+- **One answer at a time**, app-wide (the server allows one per user): `ai.active` holds it with its target (thread / sheet / group). A second ask gets `in_flight`. Streamed text reaches Redux at most every 60 ms.
+- **Threads live on the device only** (`AiThread`/`AiMessage`, migration 011), scoped by `OWNER_USER_ID` because sign-out keeps SQLite. A new chat creates its thread on the first question. Each ask sends the last 30 good turns; failed or stopped answers are left out. A failed answer stores the failure kind in `ERROR_CODE`. `no_balance` shows `OutOfAnswersCard`, which offers Auto (Fast) for a used-up pick, a Smart model you have for an empty Auto (only ever by tap), or the Game tab. Answers still `streaming` at launch become `cancelled`/`interrupted`.
+- **Private ask** (selection bar `.ask-ai`, one text message) and **catch-up** (groups opened from the chat list with ≥ `CATCH_UP_MIN_UNREAD` = 30 unread; the count rides on `ChatDetail`'s `unreadCount` param) show the answer only to the asker. Nothing is stored or sent; "Put in reply" is a copy to the clipboard, because `ChatInputBar` is uncontrolled.
+- **Group ＠Jewel AI** (`askInGroup`; the toggle above the composer or typed "@Jewel AI"):
+  - `POST /ai/holds` holds 1 answer first. A 402 sends **nothing** and shows the group variant of the card (Send without AI).
+  - While the answer streams, `GroupAskBanner` shows "Not sent yet" and "1 Llama answer held", with Cancel.
+  - When it's done, the app sends the question, then the answer with `<jewelai xmlns="urn:jewelchat:ai" model=…/>` (`chatserver/jewelAi.ts`, `ChatMessage.AI_MODEL`), through the normal send queue.
+  - Cancel, a failure or backgrounding (`useAppState` → `handleAppBackground`) sends nothing. If the server never started (no `meta`), `DELETE /ai/holds/:id` gives the answer back.
+  - Receivers (live and MAM) store `AI_MODEL`, attach **no jewel**, and draw a "Jewel AI · asked by …" bubble on the incoming side with a model caption. Older apps just see a text from the asker.
+- **Not offered** in blocked chats, unknown-sender prompts, left groups, or Team Jewel Chat.
+- **Errors → words:** `describeAiFailure` (503 busy/resting, 409 in_flight, 429 rate_limited, offline).
+
 ## Firebase App Check
 
 App Check gates `POST /registerPhoneNumber`, `/verifyCode` and `/getAccessToken` on the server, but only once ServerProjextX sets `APP_CHECK_ENABLED=true`. It is **enabled in the app**:
@@ -591,6 +611,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
   `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
 - Transaction history: `settings.transaction-history`; `transaction-history.list`, `transaction-history.row.<server purchase id>` (+ `.title`, `.order`, `.credited`/`.refunded`, `.test`), `transaction-history.empty`, `transaction-history.error` (+ `.action`), `transaction-history.retry`.
+- Jewel AI: `chat-list.row.jewel-ai`; `ai-threads.search`, `ai-threads.list`, `ai-threads.row.<thread _ID>` (+ `.title`), `ai-threads.divider.<pinned|today|yesterday|earlier>`, `ai-threads.new-chat`, `ai-threads.empty`/`.no-results`; `ai-thread-actions` (`.rename`, `.pin`/`.unpin`, `.delete`, `.backdrop`), `ai-rename` (`.input`, `.save`); `ai-chat.messages`, `ai-chat.empty`, `ai-chat.disclaimer`, `ai-chat.composer` (`.input`, `.send`, `.stop`), `ai-chat.message.<_ID>` (+ `.model`, `.typing`, `.failed`, `.retry`, `.out-of-answers`); `ai-model-picker` (`.auto`, `.model.<key>`, `.win.<key>`, `.wallet`, `.backdrop`); `ai-out-of-answers` (`.answer-with`, `.win-more`, `.send-without-ai`, `.dismiss`); `ai-wallet.fast`/`.smart`/`.expiring`/`.none`, `ai-wallet.model.<key>` (+ `.left`), `ai-wallet.history.<id>`, `ai-wallet.history-empty`, `ai-wallet.retry`; `settings.ai-wallet`; in a chat: `chat-detail.selection.ask-ai`, `ai-private-ask` (`.translate`, `.explain`, `.reply`, `.question`, `.ask`, `.copy`, `.result.text`, `.result.choice.<i>`, `.error`, `.out-of-answers`), `chat-detail.catch-up` (`.run`, `.summary`, `.dismiss`), `chat-detail.ai-mention.on`/`.off`, `chat-detail.ai-ask` (`.held`, `.cancel`), `chat-detail.ai-no-answers`, `chat-detail.toast.ai`, `chat-detail.message.<id>.ai-model`. AI thread ids are the local `_ID`: threads never leave the device, so there is no cross-device id.
 - Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
@@ -617,6 +638,7 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
+`011_jewel_ai.ts` (`AiThread`, `AiMessage`, `ChatMessage.AI_MODEL`, see "Jewel AI");
 `010_reaction_target.ts` (rebuilds `MessageReaction` with `TARGET_CREATOR_JID`, see "Reactions");
 `009_group_left.ts` added `Contact.IS_GROUP_LEFT` (see "Leaving a group"). `008_received_media_repair.ts`
 was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).
@@ -634,7 +656,7 @@ was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put
   `@notifications`, `@store`, `@components`, `@app-types` (not `@types` — that prefix is reserved by
   TypeScript's own `@types/*` package resolution and collides with it), `@config`.
 - redux-persist whitelist (`src/store/index.ts`) currently covers `theme`, `game`, `factory`,
-  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent`, `mediaVisibility`, `reactions` — each entry has an inline comment
+  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent`, `mediaVisibility`, `reactions` (not `ai`: catalog and wallet are refetched, and an answer in flight can't survive a restart) — each entry has an inline comment
   there explaining why it is (or, for slices like `chat`/`auth`, is not) persisted. Don't assume
   the list is just `['theme']`; check `store/index.ts` directly, it changes as features land.
 - `react-native-worklets` plugin is handled automatically by `babel-preset-expo` on Expo SDK 57 (design-system depends on

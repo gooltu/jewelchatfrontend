@@ -47,6 +47,8 @@ export type RootStackParamList = {
      */
     forwardedCount?: number;
     forwardedAt?: number;
+    /** Unread messages when opened from the chat list: a busy group offers a Jewel AI catch-up. */
+    unreadCount?: number;
   };
   SelectContact: undefined;
   ContactProfile: { name: string | null; phone: number | null };
@@ -91,6 +93,12 @@ export type RootStackParamList = {
   ForwardMessage: { messages: ChatMessage[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
+  /** Jewel AI's own chat list (device-only threads). */
+  AiThreads: undefined;
+  /** A Jewel AI thread; no `threadId` = a new chat, created by its first question. */
+  AiChat: { threadId?: number };
+  /** Jewel AI answers per model, spend order and history. */
+  AiWallet: undefined;
   /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
   ShareToChat: { items: SharedMediaItem[] };
 };

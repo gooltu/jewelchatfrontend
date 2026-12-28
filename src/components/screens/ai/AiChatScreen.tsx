@@ -1,0 +1,314 @@
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MoreVertical, SlidersHorizontal, Wallet } from 'lucide-react-native';
+import {
+  useStyles,
+  subTestID,
+  type ThemeColors,
+  ButtonGhost,
+  MessageBubble,
+  Toast,
+  TypingIndicator,
+  spacing,
+  typography,
+} from '@components/design-system';
+import { AiComposer } from '@components/shared/ai/AiComposer';
+import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
+import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
+import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
+import { useAiThread, useJewelAi, useKeyboardInset, useLoadJewelAi } from '@hooks/useJewelAi';
+import * as aiService from '@services/aiService';
+import { tierTag } from '../../../utils/aiFormat';
+import type { RootScreenProps, AppStackOptions } from '@navigation/types';
+import type { AiMessage, AiModelChoice, AiThread } from '@app-types/ai';
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * A Jewel AI thread (canvas screens 2, 8b, 16). The thread is created by the
+ * first question, so "New chat" leaves nothing behind if nothing is asked.
+ * The header's model button opens "Answer with"; the pick sticks for this
+ * chat. Answers stream in, name their model, and can be stopped.
+ */
+export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
+  const styles = useStyles(makeStyles);
+  const [threadId, setThreadId] = useState<number | null>(route.params?.threadId ?? null);
+  const { thread, messages } = useAiThread(threadId);
+  const { wallet, models, active } = useJewelAi();
+  useLoadJewelAi({ withWallet: true });
+  const keyboardInset = useKeyboardInset();
+  const [text, setText] = useState('');
+  const [newChatChoice, setNewChatChoice] = useState<AiModelChoice>('auto');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [renaming, setRenaming] = useState<AiThread | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const choice: AiModelChoice = thread?.MODEL_CHOICE ?? newChatChoice;
+  const nextModel = aiService.modelForChoice(wallet, choice);
+  const left = choice === 'auto' ? aiService.autoUnits(wallet, models) : aiService.unitsFor(wallet, choice);
+  const answeringHere = active?.target.kind === 'thread' && active.target.threadId === threadId;
+  const answeringElsewhere = !!active && !answeringHere;
+
+  const openGameTab = useCallback(() => {
+    setPickerOpen(false);
+    navigation.navigate('App', { screen: 'GameTab' });
+  }, [navigation]);
+
+  useLayoutEffect(() => {
+    const subtitle =
+      choice === 'auto'
+        ? `Auto${nextModel ? ` · ${aiService.modelName(nextModel, models)}` : ''} · ${left} left`
+        : `${aiService.modelName(choice, models)} · ${left} left`;
+    const options: AppStackOptions = {
+      title: thread?.TITLE ?? 'New chat',
+      headerProps: {
+        subtitle: wallet ? subtitle : aiService.JEWEL_AI_NAME,
+        onIdentityPress: thread ? () => setActionsOpen(true) : undefined,
+        actions: [
+          { key: 'model', label: `Answer with ${aiService.modelName(choice, models)}`, icon: SlidersHorizontal, onPress: () => setPickerOpen(true) },
+          { key: 'wallet', label: 'Wallet', icon: Wallet, onPress: () => navigation.navigate('AiWallet') },
+          ...(thread ? [{ key: 'more', label: 'Chat options', icon: MoreVertical, onPress: () => setActionsOpen(true) }] : []),
+        ],
+      },
+    };
+    navigation.setOptions(options);
+  }, [navigation, thread, choice, nextModel, left, wallet, models]);
+
+  const pick = (next: AiModelChoice) => {
+    setPickerOpen(false);
+    if (thread) void aiService.setThreadModelChoice(thread._ID, next);
+    else setNewChatChoice(next);
+  };
+
+  const ensureThread = async (): Promise<number> => {
+    if (threadId !== null) return threadId;
+    const created = await aiService.createThread(newChatChoice);
+    setThreadId(created._ID);
+    navigation.setParams({ threadId: created._ID });
+    return created._ID;
+  };
+
+  const showFailure = (result: aiService.AiAskResult) => {
+    const failure = aiService.failureOf(result);
+    // A failure stored on the answer row shows inline; only a refusal
+    // before the row existed (another answer running) needs a notice.
+    if (failure?.kind === 'in_flight') setNotice(aiService.describeAiFailure(failure));
+  };
+
+  const send = async () => {
+    const q = text.trim();
+    if (!q) return;
+    setText('');
+    const id = await ensureThread();
+    showFailure(await aiService.askInThread(id, q));
+  };
+
+  const retry = async (message: AiMessage, override?: AiModelChoice) => {
+    if (threadId === null) return;
+    showFailure(await aiService.retryAnswer(threadId, message._ID, override));
+  };
+
+  const rows = useMemo(() => [...messages].reverse(), [messages]);
+  const placeholder = answeringElsewhere
+    ? 'Another answer is being made…'
+    : `Ask Jewel AI · ${aiService.costLabel(nextModel)}`;
+
+  return (
+    <SafeAreaView style={[styles.container, { paddingBottom: keyboardInset }]} edges={['bottom']}>
+      <FlatList
+        testID="ai-chat.messages"
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        data={rows}
+        inverted
+        keyExtractor={(m) => String(m._ID)}
+        ListFooterComponent={
+          <Text testID="ai-chat.disclaimer" style={styles.disclaimer}>
+            AI answers can be wrong. Check important facts.
+          </Text>
+        }
+        ListEmptyComponent={
+          <View testID="ai-chat.empty" style={styles.empty}>
+            <Text style={styles.emptyTitle}>What can I help with?</Text>
+            <Text style={styles.emptyText}>Write a wish, translate a message, explain a bill or plan a trip.</Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <AiMessageRow
+            message={item}
+            liveText={answeringHere && active?.target.kind === 'thread' && active.target.messageId === item._ID ? active.text : null}
+            liveModel={answeringHere ? (active?.model ?? null) : null}
+            onRetry={(override) => void retry(item, override)}
+            onWinMore={openGameTab}
+            wallet={wallet}
+            models={models}
+          />
+        )}
+      />
+
+      {notice ? (
+        <View style={styles.toastWrap}>
+          <Toast testID="ai-chat.notice" variant="warning" title={notice} onDismiss={() => setNotice(null)} />
+        </View>
+      ) : null}
+
+      <AiComposer
+        value={text}
+        onChangeText={setText}
+        onSend={() => void send()}
+        answering={answeringHere}
+        onStop={aiService.cancelActiveAnswer}
+        disabled={answeringElsewhere}
+        placeholder={placeholder}
+      />
+
+      <ModelPickerSheet
+        visible={pickerOpen}
+        choice={choice}
+        models={models}
+        wallet={wallet}
+        onPick={pick}
+        onClose={() => setPickerOpen(false)}
+        onOpenWallet={() => {
+          setPickerOpen(false);
+          navigation.navigate('AiWallet');
+        }}
+        onWinMore={openGameTab}
+      />
+      <ThreadActionsSheet
+        thread={actionsOpen ? thread : null}
+        onClose={() => setActionsOpen(false)}
+        onRename={(t) => {
+          setActionsOpen(false);
+          setRenaming(t);
+        }}
+        onTogglePin={(t) => {
+          setActionsOpen(false);
+          void aiService.setThreadPinned(t._ID, t.IS_PINNED !== 1);
+        }}
+        onDelete={(t) => {
+          setActionsOpen(false);
+          Alert.alert('Delete this chat?', 'It is removed from this phone. This cannot be undone.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete',
+              style: 'destructive',
+              onPress: () => {
+                void aiService.deleteThread(t._ID);
+                navigation.goBack();
+              },
+            },
+          ]);
+        }}
+      />
+      <RenameDialog thread={renaming} onClose={() => setRenaming(null)} />
+    </SafeAreaView>
+  );
+}
+
+function AiMessageRow({
+  message,
+  liveText,
+  liveModel,
+  onRetry,
+  onWinMore,
+  wallet,
+  models,
+}: {
+  message: AiMessage;
+  /** The streamed text while this row is the answer being made. */
+  liveText: string | null;
+  liveModel: string | null;
+  onRetry: (override?: AiModelChoice) => void;
+  onWinMore: () => void;
+  wallet: ReturnType<typeof useJewelAi>['wallet'];
+  models: ReturnType<typeof useJewelAi>['models'];
+}) {
+  const styles = useStyles(makeStyles);
+  const testID = `ai-chat.message.${message._ID}`;
+  const time = formatTime(message.CREATED_TIME);
+
+  if (message.ROLE === 'user') {
+    return (
+      <View style={styles.row}>
+        <MessageBubble testID={testID} direction="outgoing" content={{ kind: 'text', text: message.TEXT }} timestamp={time} />
+      </View>
+    );
+  }
+
+  const streaming = message.STATUS === 'streaming';
+  if (streaming) {
+    const text = liveText ?? message.TEXT;
+    return (
+      <View style={styles.row}>
+        {text ? (
+          <MessageBubble testID={testID} direction="incoming" content={{ kind: 'text', text }} timestamp={time} />
+        ) : (
+          <TypingIndicator testID={subTestID(testID, 'typing')} />
+        )}
+        <Text style={styles.caption}>{liveModel ? `${aiService.modelName(liveModel, models)} is answering…` : 'Answering…'}</Text>
+      </View>
+    );
+  }
+
+  if (message.STATUS === 'failed') {
+    if (message.ERROR_CODE === 'no_balance') {
+      return (
+        <View style={styles.row}>
+          <OutOfAnswersCard
+            testID={subTestID(testID, 'out-of-answers')}
+            failedChoice={message.MODEL_CHOICE ?? 'auto'}
+            wallet={wallet}
+            models={models}
+            variant="thread"
+            onAnswerWith={(c) => onRetry(c)}
+            onWinMore={onWinMore}
+          />
+        </View>
+      );
+    }
+    return (
+      <View testID={subTestID(testID, 'failed')} style={styles.row}>
+        <Text style={styles.failedText}>
+          {aiService.describeAiFailure(aiService.failureFromCode(message.ERROR_CODE ?? 'error'))}
+        </Text>
+        <ButtonGhost testID={subTestID(testID, 'retry')} label="Try again" onPress={() => onRetry()} />
+      </View>
+    );
+  }
+
+  const model = models.find((m) => m.key === message.MODEL);
+  const caption =
+    message.STATUS === 'cancelled'
+      ? 'Stopped'
+      : `${aiService.modelName(message.MODEL, models)} · ${message.MODEL_CHOICE === 'auto' ? 'Auto' : tierTag(model)}`;
+  return (
+    <View style={styles.row}>
+      {message.TEXT ? (
+        <MessageBubble testID={testID} direction="incoming" content={{ kind: 'text', text: message.TEXT }} timestamp={time} />
+      ) : null}
+      <Text testID={subTestID(testID, 'model')} style={styles.caption}>
+        {caption}
+      </Text>
+    </View>
+  );
+}
+
+const makeStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    list: { flex: 1 },
+    listContent: { paddingHorizontal: spacing.gutterChat, paddingVertical: spacing.sm, flexGrow: 1 },
+    row: { marginVertical: spacing.xs, alignSelf: 'stretch' },
+    caption: { ...typography.labelSm, color: colors.onSurfaceVariant, marginTop: spacing.xs, marginLeft: spacing.sm },
+    failedText: { ...typography.bodyMd, color: colors.error, marginBottom: spacing.xs },
+    disclaimer: { ...typography.labelSm, color: colors.onSurfaceVariant, textAlign: 'center', marginVertical: spacing.md },
+    empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+    emptyTitle: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
+    emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', marginTop: spacing.sm },
+    toastWrap: { position: 'absolute', left: spacing.md, right: spacing.md, top: spacing.md },
+  });

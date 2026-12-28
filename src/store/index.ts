@@ -13,6 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
 
 import achievementsReducer from './slices/achievementsSlice';
+import aiReducer from './slices/aiSlice';
 import authReducer from './slices/authSlice';
 import chatReducer from './slices/chatSlice';
 import childrenReducer from './slices/childrenSlice';
@@ -35,6 +36,7 @@ import userFactoryReducer from './slices/userFactorySlice';
 
 const rootReducer = combineReducers({
   achievements: achievementsReducer,
+  ai: aiReducer,
   auth: authReducer,
   chat: chatReducer,
   children: childrenReducer,
@@ -132,6 +134,9 @@ const persistConfig = {
   //    asked again on every contact-picker visit.
   //  - `mediaVisibility` holds the user's "save received media to the
   //    gallery" choice, a setting that must survive relaunch.
+  //  - `ai` (Jewel AI catalog, wallet, the answer in flight) is NOT
+  //    persisted: the catalog and wallet are re-read from the server, AI
+  //    threads live in SQLite, and an answer never survives a relaunch.
   //  - `reactions` is the outbox of our own reaction changes not yet sent
   //    (the reactions themselves are in SQLite). Persisted like `roster`'s
   //    pendingChanges, so a reaction made offline isn't lost to an app kill.

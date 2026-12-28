@@ -2,6 +2,7 @@ import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
 import { readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
+import { readJewelAiModel } from './jewelAi';
 import { readReactionsElement, type ReactionPayload } from './reactions';
 
 /** XEP-0313 Message Archive Management. */
@@ -33,6 +34,8 @@ export interface ArchivedMessage {
   mediaDurationMs: number | null;
   timestampMs: number;
   isGroupMsg: boolean;
+  /** A Jewel AI answer's model (`<jewelai/>`, see jewelAi.ts), else null. */
+  aiModel?: string | null;
 }
 
 /** An archived reaction stanza (see reactions.ts), in archive order with the messages. */
@@ -243,6 +246,7 @@ export function handleResultStanza(
     mediaDurationMs: media.durationMs,
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
+    aiModel: readJewelAiModel(original),
   });
 }
 
