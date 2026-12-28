@@ -127,6 +127,13 @@ describe('AiChatScreen', () => {
     expect(navigation.setParams).toHaveBeenCalledWith({ threadId: 42 });
   });
 
+  it('the composer is text only: no attach or mic, Send waits for text', async () => {
+    await renderScreen();
+    expect(screen.queryByTestId('ai-chat.composer.attach')).toBeNull();
+    expect(screen.queryByTestId('ai-chat.composer.mic')).toBeNull();
+    expect(screen.getByTestId('ai-chat.composer.send')).toBeDisabled();
+  });
+
   it('shows the cost before spending, in answers', async () => {
     await renderScreen();
     expect(screen.getByTestId('ai-chat.cost')).toHaveTextContent('Each question uses 1 DeepSeek answer');

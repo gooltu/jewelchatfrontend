@@ -170,7 +170,14 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
           <ButtonGhost testID="ai-chat.stop" label="Stop" onPress={aiService.cancelActiveAnswer} />
         ) : null}
       </Animated.View>
-      <ChatInputBar testID="ai-chat.composer" keyboardOffset={keyboardOffset} onSend={(t) => void send(t)} />
+      {/* Text only: an AI chat takes no attachments or voice notes. */}
+      <ChatInputBar
+        testID="ai-chat.composer"
+        keyboardOffset={keyboardOffset}
+        showAttach={false}
+        showVoiceNote={false}
+        onSend={(t) => void send(t)}
+      />
 
       <ModelPickerSheet
         visible={pickerOpen}
