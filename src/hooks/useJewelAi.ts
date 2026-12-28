@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, Platform } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppSelector } from '@store/hooks';
 import * as aiService from '@services/aiService';
 import type { AiLedgerEntry, AiMessage, AiThread } from '@app-types/ai';
@@ -152,25 +150,4 @@ export function useAiHistory(): AiHistoryState {
   }, [entries, hasMore, load]);
 
   return { entries, loading, loadingMore, error, hasMore, refresh, loadMore };
-}
-
-/**
- * Bottom padding that keeps a screen's own composer above the keyboard: the
- * keyboard's height less the bottom safe-area inset it covers. (The chat
- * composer is the design system's ChatInputBar, which does this itself.)
- */
-export function useKeyboardInset(): number {
-  const insets = useSafeAreaInsets();
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvent, (e) => setHeight(e.endCoordinates.height));
-    const hide = Keyboard.addListener(hideEvent, () => setHeight(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  return Math.max(0, height - insets.bottom);
 }

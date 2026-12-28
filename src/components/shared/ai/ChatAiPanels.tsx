@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { Clock, Sparkles } from 'lucide-react-native';
@@ -10,9 +10,9 @@ import {
   type ThemeColors,
   ButtonGhost,
   ButtonPrimary,
+  InputField,
   radius,
   spacing,
-  states,
   typography,
 } from '@components/design-system';
 import { OutOfAnswersCard } from './OutOfAnswersCard';
@@ -67,17 +67,15 @@ function ResultLines({
     <View style={styles.choices}>
       <Text style={styles.label}>TAP ONE TO COPY IT</Text>
       {lines.map((line, i) => (
-        <Pressable
+        <ButtonGhost
           key={i}
           testID={subTestID(testID, `choice.${i}`)}
+          label={line}
           onPress={() => {
             void Clipboard.setStringAsync(line);
             onCopied();
           }}
-          style={({ pressed }) => [styles.choice, pressed && { opacity: states.pressedOpacity }]}
-        >
-          <Text style={styles.resultText}>{line}</Text>
-        </Pressable>
+        />
       ))}
     </View>
   );
@@ -163,32 +161,29 @@ export function PrivateAskSheet({
           </Text>
         </View>
         <View style={styles.chips}>
-          {chips.map((c) => (
-            <Pressable
-              key={c.key}
-              testID={subTestID(testID, c.key)}
-              disabled={state.phase === 'running' || busyElsewhere}
-              onPress={() => void ask(c.key)}
-              style={({ pressed }) => [
-                styles.chip,
-                preset === c.key && styles.chipOn,
-                pressed && { opacity: states.pressedOpacity },
-              ]}
-            >
-              <Text style={[styles.chipText, preset === c.key && styles.chipTextOn]}>{c.label}</Text>
-            </Pressable>
-          ))}
+          {chips.map((c) => {
+            const Chip = preset === c.key ? ButtonPrimary : ButtonGhost;
+            return (
+              <Chip
+                key={c.key}
+                testID={subTestID(testID, c.key)}
+                label={c.label}
+                disabled={state.phase === 'running' || busyElsewhere}
+                onPress={() => void ask(c.key)}
+              />
+            );
+          })}
         </View>
         <View style={styles.askRow}>
-          <TextInput
-            testID={subTestID(testID, 'question')}
-            style={styles.input}
-            value={question}
-            onChangeText={setQuestion}
-            placeholder="Or ask your own question"
-            placeholderTextColor={colors.onSurfaceVariant}
-            maxLength={2000}
-          />
+          <View style={styles.inputSlot}>
+            <InputField
+              testID={subTestID(testID, 'question')}
+              value={question}
+              onChangeText={setQuestion}
+              placeholder="Or ask your own question"
+              maxLength={2000}
+            />
+          </View>
           <ButtonGhost
             testID={subTestID(testID, 'ask')}
             label="Ask"
@@ -391,24 +386,16 @@ export function JewelAiMentionToggle({
   testID?: string;
 }) {
   const styles = useStyles(makeStyles);
+  // On is the filled button, off the outlined one: the design system's pair.
+  const Toggle = on ? ButtonPrimary : ButtonGhost;
   return (
     <View style={styles.mentionRow}>
-      <Pressable
+      <Toggle
         testID={subTestID(testID, on ? 'on' : 'off')}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: on, disabled }}
-        accessibilityLabel="Ask Jewel AI in this chat"
+        label={aiService.JEWEL_AI_MENTION}
         disabled={disabled}
         onPress={onToggle}
-        style={({ pressed }) => [
-          styles.chip,
-          on && styles.chipOn,
-          pressed && { opacity: states.pressedOpacity },
-          disabled && { opacity: states.disabledOpacity },
-        ]}
-      >
-        <Text style={[styles.chipText, on && styles.chipTextOn]}>{aiService.JEWEL_AI_MENTION}</Text>
-      </Pressable>
+      />
       {on ? <Text style={styles.cost}>{`Everyone sees the answer · ${costText}`}</Text> : null}
     </View>
   );
@@ -434,42 +421,14 @@ const makeStyles = (colors: ThemeColors) =>
     quoteSender: { ...typography.labelSm, color: colors.primary },
     quoteText: { ...typography.bodyMd, color: colors.onSurface },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    chip: {
-      minHeight: 40,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.full,
-      borderWidth: 1,
-      borderColor: colors.outlineVariant,
-      justifyContent: 'center',
-    },
-    chipOn: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer },
-    chipText: { ...typography.labelLg, color: colors.onSurface },
-    chipTextOn: { color: colors.onPrimary },
     askRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    input: {
-      ...typography.bodyMd,
-      flex: 1,
-      color: colors.onSurface,
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.md,
-      paddingHorizontal: spacing.md,
-      minHeight: 44,
-    },
+    inputSlot: { flex: 1 },
     cost: { ...typography.labelSm, color: colors.onSurfaceVariant, flexShrink: 1 },
     result: { flexGrow: 0 },
     resultContent: { gap: spacing.sm, paddingVertical: spacing.sm },
     resultText: { ...typography.bodyLg, color: colors.onSurface },
     label: { ...typography.labelSm, color: colors.onSurfaceVariant },
     choices: { gap: spacing.sm },
-    choice: {
-      minHeight: 44,
-      borderWidth: 1,
-      borderColor: colors.outlineVariant,
-      borderRadius: radius.md,
-      backgroundColor: colors.surfaceContainer,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-    },
     model: { ...typography.labelSm, color: colors.onSurfaceVariant },
     error: { ...typography.bodyMd, color: colors.error },
     card: {

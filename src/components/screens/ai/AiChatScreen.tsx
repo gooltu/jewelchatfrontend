@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MoreVertical, SlidersHorizontal, Wallet } from 'lucide-react-native';
 import {
@@ -7,17 +8,17 @@ import {
   subTestID,
   type ThemeColors,
   ButtonGhost,
+  ChatInputBar,
   MessageBubble,
   Toast,
   TypingIndicator,
   spacing,
   typography,
 } from '@components/design-system';
-import { AiComposer } from '@components/shared/ai/AiComposer';
 import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
 import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
-import { useAiThread, useJewelAi, useKeyboardInset, useLoadJewelAi } from '@hooks/useJewelAi';
+import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import { tierTag } from '../../../utils/aiFormat';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
@@ -39,8 +40,12 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
   const { thread, messages } = useAiThread(threadId);
   const { wallet, models, active } = useJewelAi();
   useLoadJewelAi({ withWallet: true });
-  const keyboardInset = useKeyboardInset();
-  const [text, setText] = useState('');
+  // Same keyboard handling as ChatDetailScreen: ChatInputBar writes its
+  // keyboard lift here and the list shrinks by exactly that amount.
+  const keyboardOffset = useSharedValue(0);
+  const listAnimatedStyle = useAnimatedStyle(() => ({ marginBottom: keyboardOffset.value }));
+  // The cost line sits on top of the bar, so it rises with it.
+  const noteAnimatedStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -keyboardOffset.value }] }));
   const [newChatChoice, setNewChatChoice] = useState<AiModelChoice>('auto');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -99,10 +104,9 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
     if (failure?.kind === 'in_flight') setNotice(aiService.describeAiFailure(failure));
   };
 
-  const send = async () => {
-    const q = text.trim();
+  const send = async (typed: string) => {
+    const q = typed.trim();
     if (!q) return;
-    setText('');
     const id = await ensureThread();
     showFailure(await aiService.askInThread(id, q));
   };
@@ -113,15 +117,17 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
   };
 
   const rows = useMemo(() => [...messages].reverse(), [messages]);
-  const placeholder = answeringElsewhere
+  // ChatInputBar has a fixed "Message" placeholder, so the cost of the next
+  // question is said on the line above it, before anything is spent.
+  const composerNote = answeringElsewhere
     ? 'Another answer is being made…'
-    : `Ask Jewel AI · ${aiService.costLabel(nextModel)}`;
+    : `Each question ${aiService.costLabel(nextModel)}`;
 
   return (
-    <SafeAreaView style={[styles.container, { paddingBottom: keyboardInset }]} edges={['bottom']}>
-      <FlatList
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <Animated.FlatList
         testID="ai-chat.messages"
-        style={styles.list}
+        style={[styles.list, listAnimatedStyle]}
         contentContainerStyle={styles.listContent}
         data={rows}
         inverted
@@ -156,15 +162,15 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
         </View>
       ) : null}
 
-      <AiComposer
-        value={text}
-        onChangeText={setText}
-        onSend={() => void send()}
-        answering={answeringHere}
-        onStop={aiService.cancelActiveAnswer}
-        disabled={answeringElsewhere}
-        placeholder={placeholder}
-      />
+      <Animated.View style={[styles.composerNote, noteAnimatedStyle]}>
+        <Text testID="ai-chat.cost" style={styles.noteText}>
+          {answeringHere ? 'Jewel AI is answering…' : composerNote}
+        </Text>
+        {answeringHere ? (
+          <ButtonGhost testID="ai-chat.stop" label="Stop" onPress={aiService.cancelActiveAnswer} />
+        ) : null}
+      </Animated.View>
+      <ChatInputBar testID="ai-chat.composer" keyboardOffset={keyboardOffset} onSend={(t) => void send(t)} />
 
       <ModelPickerSheet
         visible={pickerOpen}
@@ -310,5 +316,14 @@ const makeStyles = (colors: ThemeColors) =>
     empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
     emptyTitle: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
     emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', marginTop: spacing.sm },
+    composerNote: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    noteText: { ...typography.labelSm, color: colors.onSurfaceVariant, flexShrink: 1 },
     toastWrap: { position: 'absolute', left: spacing.md, right: spacing.md, top: spacing.md },
   });

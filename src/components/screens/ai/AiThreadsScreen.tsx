@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Edit3, Pencil, Pin, PinOff, Search, Sparkles, Trash2, Wallet } from 'lucide-react-native';
 import {
@@ -8,6 +8,7 @@ import {
   subTestID,
   type ThemeColors,
   ButtonPrimary,
+  ChatListItem,
   EmptyState,
   FloatingButton,
   InputField,
@@ -163,27 +164,29 @@ export function AiThreadsScreen({ navigation }: RootScreenProps<'AiThreads'>) {
   );
 }
 
+/**
+ * One thread, drawn by the design system's ChatListItem. As in ChatListScreen,
+ * the outer Pressable owns tap and long-press and the row itself takes no
+ * touches, or a long-press would turn into a tap.
+ */
 function ThreadRow({ thread, onPress, onLongPress }: { thread: AiThread; onPress: () => void; onLongPress: () => void }) {
-  const styles = useStyles(makeStyles);
   const testID = `ai-threads.row.${thread._ID}`;
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [styles.row, pressed && { opacity: states.pressedOpacity }]}
+      delayLongPress={350}
+      style={({ pressed }) => pressed && { opacity: states.pressedOpacity }}
     >
-      <View style={styles.rowText}>
-        <Text testID={subTestID(testID, 'title')} style={styles.rowTitle} numberOfLines={1}>
-          {thread.TITLE}
-        </Text>
-        <Text style={styles.rowPreview} numberOfLines={1}>
-          {thread.LAST_PREVIEW ?? 'No messages yet'}
-        </Text>
-      </View>
-      <View style={styles.rowMeta}>
-        <Text style={styles.rowTime}>{formatThreadTime(thread.UPDATED_TIME)}</Text>
-        <Text style={styles.rowMode}>{aiService.modelName(thread.MODEL_CHOICE)}</Text>
+      <View pointerEvents="none">
+        <ChatListItem
+          testID={subTestID(testID, 'item')}
+          name={thread.TITLE}
+          snippet={`${aiService.modelName(thread.MODEL_CHOICE)} · ${thread.LAST_PREVIEW ?? 'No messages yet'}`}
+          timestamp={formatThreadTime(thread.UPDATED_TIME)}
+          avatarInitials="AI"
+        />
       </View>
     </Pressable>
   );
@@ -239,7 +242,6 @@ export function ThreadActionsSheet({
 
 export function RenameDialog({ thread, onClose }: { thread: AiThread | null; onClose: () => void }) {
   const styles = useStyles(makeStyles);
-  const colors = useThemeColors();
   const [title, setTitle] = useState('');
   const [forId, setForId] = useState<number | null>(null);
   if (thread && forId !== thread._ID) {
@@ -252,15 +254,7 @@ export function RenameDialog({ thread, onClose }: { thread: AiThread | null; onC
       <Pressable style={styles.backdrop} onPress={onClose} />
       <View testID="ai-rename" style={styles.dialog}>
         <Text style={styles.sheetTitle}>Rename chat</Text>
-        <TextInput
-          testID="ai-rename.input"
-          style={styles.dialogInput}
-          value={title}
-          onChangeText={setTitle}
-          maxLength={80}
-          autoFocus
-          placeholderTextColor={colors.onSurfaceVariant}
-        />
+        <InputField testID="ai-rename.input" value={title} onChangeText={setTitle} maxLength={80} autoFocus />
         <ButtonPrimary
           testID="ai-rename.save"
           label="Save"
@@ -281,13 +275,6 @@ const makeStyles = (colors: ThemeColors) =>
     searchWrap: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
     listContent: { paddingBottom: 96 },
     divider: { alignItems: 'center', paddingVertical: spacing.sm },
-    row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
-    rowText: { flex: 1 },
-    rowTitle: { ...typography.bodyLg, color: colors.onSurface },
-    rowPreview: { ...typography.bodyMd, color: colors.onSurfaceVariant },
-    rowMeta: { alignItems: 'flex-end', gap: spacing.xs },
-    rowTime: { ...typography.labelSm, color: colors.onSurfaceVariant },
-    rowMode: { ...typography.labelSm, color: colors.primary },
     fab: { position: 'absolute', right: spacing.md, bottom: spacing.xl },
     backdrop: { flex: 1, backgroundColor: colors.backdrop },
     sheet: {
@@ -309,13 +296,5 @@ const makeStyles = (colors: ThemeColors) =>
       borderRadius: radius.lg,
       padding: spacing.lg,
       gap: spacing.md,
-    },
-    dialogInput: {
-      ...typography.bodyLg,
-      color: colors.onSurface,
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.md,
-      paddingHorizontal: spacing.md,
-      minHeight: 44,
     },
   });

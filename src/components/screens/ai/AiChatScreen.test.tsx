@@ -44,7 +44,6 @@ const mockState: {
 jest.mock('@hooks/useJewelAi', () => ({
   useJewelAi: () => ({ enabled: true, availability: 'enabled', models: MODELS, wallet: WALLET, active: mockState.active }),
   useLoadJewelAi: () => undefined,
-  useKeyboardInset: () => 0,
   useAiThread: () => ({ thread: mockState.thread, messages: mockState.messages, loading: false }),
 }));
 
@@ -130,7 +129,7 @@ describe('AiChatScreen', () => {
 
   it('shows the cost before spending, in answers', async () => {
     await renderScreen();
-    expect(screen.getByPlaceholderText('Ask Jewel AI · uses 1 DeepSeek answer')).toBeOnTheScreen();
+    expect(screen.getByTestId('ai-chat.cost')).toHaveTextContent('Each question uses 1 DeepSeek answer');
   });
 
   it('streams the answer in and Stop cancels it', async () => {
@@ -141,7 +140,7 @@ describe('AiChatScreen', () => {
 
     expect(screen.getByText('Hello th')).toBeOnTheScreen();
     expect(screen.getByText('Llama is answering…')).toBeOnTheScreen();
-    await user.press(screen.getByTestId('ai-chat.composer.stop'));
+    await user.press(screen.getByTestId('ai-chat.stop'));
     expect(aiService.cancelActiveAnswer).toHaveBeenCalled();
   });
 
