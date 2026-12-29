@@ -653,6 +653,8 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
+`012_ai_preview_repair.ts` (data only: rewrites chat-list previews whose last message is a Jewel AI
+answer as plain text; new ones are written that way by `updateLastMessagePreview`);
 `011_jewel_ai.ts` (`AiThread`, `AiMessage`, `ChatMessage.AI_MODEL`, see "Jewel AI");
 `010_reaction_target.ts` (rebuilds `MessageReaction` with `TARGET_CREATOR_JID`, see "Reactions");
 `009_group_left.ts` added `Contact.IS_GROUP_LEFT` (see "Leaving a group"). `008_received_media_repair.ts`
