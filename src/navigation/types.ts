@@ -89,14 +89,20 @@ export type RootStackParamList = {
     | { kind: 'video'; key: string; thumbnailKey: string | null }
     | { kind: 'avatar'; jid: string; title: string };
   /** One message (long-press → Forward) or a multi-select; forwarded in
-   * chat order whatever order they're listed in. */
-  ForwardMessage: { messages: ChatMessage[] };
+   * chat order whatever order they're listed in. Or `text`: a Jewel AI
+   * answer from an AI chat, which has no chat message behind it. */
+  ForwardMessage: { messages: ChatMessage[] } | { text: string };
   StarredMessages: undefined;
   ArchivedChats: undefined;
   /** Jewel AI's own chat list (device-only threads). */
   AiThreads: undefined;
   /** A Jewel AI thread; no `threadId` = a new chat, created by its first question. */
-  AiChat: { threadId?: number };
+  AiChat: {
+    threadId?: number;
+    /** Set by ForwardMessageScreen on its way back, as for ChatDetail. */
+    forwardedCount?: number;
+    forwardedAt?: number;
+  };
   /** Jewel AI answers per model, spend order and history. */
   AiWallet: undefined;
   /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
