@@ -5,6 +5,7 @@ import {
   deleteMessagesForMe,
   forwardMessage,
   forwardMessages,
+  forwardText,
   setMessagesStarred,
   subscribeToRoom,
 } from './chatService';
@@ -99,6 +100,24 @@ const recomputeLastMessagePreview = messageRepository.recomputeLastMessagePrevie
 
 describe('bulk message actions', () => {
   beforeEach(() => jest.clearAllMocks());
+
+  describe('forwardText', () => {
+    it('sends the text to each target as a forwarded text message', async () => {
+      await forwardText('A Jewel AI answer', [OTHER, GROUP]);
+
+      const rows = insertOutgoingMessage.mock.calls.map(([row]) => row);
+      expect(rows.map((r) => [r.CHAT_ROOM_JID, r.MSG_TEXT, r.MSG_TYPE, r.IS_FORWARD, r.IS_GROUP_MSG])).toEqual([
+        [OTHER, 'A Jewel AI answer', MSG_TYPE.TEXT, 1, 0],
+        [GROUP, 'A Jewel AI answer', MSG_TYPE.TEXT, 1, 1],
+      ]);
+      expect(enqueueOutgoingMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends nothing for empty text', async () => {
+      await forwardText('  ', [OTHER]);
+      expect(insertOutgoingMessage).not.toHaveBeenCalled();
+    });
+  });
 
   describe('forwardMessages', () => {
     // Selected in tap order: third, first, second.

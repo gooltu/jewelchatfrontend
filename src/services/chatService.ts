@@ -1300,6 +1300,27 @@ export function forwardMessage(message: ChatMessage, targetJids: string[]): Prom
 }
 
 /**
+ * Sends `text` to each target room as a new forwarded text message. For text
+ * that has no chat message behind it, such as a Jewel AI answer from an AI
+ * chat; a chat message goes through forwardMessages.
+ */
+export async function forwardText(text: string, targetJids: string[]): Promise<void> {
+  const myJid = store.getState().auth.jid;
+  if (!myJid || !text.trim()) return;
+  for (const targetJid of targetJids) {
+    const targetContact = await getContactByJid(targetJid);
+    await sendTextMessage({
+      chatRoomJid: targetJid,
+      isGroupMsg: targetContact?.IS_GROUP === 1,
+      text,
+      senderJid: myJid,
+      senderName: null,
+      isForward: true,
+    });
+  }
+}
+
+/**
  * Copies `messages` into each target room as brand-new outgoing rows
  * (IS_FORWARD: 1, no reply context — forwarding drops it, standard chat-app
  * behavior) and sends them through the normal enqueueOutgoingMessage/
@@ -1544,6 +1565,8 @@ export interface SendTextMessageParams {
    * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
    */
   aiModel?: string | null;
+  /** Shown with the "Forwarded" label (forwardText). */
+  isForward?: boolean;
 }
 
 /**
@@ -1572,7 +1595,7 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     MEDIA_CLOUD_THUMBNAIL: null,
     IS_REPLY: params.replyParent ? 1 : 0,
     REPLY_PARENT: params.replyParent ?? null,
-    IS_FORWARD: 0,
+    IS_FORWARD: params.isForward ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,
     MEDIA_DURATION_MS: null,

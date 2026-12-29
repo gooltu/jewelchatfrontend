@@ -2,6 +2,7 @@
 // its text and Stop; an out-of-answers answer offers another model or the
 // game; the header's model button opens "Answer with".
 import 'react-native-gesture-handler/jestSetup';
+import { Share } from 'react-native';
 import { act, render, screen, userEvent } from '@testing-library/react-native';
 import { ThemeProvider } from '@nocturnalflow/design-system';
 import type { RootScreenProps } from '@navigation/types';
@@ -73,6 +74,7 @@ jest.mock('@database/aiThreadRepository', () => ({}));
 jest.mock('@database/messageRepository', () => ({}));
 jest.mock('@services/identityService', () => ({}));
 jest.mock('@services/chatService', () => ({}));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 
 const aiService = jest.requireMock('@services/aiService');
 
@@ -196,5 +198,66 @@ describe('AiChatScreen', () => {
     expect(screen.getByTestId('ai-model-picker')).toBeOnTheScreen();
     await user.press(screen.getByTestId('ai-model-picker.model.deepseek'));
     expect(aiService.setThreadModelChoice).toHaveBeenCalledWith(1, 'deepseek');
+  });
+
+  describe('copy, forward and share', () => {
+    beforeEach(() => {
+      mockState.thread = THREAD;
+      mockState.messages = [
+        msg(1, 'user', 'Write a Diwali wish'),
+        msg(2, 'assistant', 'Happy Diwali!', { MODEL: 'llama' }),
+        msg(3, 'user', 'Another'),
+        msg(4, 'assistant', 'Par', { STATUS: 'streaming' }),
+      ];
+    });
+
+    it('long-press on an answer copies it', async () => {
+      const user = await renderScreen(1);
+      await user.longPress(screen.getByTestId('ai-chat.message.2'));
+      expect(screen.getByTestId('ai-message-actions')).toHaveTextContent(/Jewel AI answer/);
+
+      await user.press(screen.getByTestId('ai-message-actions.copy'));
+      expect(jest.requireMock('expo-clipboard').setStringAsync).toHaveBeenCalledWith('Happy Diwali!');
+      expect(screen.getByTestId('ai-chat.toast.done')).toHaveTextContent(/Copied/);
+      expect(screen.queryByTestId('ai-message-actions')).toBeNull();
+    });
+
+    it('Forward opens the chat picker with the answer text', async () => {
+      const user = await renderScreen(1);
+      await user.longPress(screen.getByTestId('ai-chat.message.2'));
+      await user.press(screen.getByTestId('ai-message-actions.forward'));
+      expect(navigation.navigate).toHaveBeenCalledWith('ForwardMessage', { text: 'Happy Diwali!' });
+    });
+
+    it('Share opens the system share sheet', async () => {
+      const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+      const user = await renderScreen(1);
+      await user.longPress(screen.getByTestId('ai-chat.message.1'));
+      expect(screen.getByTestId('ai-message-actions')).toHaveTextContent(/Your question/);
+      await user.press(screen.getByTestId('ai-message-actions.share'));
+      expect(share).toHaveBeenCalledWith({ message: 'Write a Diwali wish' });
+    });
+
+    it('an answer still coming in has no actions', async () => {
+      mockState.active = { target: { kind: 'thread', threadId: 1, messageId: 4 }, text: 'Partial', model: 'llama' };
+      const user = await renderScreen(1);
+      await user.longPress(screen.getByTestId('ai-chat.message.4'));
+      expect(screen.queryByTestId('ai-message-actions')).toBeNull();
+    });
+
+    it('says where a forward went when the picker returns', async () => {
+      await renderScreen(1);
+      expect(screen.queryByTestId('ai-chat.toast.done')).toBeNull();
+      // ForwardMessageScreen pops back with these merged into the params.
+      await screen.rerender(
+        <ThemeProvider>
+          <AiChatScreen
+            navigation={navigation as unknown as RootScreenProps<'AiChat'>['navigation']}
+            route={{ key: 'AiChat-1', name: 'AiChat', params: { threadId: 1, forwardedCount: 2, forwardedAt: 123 } } as unknown as RootScreenProps<'AiChat'>['route']}
+          />
+        </ThemeProvider>,
+      );
+      expect(screen.getByTestId('ai-chat.toast.done')).toHaveTextContent(/Forwarded to 2 chats/);
+    });
   });
 });

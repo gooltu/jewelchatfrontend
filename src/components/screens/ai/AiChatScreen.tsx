@@ -1,8 +1,9 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MoreVertical, SlidersHorizontal, Wallet } from 'lucide-react-native';
+import { Copy, Forward, MoreVertical, Share2, SlidersHorizontal, Wallet } from 'lucide-react-native';
 import {
   useStyles,
   subTestID,
@@ -15,6 +16,7 @@ import {
   spacing,
   typography,
 } from '@components/design-system';
+import { AiActionSheet } from '@components/shared/ai/AiActionSheet';
 import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
 import { aiAnswerContent } from '@components/shared/ai/AiAnswer';
@@ -23,6 +25,7 @@ import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import * as gameService from '@services/gameService';
 import { tierTag } from '../../../utils/aiFormat';
+import { forwardedToastTitle } from '../../../utils/messageSelection';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import type { AiMessage, AiModelChoice, AiThread } from '@app-types/ai';
 
@@ -53,6 +56,31 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renaming, setRenaming] = useState<AiThread | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Long-press on a question or a finished answer: Copy, Forward, Share.
+  const [actionsFor, setActionsFor] = useState<AiMessage | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const { forwardedCount, forwardedAt } = route.params ?? {};
+  const [shownForwardAt, setShownForwardAt] = useState(forwardedAt);
+  if (forwardedAt !== shownForwardAt) {
+    // Back from ForwardMessageScreen: "Forwarded to N chats" (as ChatDetailScreen).
+    setShownForwardAt(forwardedAt);
+    if (forwardedAt && forwardedCount) setDone(forwardedToastTitle(forwardedCount));
+  }
+
+  const copyMessage = async (m: AiMessage) => {
+    setActionsFor(null);
+    await Clipboard.setStringAsync(m.TEXT);
+    setDone('Copied');
+  };
+  const forwardMessage = (m: AiMessage) => {
+    setActionsFor(null);
+    navigation.navigate('ForwardMessage', { text: m.TEXT });
+  };
+  // The system share sheet: WhatsApp, mail, notes and any other app.
+  const shareMessage = (m: AiMessage) => {
+    setActionsFor(null);
+    void Share.share({ message: m.TEXT });
+  };
 
   const choice: AiModelChoice = thread?.MODEL_CHOICE ?? newChatChoice;
   const nextModel = aiService.modelForChoice(wallet, choice);
@@ -153,6 +181,7 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
             liveModel={answeringHere ? (active?.model ?? null) : null}
             onRetry={(override) => void retry(item, override)}
             onWinMore={openGameTab}
+            onLongPress={() => setActionsFor(item)}
             wallet={wallet}
             models={models}
           />
@@ -162,6 +191,11 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
       {notice ? (
         <View style={styles.toastWrap}>
           <Toast testID="ai-chat.notice" variant="warning" title={notice} onDismiss={() => setNotice(null)} />
+        </View>
+      ) : null}
+      {done ? (
+        <View style={styles.toastWrap}>
+          <Toast testID="ai-chat.toast.done" variant="success" title={done} onDismiss={() => setDone(null)} />
         </View>
       ) : null}
 
@@ -222,6 +256,21 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
         }}
       />
       <RenameDialog thread={renaming} onClose={() => setRenaming(null)} />
+      <AiActionSheet
+        visible={!!actionsFor}
+        testID="ai-message-actions"
+        title={actionsFor?.ROLE === 'user' ? 'Your question' : 'Jewel AI answer'}
+        onClose={() => setActionsFor(null)}
+        items={
+          actionsFor
+            ? [
+                { key: 'copy', label: 'Copy', Icon: Copy, onPress: () => void copyMessage(actionsFor) },
+                { key: 'forward', label: 'Forward to a chat', Icon: Forward, onPress: () => forwardMessage(actionsFor) },
+                { key: 'share', label: 'Share to another app', Icon: Share2, onPress: () => shareMessage(actionsFor) },
+              ]
+            : []
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -232,6 +281,7 @@ function AiMessageRow({
   liveModel,
   onRetry,
   onWinMore,
+  onLongPress,
   wallet,
   models,
 }: {
@@ -241,6 +291,8 @@ function AiMessageRow({
   liveModel: string | null;
   onRetry: (override?: AiModelChoice) => void;
   onWinMore: () => void;
+  /** Opens Copy/Forward/Share; only a question or a finished answer has it. */
+  onLongPress: () => void;
   wallet: ReturnType<typeof useJewelAi>['wallet'];
   models: ReturnType<typeof useJewelAi>['models'];
 }) {
@@ -251,7 +303,13 @@ function AiMessageRow({
   if (message.ROLE === 'user') {
     return (
       <View style={styles.row}>
-        <MessageBubble testID={testID} direction="outgoing" content={{ kind: 'text', text: message.TEXT }} timestamp={time} />
+        <MessageBubble
+          testID={testID}
+          direction="outgoing"
+          content={{ kind: 'text', text: message.TEXT }}
+          timestamp={time}
+          onLongPress={onLongPress}
+        />
       </View>
     );
   }
@@ -308,8 +366,11 @@ function AiMessageRow({
         <MessageBubble
           testID={testID}
           direction="incoming"
-          content={aiAnswerContent(message.TEXT, { selectable: true })}
+          // Not selectable: on Android selectable text takes the long-press,
+          // which here opens Copy/Forward/Share (Copy takes the whole answer).
+          content={aiAnswerContent(message.TEXT)}
           timestamp={time}
+          onLongPress={onLongPress}
         />
       ) : null}
       <Text testID={subTestID(testID, 'model')} style={styles.caption}>

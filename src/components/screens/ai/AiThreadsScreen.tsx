@@ -1,10 +1,9 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Edit3, Pencil, Pin, PinOff, Search, Sparkles, Trash2, Wallet } from 'lucide-react-native';
 import {
   useStyles,
-  useThemeColors,
   subTestID,
   type ThemeColors,
   ButtonPrimary,
@@ -19,6 +18,7 @@ import {
   states,
   typography,
 } from '@components/design-system';
+import { AiActionSheet } from '@components/shared/ai/AiActionSheet';
 import { useAiThreads, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import { formatThreadTime, threadSection, type ThreadSection } from '../../../utils/aiFormat';
@@ -207,37 +207,20 @@ export function ThreadActionsSheet({
   onTogglePin: (t: AiThread) => void;
   onDelete: (t: AiThread) => void;
 }) {
-  const styles = useStyles(makeStyles);
-  const colors = useThemeColors();
-  const insets = useSafeAreaInsets();
   if (!thread) return null;
   const pinned = thread.IS_PINNED === 1;
-  const items = [
-    { key: 'rename', label: 'Rename', Icon: Pencil, color: colors.onSurface, onPress: () => onRename(thread) },
-    { key: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', Icon: pinned ? PinOff : Pin, color: colors.onSurface, onPress: () => onTogglePin(thread) },
-    { key: 'delete', label: 'Delete chat', Icon: Trash2, color: colors.error, onPress: () => onDelete(thread) },
-  ];
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable testID="ai-thread-actions.backdrop" style={styles.backdrop} onPress={onClose} />
-      <View testID="ai-thread-actions" style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
-        <View style={styles.handle} />
-        <Text style={styles.sheetTitle} numberOfLines={1}>
-          {thread.TITLE}
-        </Text>
-        {items.map(({ key, label, Icon, color, onPress }) => (
-          <Pressable
-            key={key}
-            testID={`ai-thread-actions.${key}`}
-            onPress={onPress}
-            style={({ pressed }) => [styles.sheetRow, pressed && { opacity: states.pressedOpacity }]}
-          >
-            <Icon size={20} color={color} />
-            <Text style={[typography.bodyLg, { color }]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </Modal>
+    <AiActionSheet
+      visible
+      testID="ai-thread-actions"
+      title={thread.TITLE}
+      onClose={onClose}
+      items={[
+        { key: 'rename', label: 'Rename', Icon: Pencil, onPress: () => onRename(thread) },
+        { key: pinned ? 'unpin' : 'pin', label: pinned ? 'Unpin' : 'Pin', Icon: pinned ? PinOff : Pin, onPress: () => onTogglePin(thread) },
+        { key: 'delete', label: 'Delete chat', Icon: Trash2, destructive: true, onPress: () => onDelete(thread) },
+      ]}
+    />
   );
 }
 
@@ -278,16 +261,7 @@ const makeStyles = (colors: ThemeColors) =>
     divider: { alignItems: 'center', paddingVertical: spacing.sm },
     fab: { position: 'absolute', right: spacing.md, bottom: spacing.xl },
     backdrop: { flex: 1, backgroundColor: colors.backdrop },
-    sheet: {
-      backgroundColor: colors.surfaceContainerHigh,
-      borderTopLeftRadius: radius.xl,
-      borderTopRightRadius: radius.xl,
-      paddingTop: spacing.sm,
-      paddingHorizontal: spacing.lg,
-    },
-    handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: colors.outline, marginVertical: spacing.sm },
     sheetTitle: { ...typography.labelLg, color: colors.onSurface, marginBottom: spacing.sm },
-    sheetRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
     dialog: {
       position: 'absolute',
       left: spacing.lg,

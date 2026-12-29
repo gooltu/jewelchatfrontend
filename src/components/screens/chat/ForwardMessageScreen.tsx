@@ -7,9 +7,9 @@ import { useConversations } from '@hooks/useConversations';
 import * as chatService from '@services/chatService';
 import type { RootScreenProps, AppStackOptions, RootStackParamList } from '@navigation/types';
 
-/** Pushed from ChatDetailScreen's selection bar (one message or several). Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
+/** Pushed from ChatDetailScreen's selection bar (one message or several), or with `text` from a Jewel AI answer (AiChatScreen). Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
 export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'ForwardMessage'>) {
-  const { messages } = route.params;
+  const params = route.params;
   const styles = useStyles(makeStyles);
   const { conversations, loading } = useConversations();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -21,18 +21,26 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
     if (selected.size === 0 || submitting) return;
     setSubmitting(true);
     try {
-      await chatService.forwardMessages(messages, Array.from(selected));
+      const targets = Array.from(selected);
+      if ('text' in params) await chatService.forwardText(params.text, targets);
+      else await chatService.forwardMessages(params.messages, targets);
       // Back to the chat this was opened from, telling it how many chats the
       // messages went to so it can show the "Forwarded to N chats" toast.
       const { routes } = navigation.getState();
       const source = routes[routes.length - 2];
-      if (source?.name === 'ChatDetail') {
+      const forwarded = { forwardedCount: selected.size, forwardedAt: Date.now() };
+      if (source?.name === 'AiChat') {
+        navigation.popTo(
+          'AiChat',
+          { ...(source.params as RootStackParamList['AiChat']), ...forwarded },
+          { merge: true },
+        );
+      } else if (source?.name === 'ChatDetail') {
         navigation.popTo(
           'ChatDetail',
           {
             ...(source.params as RootStackParamList['ChatDetail']),
-            forwardedCount: selected.size,
-            forwardedAt: Date.now(),
+            ...forwarded,
           },
           { merge: true },
         );
