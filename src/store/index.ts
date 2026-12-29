@@ -34,9 +34,17 @@ import themeReducer from './slices/themeSlice';
 import userAchievementsReducer from './slices/userAchievementsSlice';
 import userFactoryReducer from './slices/userFactorySlice';
 
+// Jewel AI: only what the server last said about availability and models
+// (see the note in persistConfig below). Re-read on every launch anyway.
+const aiPersistConfig = {
+  key: 'ai',
+  storage: AsyncStorage,
+  whitelist: ['availability', 'models'],
+};
+
 const rootReducer = combineReducers({
   achievements: achievementsReducer,
-  ai: aiReducer,
+  ai: persistReducer(aiPersistConfig, aiReducer),
   auth: authReducer,
   chat: chatReducer,
   children: childrenReducer,
@@ -134,9 +142,11 @@ const persistConfig = {
   //    asked again on every contact-picker visit.
   //  - `mediaVisibility` holds the user's "save received media to the
   //    gallery" choice, a setting that must survive relaunch.
-  //  - `ai` (Jewel AI catalog, wallet, the answer in flight) is NOT
-  //    persisted: the catalog and wallet are re-read from the server, AI
-  //    threads live in SQLite, and an answer never survives a relaunch.
+  //  - `ai` is persisted only in part, through its own nested config
+  //    (aiPersistConfig): `availability` and `models`, so the Chats tab's
+  //    Jewel AI row and model names show at once on launch instead of after
+  //    the first /ai/models. The wallet and the answer in flight are not:
+  //    the wallet is re-read, and an answer never survives a relaunch.
   //  - `reactions` is the outbox of our own reaction changes not yet sent
   //    (the reactions themselves are in SQLite). Persisted like `roster`'s
   //    pendingChanges, so a reaction made offline isn't lost to an app kill.

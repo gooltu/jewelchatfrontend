@@ -1,4 +1,4 @@
-import { render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { render, screen, userEvent } from '@testing-library/react-native';
 import { ThemeProvider } from '@nocturnalflow/design-system';
 import { JewelAiChatRow, resetJewelAiChatRowForTests } from './JewelAiChatRow';
 
@@ -12,7 +12,6 @@ jest.mock('@hooks/useJewelAi', () => ({
   useAiThreads: () => ({ threads: [], loading: false }),
 }));
 jest.mock('@services/aiService', () => ({ JEWEL_AI_NAME: 'Jewel AI', refreshAiCatalog: jest.fn(async () => undefined) }));
-jest.mock('@services/chatService', () => ({ whenChatSynced: jest.fn(async () => undefined) }));
 
 const aiService = jest.requireMock('@services/aiService');
 
@@ -30,11 +29,17 @@ function renderRow(query = '', onPress = jest.fn()) {
 }
 
 describe('JewelAiChatRow', () => {
-  it('is hidden while Jewel AI is off, and reads the catalog after the chat sync', async () => {
+  it('is hidden while Jewel AI is off', async () => {
     mockAi.enabled = false;
     await renderRow();
     expect(screen.queryByTestId('chat-list.row.jewel-ai')).toBeNull();
-    await waitFor(() => expect(aiService.refreshAiCatalog).toHaveBeenCalledTimes(1));
+  });
+
+  it('reads the catalog straight away, once per launch, without waiting for the chat sync', async () => {
+    await renderRow();
+    expect(aiService.refreshAiCatalog).toHaveBeenCalledTimes(1);
+    await renderRow();
+    expect(aiService.refreshAiCatalog).toHaveBeenCalledTimes(1);
   });
 
   it('opens the AI chats when on', async () => {

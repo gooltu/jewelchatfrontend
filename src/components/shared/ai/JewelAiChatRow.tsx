@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { ChatListItem } from '@components/design-system';
 import { useAiThreads, useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
-import { whenChatSynced } from '@services/chatService';
 import { formatThreadTime } from '../../../utils/aiFormat';
 import { aiAnswerPreview } from './AiAnswer';
 
@@ -11,9 +10,11 @@ let catalogRequested = false;
 /**
  * The pinned "Jewel AI" row at the top of Chats (canvas screen 1). Not a
  * Contact row: AI threads live in their own tables and never touch XMPP.
- * Shown only once the server's /ai/models answered (hidden while Jewel AI
- * is off, `ai_disabled`). The catalog is read once per launch, after the
- * chat sync, so it never delays chat work.
+ * Shown while the server's last /ai/models answer said Jewel AI is on
+ * (hidden while it's off, `ai_disabled`). That answer is kept between
+ * launches, so the row is there at once; the catalog is re-read once per
+ * launch, straight away rather than after the chat sync (which can take up
+ * to 20 s), so a first launch shows the row as soon as the server answers.
  */
 export function JewelAiChatRow({ onPress, query }: { onPress: () => void; query: string }) {
   const { enabled } = useJewelAi();
@@ -22,7 +23,7 @@ export function JewelAiChatRow({ onPress, query }: { onPress: () => void; query:
   useEffect(() => {
     if (catalogRequested) return;
     catalogRequested = true;
-    void whenChatSynced().then(() => aiService.refreshAiCatalog());
+    void aiService.refreshAiCatalog();
   }, []);
 
   const q = query.trim().toLowerCase();

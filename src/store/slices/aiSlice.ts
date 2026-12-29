@@ -2,12 +2,15 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import type { AiModel, AiModelBalance, AiWallet } from '../../types/ai';
 
 /**
- * Jewel AI UI state (services/aiService.ts is its only writer). Not
- * persisted: the catalog and wallet are re-read from the server, threads
- * live in SQLite, and an answer in flight never survives a relaunch.
+ * Jewel AI UI state (services/aiService.ts is its only writer). Only
+ * `availability` and `models` are persisted (store/index.ts), so the Jewel AI
+ * row shows at once on launch; both are re-read from the server every
+ * launch. The wallet is re-read too, threads live in SQLite, and an answer in
+ * flight never survives a relaunch.
  *
  * - `availability`: `disabled` when the server answers `ai_disabled` (the
- *   Jewel AI entry is then hidden); `unknown` until the first /ai/models.
+ *   Jewel AI entry is then hidden); `unknown` until the first /ai/models
+ *   ever, after that the last answer until the next one.
  * - `active`: the one answer being made, app-wide (the server allows one per
  *   user). `text` grows with each streamed delta.
  * - `threadsVersion`: bumped on every thread/message write, so hooks reading
