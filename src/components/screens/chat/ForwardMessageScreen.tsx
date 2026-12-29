@@ -7,7 +7,7 @@ import { useConversations } from '@hooks/useConversations';
 import * as chatService from '@services/chatService';
 import type { RootScreenProps, AppStackOptions, RootStackParamList } from '@navigation/types';
 
-/** Pushed from ChatDetailScreen's selection bar (one message or several), or with `text` from a Jewel AI answer (AiChatScreen). Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
+/** Pushed from ChatDetailScreen's selection bar (one message or several), or with `texts` from a Jewel AI chat's selection (AiChatScreen). Multi-select target picker — reuses the same conversation list ChatListScreen renders, so groups are selectable too. */
 export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'ForwardMessage'>) {
   const params = route.params;
   const styles = useStyles(makeStyles);
@@ -22,7 +22,7 @@ export function ForwardMessageScreen({ navigation, route }: RootScreenProps<'For
     setSubmitting(true);
     try {
       const targets = Array.from(selected);
-      if ('text' in params) await chatService.forwardText(params.text, targets);
+      if ('texts' in params) await chatService.forwardTexts(params.texts, targets);
       else await chatService.forwardMessages(params.messages, targets);
       // Back to the chat this was opened from, telling it how many chats the
       // messages went to so it can show the "Forwarded to N chats" toast.

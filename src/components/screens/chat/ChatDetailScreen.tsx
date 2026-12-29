@@ -100,7 +100,7 @@ import {
   PrivateAskSheet,
 } from '@components/shared/ai/ChatAiPanels';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
-import { aiAnswerContent } from '@components/shared/ai/AiAnswer';
+import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
 import { useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import type { AiContextLine } from '@app-types/ai';
@@ -561,7 +561,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   };
 
   const handleCopySelected = async () => {
-    await Clipboard.setStringAsync(selectionCopyText(selectedMessages));
+    await Clipboard.setStringAsync(selectionCopyText(selectedMessages, aiAnswerPlainText));
     clearSelection();
   };
 
@@ -1160,7 +1160,10 @@ function MessageBubbleRow({
   // A Jewel AI answer in a group (posted by the asker's phone, marked
   // <jewelai/>) reads as Jewel AI's, on the incoming side, for everyone
   // including the asker.
-  const isAiAnswer = !!message.AI_MODEL && message.MSG_TYPE === MSG_TYPE.TEXT;
+  // A forwarded Jewel AI answer keeps the model too (forwardTexts), so it
+  // draws the same rich way, but it's the forwarder's own message.
+  const isAiText = !!message.AI_MODEL && message.MSG_TYPE === MSG_TYPE.TEXT;
+  const isAiAnswer = isAiText && !message.IS_FORWARD;
   const isMine = message.CREATOR_JID === myJid;
   const direction = isMine && !isAiAnswer ? 'outgoing' : 'incoming';
   const status = deriveMessageStatus(message);
@@ -1305,7 +1308,7 @@ function MessageBubbleRow({
   const isEmojiSticker =
     message.MSG_TYPE === MSG_TYPE.TEXT &&
     !message.IS_REPLY &&
-    !isAiAnswer &&
+    !isAiText &&
     isSingleEmoji(message.MSG_TEXT);
   const openMedia =
     selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
@@ -1465,7 +1468,7 @@ function MessageBubbleRow({
                               progress: voicePlayback.progress,
                               onTogglePlay: toggleVoice,
                             }
-                          : isAiAnswer
+                          : isAiText
                             ? aiAnswerContent(message.MSG_TEXT ?? '')
                             : {
                               kind: 'text',
@@ -1529,7 +1532,7 @@ function MessageBubbleRow({
           ) : null}
         </View>
       </View>
-      {isAiAnswer ? (
+      {isAiText ? (
         <Text testID={subTestID(testID, 'ai-model')} style={styles.aiCaption}>
           {`${aiService.modelName(message.AI_MODEL)} · AI answers can be wrong`}
         </Text>

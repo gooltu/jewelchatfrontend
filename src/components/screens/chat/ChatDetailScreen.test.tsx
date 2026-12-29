@@ -80,7 +80,15 @@ const replyToDeleted = msg({ _ID: 14, CREATOR_JID: ME, IS_REPLY: 1, REPLY_PARENT
 
 // Newest first, as useMessages returns them. `older` is only in "SQLite":
 // loadThrough pages it in.
-const mockLoaded = [replyToDeleted, replyToOlder, replyToPhoto, video, photo];
+// A Jewel AI answer forwarded from an AI chat: Markdown, with its model.
+const forwardedAnswer = msg({
+  _ID: 15,
+  CREATOR_JID: ME,
+  IS_FORWARD: 1,
+  AI_MODEL: 'deepseek',
+  MSG_TEXT: '### Cities\n\n| City | People |\n| --- | --- |\n| Mumbai | 21 |',
+});
+const mockLoaded = [forwardedAnswer, replyToDeleted, replyToOlder, replyToPhoto, video, photo];
 const mockInDb = [...mockLoaded, older];
 const mockLoadThrough = jest.fn();
 
@@ -321,5 +329,18 @@ describe('ChatDetailScreen reply quotes', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('ChatDetailScreen forwarded Jewel AI answer', () => {
+  it('draws the Markdown rich, as the forwarder\'s own message', async () => {
+    await renderScreen();
+    const bubble = screen.getByTestId(bubbleID(forwardedAnswer));
+    expect(bubble).toHaveTextContent(/Cities/);
+    expect(bubble).toHaveTextContent(/Mumbai/);
+    expect(bubble).not.toHaveTextContent(/###|\| Mumbai \|/);
+    expect(screen.getByTestId(`${bubbleID(forwardedAnswer)}.ai-model`)).toHaveTextContent('deepseek · AI answers can be wrong');
+    // Our own message: no "Jewel AI · asked by" sender line.
+    expect(screen.queryByText(/asked by/)).toBeNull();
   });
 });

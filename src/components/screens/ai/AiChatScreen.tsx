@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Alert, Keyboard, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Copy, Forward, MoreVertical, Share2, SlidersHorizontal, Wallet } from 'lucide-react-native';
+import { Circle, CircleCheck, MoreVertical, SlidersHorizontal, Wallet } from 'lucide-react-native';
 import {
   useStyles,
   subTestID,
@@ -16,10 +16,10 @@ import {
   spacing,
   typography,
 } from '@components/design-system';
-import { AiActionSheet } from '@components/shared/ai/AiActionSheet';
+import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
-import { aiAnswerContent } from '@components/shared/ai/AiAnswer';
+import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
 import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
 import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
@@ -56,8 +56,6 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renaming, setRenaming] = useState<AiThread | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Long-press on a question or a finished answer: Copy, Forward, Share.
-  const [actionsFor, setActionsFor] = useState<AiMessage | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const { forwardedCount, forwardedAt } = route.params ?? {};
   const [shownForwardAt, setShownForwardAt] = useState(forwardedAt);
@@ -67,19 +65,58 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
     if (forwardedAt && forwardedCount) setDone(forwardedToastTitle(forwardedCount));
   }
 
-  const copyMessage = async (m: AiMessage) => {
-    setActionsFor(null);
-    await Clipboard.setStringAsync(m.TEXT);
-    setDone('Copied');
+  // Selection mode, as in ChatDetailScreen: a long-press on a question or a
+  // finished answer selects it, taps add or remove more, and
+  // MessageSelectionBar stands in for the header with Copy, Forward, Share.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
+  // In chat order (oldest first), from the loaded rows, so a message that
+  // goes away drops out and the mode ends when none are left.
+  const selectedMessages = useMemo(
+    () => (selectedIds.size > 0 ? messages.filter((m) => selectedIds.has(m._ID) && isSelectable(m)) : []),
+    [messages, selectedIds],
+  );
+  const selecting = selectedMessages.length > 0;
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  const toggleSelected = useCallback((m: AiMessage) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(m._ID)) next.delete(m._ID);
+      else next.add(m._ID);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (selecting) Keyboard.dismiss();
+  }, [selecting]);
+  // Back while selecting only leaves selection mode.
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (event) => {
+        if (!selecting) return;
+        event.preventDefault();
+        setSelectedIds(new Set());
+      }),
+    [navigation, selecting],
+  );
+
+  const copySelected = async () => {
+    await Clipboard.setStringAsync(selectionText(selectedMessages));
+    clearSelection();
   };
-  const forwardMessage = (m: AiMessage) => {
-    setActionsFor(null);
-    navigation.navigate('ForwardMessage', { text: m.TEXT });
+  const forwardSelected = () => {
+    navigation.navigate('ForwardMessage', {
+      texts: selectedMessages.map((m) => ({
+        text: m.TEXT,
+        // An answer keeps its model, so it draws rich where it lands.
+        aiModel: m.ROLE === 'assistant' ? (m.MODEL ?? 'auto') : null,
+      })),
+    });
+    clearSelection();
   };
   // The system share sheet: WhatsApp, mail, notes and any other app.
-  const shareMessage = (m: AiMessage) => {
-    setActionsFor(null);
-    void Share.share({ message: m.TEXT });
+  const shareSelected = () => {
+    void Share.share({ message: selectionText(selectedMessages) });
+    clearSelection();
   };
 
   const choice: AiModelChoice = thread?.MODEL_CHOICE ?? newChatChoice;
@@ -100,6 +137,8 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
         ? `Auto${nextModel ? ` · ${aiService.modelName(nextModel, models)}` : ''} · ${left} left`
         : `${aiService.modelName(choice, models)} · ${left} left`;
     const options: AppStackOptions = {
+      // MessageSelectionBar replaces the header while selecting.
+      headerShown: !selecting,
       title: thread?.TITLE ?? 'New chat',
       headerProps: {
         subtitle: wallet ? subtitle : aiService.JEWEL_AI_NAME,
@@ -112,7 +151,7 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
       },
     };
     navigation.setOptions(options);
-  }, [navigation, thread, choice, nextModel, left, wallet, models]);
+  }, [navigation, thread, choice, nextModel, left, wallet, models, selecting]);
 
   const pick = (next: AiModelChoice) => {
     setPickerOpen(false);
@@ -156,6 +195,17 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
+      {selecting ? (
+        <MessageSelectionBar
+          testID="ai-chat.selection"
+          count={selectedMessages.length}
+          canCopy
+          onCancel={clearSelection}
+          onCopy={() => void copySelected()}
+          onForward={forwardSelected}
+          onShare={shareSelected}
+        />
+      ) : null}
       <Animated.FlatList
         testID="ai-chat.messages"
         style={[styles.list, listAnimatedStyle]}
@@ -163,6 +213,7 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
         data={rows}
         inverted
         keyExtractor={(m) => String(m._ID)}
+        extraData={selectedIds}
         ListFooterComponent={
           <Text testID="ai-chat.disclaimer" style={styles.disclaimer}>
             AI answers can be wrong. Check important facts.
@@ -181,7 +232,9 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
             liveModel={answeringHere ? (active?.model ?? null) : null}
             onRetry={(override) => void retry(item, override)}
             onWinMore={openGameTab}
-            onLongPress={() => setActionsFor(item)}
+            selectionMode={selecting}
+            selected={selectedIds.has(item._ID)}
+            onToggleSelected={isSelectable(item) ? () => toggleSelected(item) : undefined}
             wallet={wallet}
             models={models}
           />
@@ -256,21 +309,6 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
         }}
       />
       <RenameDialog thread={renaming} onClose={() => setRenaming(null)} />
-      <AiActionSheet
-        visible={!!actionsFor}
-        testID="ai-message-actions"
-        title={actionsFor?.ROLE === 'user' ? 'Your question' : 'Jewel AI answer'}
-        onClose={() => setActionsFor(null)}
-        items={
-          actionsFor
-            ? [
-                { key: 'copy', label: 'Copy', Icon: Copy, onPress: () => void copyMessage(actionsFor) },
-                { key: 'forward', label: 'Forward to a chat', Icon: Forward, onPress: () => forwardMessage(actionsFor) },
-                { key: 'share', label: 'Share to another app', Icon: Share2, onPress: () => shareMessage(actionsFor) },
-              ]
-            : []
-        }
-      />
     </SafeAreaView>
   );
 }
@@ -281,7 +319,9 @@ function AiMessageRow({
   liveModel,
   onRetry,
   onWinMore,
-  onLongPress,
+  selectionMode,
+  selected,
+  onToggleSelected,
   wallet,
   models,
 }: {
@@ -291,8 +331,11 @@ function AiMessageRow({
   liveModel: string | null;
   onRetry: (override?: AiModelChoice) => void;
   onWinMore: () => void;
-  /** Opens Copy/Forward/Share; only a question or a finished answer has it. */
-  onLongPress: () => void;
+  selectionMode: boolean;
+  selected: boolean;
+  /** Set for a question or a finished answer (isSelectable): its long-press
+   * selects it, and while selecting a tap anywhere on the row toggles it. */
+  onToggleSelected?: () => void;
   wallet: ReturnType<typeof useJewelAi>['wallet'];
   models: ReturnType<typeof useJewelAi>['models'];
 }) {
@@ -302,15 +345,15 @@ function AiMessageRow({
 
   if (message.ROLE === 'user') {
     return (
-      <View style={styles.row}>
+      <SelectableRow testID={testID} selectionMode={selectionMode} selected={selected} onToggle={onToggleSelected}>
         <MessageBubble
           testID={testID}
           direction="outgoing"
           content={{ kind: 'text', text: message.TEXT }}
           timestamp={time}
-          onLongPress={onLongPress}
+          onLongPress={onToggleSelected}
         />
-      </View>
+      </SelectableRow>
     );
   }
 
@@ -361,21 +404,87 @@ function AiMessageRow({
       ? 'Stopped'
       : `${aiService.modelName(message.MODEL, models)} · ${message.MODEL_CHOICE === 'auto' ? 'Auto' : tierTag(model)}`;
   return (
-    <View style={styles.row}>
+    <SelectableRow testID={testID} selectionMode={selectionMode} selected={selected} onToggle={onToggleSelected}>
       {message.TEXT ? (
         <MessageBubble
           testID={testID}
           direction="incoming"
-          // Not selectable: on Android selectable text takes the long-press,
-          // which here opens Copy/Forward/Share (Copy takes the whole answer).
+          // Not selectable text: on Android that takes the long-press, which
+          // here selects the message (Copy takes the whole answer).
           content={aiAnswerContent(message.TEXT)}
           timestamp={time}
-          onLongPress={onLongPress}
+          onLongPress={onToggleSelected}
         />
       ) : null}
       <Text testID={subTestID(testID, 'model')} style={styles.caption}>
         {caption}
       </Text>
+    </SelectableRow>
+  );
+}
+
+/** A question, or an answer that finished or was stopped with some text. */
+function isSelectable(m: AiMessage): boolean {
+  if (!m.TEXT.trim()) return false;
+  return m.ROLE === 'user' || m.STATUS === 'done' || m.STATUS === 'cancelled';
+}
+
+/** What Copy and Share take: the selection in chat order, answers as plain
+ * text (they're Markdown), a blank line between messages. */
+function selectionText(messages: readonly AiMessage[]): string {
+  return messages.map((m) => (m.ROLE === 'assistant' ? aiAnswerPlainText(m.TEXT) : m.TEXT)).join('\n\n');
+}
+
+/**
+ * The row's selected look, as ChatDetailScreen's message row draws it:
+ * tinted to the screen edges with a check on the left, and one pressable
+ * over the whole row while selecting, so a tap anywhere toggles it.
+ */
+function SelectableRow({
+  testID,
+  selectionMode,
+  selected,
+  onToggle,
+  children,
+}: {
+  testID: string;
+  selectionMode: boolean;
+  selected: boolean;
+  onToggle?: () => void;
+  children: React.ReactNode;
+}) {
+  const styles = useStyles(makeStyles);
+  const selectable = selectionMode && !!onToggle;
+  return (
+    <View
+      testID={subTestID(testID, 'row')}
+      style={[styles.row, selectable && styles.selectableRow, selectable && selected && styles.selectedRow]}
+    >
+      {selectable ? (
+        <View
+          testID={subTestID(testID, selected ? 'selected' : 'unselected')}
+          collapsable={false}
+          style={styles.selectionIndicator}
+          pointerEvents="none"
+        >
+          {selected ? (
+            <CircleCheck size={20} color={styles.selectionCheck.color} fill={styles.selectionCheck.backgroundColor} />
+          ) : (
+            <Circle size={20} color={styles.selectionCircle.color} />
+          )}
+        </View>
+      ) : null}
+      {children}
+      {selectable ? (
+        <Pressable
+          testID={subTestID(testID, 'select-toggle')}
+          style={StyleSheet.absoluteFill}
+          onPress={onToggle}
+          onLongPress={onToggle}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: selected }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -386,6 +495,22 @@ const makeStyles = (colors: ThemeColors) =>
     list: { flex: 1 },
     listContent: { paddingHorizontal: spacing.gutterChat, paddingVertical: spacing.sm, flexGrow: 1 },
     row: { marginVertical: spacing.xs, alignSelf: 'stretch' },
+    // Same selected look as ChatDetailScreen's rows.
+    selectableRow: {
+      marginHorizontal: -spacing.gutterChat,
+      paddingRight: spacing.gutterChat,
+      paddingLeft: spacing.gutterChat + 28,
+    },
+    selectedRow: { backgroundColor: colors.surfaceContainerHighest },
+    selectionIndicator: {
+      position: 'absolute',
+      left: spacing.gutterChat,
+      top: 0,
+      bottom: 0,
+      justifyContent: 'center',
+    },
+    selectionCheck: { color: colors.onPrimary, backgroundColor: colors.primary },
+    selectionCircle: { color: colors.outline },
     caption: { ...typography.labelSm, color: colors.onSurfaceVariant, marginTop: spacing.xs, marginLeft: spacing.sm },
     failedText: { ...typography.bodyMd, color: colors.error, marginBottom: spacing.xs },
     disclaimer: { ...typography.labelSm, color: colors.onSurfaceVariant, textAlign: 'center', marginVertical: spacing.md },

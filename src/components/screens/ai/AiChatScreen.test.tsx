@@ -79,6 +79,7 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }
 const aiService = jest.requireMock('@services/aiService');
 
 const navigation = {
+  addListener: jest.fn(() => () => undefined),
   navigate: jest.fn(),
   setOptions: jest.fn(),
   setParams: jest.fn(),
@@ -200,49 +201,83 @@ describe('AiChatScreen', () => {
     expect(aiService.setThreadModelChoice).toHaveBeenCalledWith(1, 'deepseek');
   });
 
-  describe('copy, forward and share', () => {
+  describe('selecting messages: copy, forward and share', () => {
     beforeEach(() => {
       mockState.thread = THREAD;
       mockState.messages = [
-        msg(1, 'user', 'Write a Diwali wish'),
-        msg(2, 'assistant', 'Happy Diwali!', { MODEL: 'llama' }),
+        msg(1, 'user', 'Show a table'),
+        msg(2, 'assistant', '### Cities\n\n| City | People |\n| --- | --- |\n| Mumbai | 21 |', { MODEL: 'deepseek' }),
         msg(3, 'user', 'Another'),
         msg(4, 'assistant', 'Par', { STATUS: 'streaming' }),
       ];
     });
 
-    it('long-press on an answer copies it', async () => {
-      const user = await renderScreen(1);
-      await user.longPress(screen.getByTestId('ai-chat.message.2'));
-      expect(screen.getByTestId('ai-message-actions')).toHaveTextContent(/Jewel AI answer/);
+    /** The header options the screen last set. */
+    function lastOptions() {
+      const calls = navigation.setOptions.mock.calls;
+      return calls[calls.length - 1][0];
+    }
 
-      await user.press(screen.getByTestId('ai-message-actions.copy'));
-      expect(jest.requireMock('expo-clipboard').setStringAsync).toHaveBeenCalledWith('Happy Diwali!');
-      expect(screen.getByTestId('ai-chat.toast.done')).toHaveTextContent(/Copied/);
-      expect(screen.queryByTestId('ai-message-actions')).toBeNull();
+    it('long-press selects, taps add more, and the bar stands in for the header', async () => {
+      const user = await renderScreen(1);
+      expect(screen.queryByTestId('ai-chat.selection')).toBeNull();
+
+      await user.longPress(screen.getByTestId('ai-chat.message.2'));
+      expect(screen.getByTestId('ai-chat.selection.count')).toHaveTextContent('1');
+      expect(screen.getByTestId('ai-chat.message.2.selected')).toBeOnTheScreen();
+      expect(lastOptions().headerShown).toBe(false);
+      // Same bar as a chat, without Star and Delete; Share added.
+      expect(screen.queryByTestId('ai-chat.selection.star')).toBeNull();
+      expect(screen.queryByTestId('ai-chat.selection.delete')).toBeNull();
+      expect(screen.getByTestId('ai-chat.selection.share')).toBeOnTheScreen();
+
+      await user.press(screen.getByTestId('ai-chat.message.1.select-toggle'));
+      expect(screen.getByTestId('ai-chat.selection.count')).toHaveTextContent('2');
+
+      await user.press(screen.getByTestId('ai-chat.message.2.select-toggle'));
+      await user.press(screen.getByTestId('ai-chat.message.1.select-toggle'));
+      expect(screen.queryByTestId('ai-chat.selection')).toBeNull();
     });
 
-    it('Forward opens the chat picker with the answer text', async () => {
+    it('Copy takes the selection in chat order, the answer as plain text', async () => {
       const user = await renderScreen(1);
       await user.longPress(screen.getByTestId('ai-chat.message.2'));
-      await user.press(screen.getByTestId('ai-message-actions.forward'));
-      expect(navigation.navigate).toHaveBeenCalledWith('ForwardMessage', { text: 'Happy Diwali!' });
+      await user.press(screen.getByTestId('ai-chat.message.1.select-toggle'));
+      await user.press(screen.getByTestId('ai-chat.selection.copy'));
+
+      const copied: string = jest.requireMock('expo-clipboard').setStringAsync.mock.calls[0][0];
+      expect(copied.startsWith('Show a table\n\nCities')).toBe(true);
+      expect(copied).not.toContain('###');
+      expect(copied).toContain('Mumbai');
+      expect(screen.queryByTestId('ai-chat.selection')).toBeNull();
     });
 
-    it('Share opens the system share sheet', async () => {
+    it('Forward sends the texts in chat order, the answer with its model', async () => {
+      const user = await renderScreen(1);
+      await user.longPress(screen.getByTestId('ai-chat.message.2'));
+      await user.press(screen.getByTestId('ai-chat.message.1.select-toggle'));
+      await user.press(screen.getByTestId('ai-chat.selection.forward'));
+      expect(navigation.navigate).toHaveBeenCalledWith('ForwardMessage', {
+        texts: [
+          { text: 'Show a table', aiModel: null },
+          { text: mockState.messages[1].TEXT, aiModel: 'deepseek' },
+        ],
+      });
+    });
+
+    it('Share opens the system share sheet with plain text', async () => {
       const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
       const user = await renderScreen(1);
       await user.longPress(screen.getByTestId('ai-chat.message.1'));
-      expect(screen.getByTestId('ai-message-actions')).toHaveTextContent(/Your question/);
-      await user.press(screen.getByTestId('ai-message-actions.share'));
-      expect(share).toHaveBeenCalledWith({ message: 'Write a Diwali wish' });
+      await user.press(screen.getByTestId('ai-chat.selection.share'));
+      expect(share).toHaveBeenCalledWith({ message: 'Show a table' });
     });
 
-    it('an answer still coming in has no actions', async () => {
+    it('an answer still coming in cannot be selected', async () => {
       mockState.active = { target: { kind: 'thread', threadId: 1, messageId: 4 }, text: 'Partial', model: 'llama' };
       const user = await renderScreen(1);
       await user.longPress(screen.getByTestId('ai-chat.message.4'));
-      expect(screen.queryByTestId('ai-message-actions')).toBeNull();
+      expect(screen.queryByTestId('ai-chat.selection')).toBeNull();
     });
 
     it('says where a forward went when the picker returns', async () => {

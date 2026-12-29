@@ -533,7 +533,8 @@ async function senderLabel(
   m: ChatMessage,
   opts: { myJid: string | null; isGroup: boolean; peerName: string | null },
 ): Promise<string> {
-  if (m.AI_MODEL) return JEWEL_AI_NAME;
+  // A forwarded answer was sent by a person, so it's theirs below.
+  if (m.AI_MODEL && !m.IS_FORWARD) return JEWEL_AI_NAME;
   if (opts.myJid && m.CREATOR_JID === opts.myJid) return 'You';
   if (!opts.isGroup) return opts.peerName ?? 'Them';
   if (m.CREATOR_JID) {

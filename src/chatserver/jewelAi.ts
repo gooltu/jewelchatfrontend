@@ -12,6 +12,10 @@ import { firstChildByTagNameNs } from './xmlHelpers';
  * A receiver stores the model in `ChatMessage.AI_MODEL`, attaches **no
  * jewel**, and draws a Jewel AI bubble. Older apps ignore the element and
  * show a plain text from the asker.
+ *
+ * A Jewel AI answer forwarded from an AI chat (chatService.forwardTexts), in
+ * a 1:1 chat or a group, carries it too, with `forwarded="1"`: it draws rich
+ * (Markdown) but as the forwarder's own message.
  */
 export const JEWEL_AI_NS = 'urn:jewelchat:ai';
 

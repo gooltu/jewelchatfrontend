@@ -89,9 +89,10 @@ export type RootStackParamList = {
     | { kind: 'video'; key: string; thumbnailKey: string | null }
     | { kind: 'avatar'; jid: string; title: string };
   /** One message (long-press → Forward) or a multi-select; forwarded in
-   * chat order whatever order they're listed in. Or `text`: a Jewel AI
-   * answer from an AI chat, which has no chat message behind it. */
-  ForwardMessage: { messages: ChatMessage[] } | { text: string };
+   * chat order whatever order they're listed in. Or `texts`: questions and
+   * answers selected in a Jewel AI chat, which have no chat message behind
+   * them, in the order listed; `aiModel` marks an answer. */
+  ForwardMessage: { messages: ChatMessage[] } | { texts: { text: string; aiModel: string | null }[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
   /** Jewel AI's own chat list (device-only threads). */

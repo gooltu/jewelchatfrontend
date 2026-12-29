@@ -1299,24 +1299,36 @@ export function forwardMessage(message: ChatMessage, targetJids: string[]): Prom
   return forwardMessages([message], targetJids);
 }
 
+/** A text to forward that has no chat message behind it: a question or an
+ * answer from a Jewel AI chat. `aiModel` marks an answer, which then draws
+ * rich in the chat it goes to. */
+export interface ForwardTextItem {
+  text: string;
+  aiModel: string | null;
+}
+
 /**
- * Sends `text` to each target room as a new forwarded text message. For text
- * that has no chat message behind it, such as a Jewel AI answer from an AI
- * chat; a chat message goes through forwardMessages.
+ * Sends each item to each target room as a new forwarded text message, in
+ * the order given (syncService sends its queue serially). A chat message
+ * goes through forwardMessages instead.
  */
-export async function forwardText(text: string, targetJids: string[]): Promise<void> {
+export async function forwardTexts(items: ForwardTextItem[], targetJids: string[]): Promise<void> {
   const myJid = store.getState().auth.jid;
-  if (!myJid || !text.trim()) return;
+  const toSend = items.filter((i) => i.text.trim());
+  if (!myJid || toSend.length === 0) return;
   for (const targetJid of targetJids) {
     const targetContact = await getContactByJid(targetJid);
-    await sendTextMessage({
-      chatRoomJid: targetJid,
-      isGroupMsg: targetContact?.IS_GROUP === 1,
-      text,
-      senderJid: myJid,
-      senderName: null,
-      isForward: true,
-    });
+    for (const item of toSend) {
+      await sendTextMessage({
+        chatRoomJid: targetJid,
+        isGroupMsg: targetContact?.IS_GROUP === 1,
+        text: item.text,
+        senderJid: myJid,
+        senderName: null,
+        aiModel: item.aiModel,
+        isForward: true,
+      });
+    }
   }
 }
 
@@ -1372,6 +1384,9 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
         MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
         MEDIA_MIME: message.MEDIA_MIME,
+        // A Jewel AI answer stays one when forwarded again, so it keeps
+        // drawing rich (the stanza carries <jewelai/>).
+        AI_MODEL: message.AI_MODEL ?? null,
       });
       enqueueOutgoingMessage(forwarded);
       last = { message, createdTime: now };
