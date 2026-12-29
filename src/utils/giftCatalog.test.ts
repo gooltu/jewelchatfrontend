@@ -4,6 +4,7 @@ import {
   digitalGifts,
   formatAiAmount,
   formatGiftAmount,
+  giftLevel,
   giftReadiness,
   newRedeemRequestId,
   storyCardProgress,
@@ -236,5 +237,12 @@ describe('storyCardProgress', () => {
   it('counts copies otherwise', () => {
     expect(storyCardProgress(story(1, 1))).toBe('You own 1');
     expect(storyCardProgress(story(2, 4))).toBe('You own 2');
+  });
+});
+
+describe('giftLevel', () => {
+  it("names the gift's level, or 1 when any level can win it", () => {
+    expect(giftLevel(ai(1, {}, { minLevel: 10 }))).toBe(10);
+    expect(giftLevel(ai(2, {}, { minLevel: 0 }))).toBe(1);
   });
 });

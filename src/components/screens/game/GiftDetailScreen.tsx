@@ -1,10 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
-import { Check, X } from 'lucide-react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   useStyles,
-  useThemeColors,
   type ThemeColors,
   ButtonGhost,
   ButtonPrimary,
@@ -14,6 +12,7 @@ import {
   typography,
 } from '@components/design-system';
 import { GiftArt } from '@components/shared/gifts/GiftArt';
+import { GiftLevelRow } from '@components/shared/gifts/GiftLevelRow';
 import { JewelRequirementRow } from '@components/shared/JewelRequirementRow';
 import { JewelStoreSheet } from '@components/shared/JewelStoreSheet';
 import { TaskCelebrationOverlay } from '@components/shared/TaskCelebrationOverlay';
@@ -25,6 +24,7 @@ import * as gameService from '@services/gameService';
 import { withLoading } from '@services/loadingService';
 import {
   formatGiftAmount,
+  giftLevel,
   giftReadiness,
   licenseTag,
   rarityLabel,
@@ -43,7 +43,6 @@ const gemIcon = require('../../../../assets/factory.png');
  */
 export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDetail'>) {
   const styles = useStyles(makeStyles);
-  const colors = useThemeColors();
   const wallet = useWalletCounts();
   const gamebar = useGamebarStats();
   const [jewelStoreVisible, setJewelStoreVisible] = useState(false);
@@ -144,25 +143,8 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
           ) : null}
         </View>
 
-        {gift.minLevel > 0 ? (
-          <>
-            <Text style={styles.sectionTitle}>Reach level</Text>
-            <View testID="gift-detail.level" style={styles.infoRow}>
-              <Text style={styles.infoText}>
-                {`Level ${gift.minLevel} or above (you're level ${userLevel})`}
-              </Text>
-              {readiness.levelMet ? (
-                <View testID="gift-detail.level.ok">
-                  <Check size={20} color={colors.success} />
-                </View>
-              ) : (
-                <View testID="gift-detail.level.missing">
-                  <X size={20} color={colors.error} />
-                </View>
-              )}
-            </View>
-          </>
-        ) : null}
+        <Text style={styles.sectionTitle}>Reach level</Text>
+        <GiftLevelRow level={giftLevel(gift)} userLevel={userLevel} />
 
         {readiness.rows.length > 0 ? (
           <>
@@ -257,7 +239,7 @@ function GiftCta({
       return (
         <ButtonGhost
           testID="gift-detail.level-locked"
-          label={`Reach level ${gift.minLevel}`}
+          label={`Reach level ${giftLevel(gift)}`}
           disabled
         />
       );
@@ -324,14 +306,6 @@ const makeStyles = (colors: ThemeColors) =>
       paddingTop: spacing.md,
     },
     block: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
-    infoRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
-    },
     infoText: { ...typography.bodyLg, color: colors.onSurface },
     errorText: {
       ...typography.bodyMd,

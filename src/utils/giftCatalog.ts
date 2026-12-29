@@ -156,6 +156,14 @@ export function giftReadiness(
 }
 
 /** "Open source" / "Closed": the only thing that sets a closed model's card apart. */
+/**
+ * The level a gift's Reach level row names: its `minLevel`, or 1 for a gift
+ * open to every level (levels start at 1), so every gift states one.
+ */
+export function giftLevel(gift: Gift): number {
+  return Math.max(1, gift.minLevel);
+}
+
 export function licenseTag(gift: AiCreditGift): string {
   return gift.reward.license === 'closed' ? 'Closed' : 'Open source';
 }
