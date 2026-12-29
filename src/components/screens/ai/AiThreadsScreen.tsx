@@ -24,6 +24,7 @@ import * as aiService from '@services/aiService';
 import { formatThreadTime, threadSection, type ThreadSection } from '../../../utils/aiFormat';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import type { AiThread } from '@app-types/ai';
+import { aiAnswerPreview } from '@components/shared/ai/AiAnswer';
 
 type Row = { kind: 'divider'; label: ThreadSection } | { kind: 'thread'; thread: AiThread };
 
@@ -183,7 +184,7 @@ function ThreadRow({ thread, onPress, onLongPress }: { thread: AiThread; onPress
         <ChatListItem
           testID={subTestID(testID, 'item')}
           name={thread.TITLE}
-          snippet={`${aiService.modelName(thread.MODEL_CHOICE)} · ${thread.LAST_PREVIEW ?? 'No messages yet'}`}
+          snippet={`${aiService.modelName(thread.MODEL_CHOICE)} · ${thread.LAST_PREVIEW ? aiAnswerPreview(thread.LAST_PREVIEW) : 'No messages yet'}`}
           timestamp={formatThreadTime(thread.UPDATED_TIME)}
           avatarInitials="AI"
         />

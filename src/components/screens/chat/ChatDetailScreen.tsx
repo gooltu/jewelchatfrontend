@@ -100,6 +100,7 @@ import {
   PrivateAskSheet,
 } from '@components/shared/ai/ChatAiPanels';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
+import { aiAnswerContent } from '@components/shared/ai/AiAnswer';
 import { useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import type { AiContextLine } from '@app-types/ai';
@@ -1464,7 +1465,9 @@ function MessageBubbleRow({
                               progress: voicePlayback.progress,
                               onTogglePlay: toggleVoice,
                             }
-                          : {
+                          : isAiAnswer
+                            ? aiAnswerContent(message.MSG_TEXT ?? '')
+                            : {
                               kind: 'text',
                               text: message.MSG_TEXT ?? '',
                               defaultExpanded: expandedMessageIds.has(message._ID),

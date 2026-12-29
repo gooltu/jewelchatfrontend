@@ -17,6 +17,7 @@ import {
 } from '@components/design-system';
 import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
+import { aiAnswerContent } from '@components/shared/ai/AiAnswer';
 import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
 import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
@@ -261,7 +262,7 @@ function AiMessageRow({
     return (
       <View style={styles.row}>
         {text ? (
-          <MessageBubble testID={testID} direction="incoming" content={{ kind: 'text', text }} timestamp={time} />
+          <MessageBubble testID={testID} direction="incoming" content={aiAnswerContent(text)} timestamp={time} />
         ) : (
           <TypingIndicator testID={subTestID(testID, 'typing')} />
         )}
@@ -304,7 +305,12 @@ function AiMessageRow({
   return (
     <View style={styles.row}>
       {message.TEXT ? (
-        <MessageBubble testID={testID} direction="incoming" content={{ kind: 'text', text: message.TEXT }} timestamp={time} />
+        <MessageBubble
+          testID={testID}
+          direction="incoming"
+          content={aiAnswerContent(message.TEXT, { selectable: true })}
+          timestamp={time}
+        />
       ) : null}
       <Text testID={subTestID(testID, 'model')} style={styles.caption}>
         {caption}

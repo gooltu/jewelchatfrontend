@@ -4,6 +4,7 @@ import { useAiThreads, useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import { whenChatSynced } from '@services/chatService';
 import { formatThreadTime } from '../../../utils/aiFormat';
+import { aiAnswerPreview } from './AiAnswer';
 
 let catalogRequested = false;
 
@@ -31,7 +32,7 @@ export function JewelAiChatRow({ onPress, query }: { onPress: () => void; query:
     <ChatListItem
       testID="chat-list.row.jewel-ai"
       name={aiService.JEWEL_AI_NAME}
-      snippet={latest?.LAST_PREVIEW ?? 'Ask me anything'}
+      snippet={latest?.LAST_PREVIEW ? aiAnswerPreview(latest.LAST_PREVIEW) : 'Ask me anything'}
       timestamp={latest ? formatThreadTime(latest.UPDATED_TIME) : ''}
       avatarInitials="AI"
       onPress={onPress}

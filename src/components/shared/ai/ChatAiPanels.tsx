@@ -16,6 +16,7 @@ import {
   typography,
 } from '@components/design-system';
 import { OutOfAnswersCard } from './OutOfAnswersCard';
+import { AiAnswerText, aiAnswerPlainText } from './AiAnswer';
 import { useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import type { AiContextLine, AiModelChoice } from '@app-types/ai';
@@ -52,13 +53,9 @@ function ResultLines({
 }) {
   const styles = useStyles(makeStyles);
   if (!asChoices) {
-    return (
-      <Text testID={subTestID(testID, 'text')} style={styles.resultText} selectable>
-        {text}
-      </Text>
-    );
+    return <AiAnswerText testID={subTestID(testID, 'text')} text={text} />;
   }
-  const lines = text
+  const lines = aiAnswerPlainText(text)
     .split('\n')
     .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
     .filter(Boolean)
@@ -214,7 +211,7 @@ export function PrivateAskSheet({
                   testID={subTestID(testID, 'copy')}
                   label={copied ? 'Copied' : 'Copy'}
                   onPress={() => {
-                    void Clipboard.setStringAsync(state.text);
+                    void Clipboard.setStringAsync(aiAnswerPlainText(state.text));
                     setCopied(true);
                   }}
                 />
@@ -305,12 +302,10 @@ export function CatchUpCard({
           onPress={() => void run()}
         />
       ) : state.phase === 'running' ? (
-        live ? <Text style={styles.resultText}>{live}</Text> : <ActivityIndicator color={colors.primary} />
+        live ? <AiAnswerText text={live} selectable={false} /> : <ActivityIndicator color={colors.primary} />
       ) : state.phase === 'done' ? (
         <>
-          <Text testID={subTestID(testID, 'summary')} style={styles.resultText} selectable>
-            {state.text}
-          </Text>
+          <AiAnswerText testID={subTestID(testID, 'summary')} text={state.text} />
           <Text style={styles.model}>{aiService.modelName(state.model, models)}</Text>
         </>
       ) : state.failure.kind === 'no_balance' ? (
