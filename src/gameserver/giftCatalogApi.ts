@@ -4,6 +4,7 @@ import type {
   CurrencyReward,
   Gift,
   GiftRequirement,
+  StoryCardArtColors,
   StoryCardReward,
 } from '../types/gifts';
 
@@ -69,7 +70,18 @@ function parseCardReward(r: Record<string, unknown>): StoryCardReward | null {
     setSize: r.setSize,
     rarity,
     artUrl: optStr(r.artUrl),
+    artColors: parseArtColors(r.artColors),
   };
+}
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** A card's optional stand-in art colors: all three as #rrggbb, or none. */
+function parseArtColors(v: unknown): StoryCardArtColors | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const { background, border, ink } = v as Record<string, unknown>;
+  const ok = (c: unknown): c is string => typeof c === 'string' && HEX_COLOR.test(c);
+  return ok(background) && ok(border) && ok(ink) ? { background, border, ink } : undefined;
 }
 
 function parseCurrencyReward(r: Record<string, unknown>): CurrencyReward | null {

@@ -54,7 +54,8 @@ describe('GiftCard', () => {
   it('shows a closed model with only its tag: no lock, level or price, even below its level', async () => {
     await renderCard(closedModel);
     expect(screen.getByText('Claude')).toBeTruthy();
-    expect(screen.getByText('20 answers')).toBeTruthy();
+    expect(screen.getByTestId('game.gift.11.amount')).toHaveTextContent('20');
+    expect(screen.getByTestId('game.gift.11.unit')).toHaveTextContent('answers');
     expect(screen.getByTestId('game.gift.11.tag')).toBeTruthy();
     expect(screen.getByText('Closed')).toBeTruthy();
     expect(screen.queryByText(/level|lv|locked|₹|\$|coming soon/i)).toBeNull();
@@ -65,7 +66,7 @@ describe('GiftCard', () => {
     expect(screen.getByText('Open source')).toBeTruthy();
   });
 
-  it('shows a story card with its rarity and how many are owned', async () => {
+  it('shows a story card with its set, rarity and how many are owned', async () => {
     const card: StoryCardGift = {
       ...base,
       id: 12,
@@ -84,8 +85,24 @@ describe('GiftCard', () => {
     };
     await renderCard(card);
     expect(screen.getByText('सीता')).toBeTruthy();
-    expect(screen.getByTestId('game.gift.12.rarity')).toHaveTextContent('Epic · Ramayana');
-    expect(screen.getByTestId('game.gift.12.owned')).toHaveTextContent('Owned ×2');
+    expect(screen.getByTestId('game.gift.12.set')).toHaveTextContent('RAMAYANA');
+    expect(screen.getByTestId('game.gift.12.rarity')).toHaveTextContent('Epic');
+    expect(screen.getByTestId('game.gift.12.owned')).toHaveTextContent('You own 2');
+  });
+
+  it('splits an audio amount into the number and its words', async () => {
+    await renderCard({
+      ...closedModel,
+      reward: {
+        ...closedModel.reward,
+        modality: 'audio',
+        amount: 30,
+        unit: 'minutes',
+        unitDetail: 'of speech to text',
+      },
+    });
+    expect(screen.getByTestId('game.gift.11.amount')).toHaveTextContent('30');
+    expect(screen.getByTestId('game.gift.11.unit')).toHaveTextContent('minutes of speech to text');
   });
 
   it('opens on press', async () => {

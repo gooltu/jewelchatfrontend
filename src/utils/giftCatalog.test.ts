@@ -1,10 +1,12 @@
 import {
+  aiAmountParts,
   aiGiftsFor,
   digitalGifts,
   formatAiAmount,
   formatGiftAmount,
   giftReadiness,
   newRedeemRequestId,
+  storyCardProgress,
   winLabel,
 } from './giftCatalog';
 import type { AiCreditGift, CurrencyGift, Gift, StoryCardGift } from '../types/gifts';
@@ -184,4 +186,55 @@ it('makes 24-character request ids the server accepts', () => {
   const id = newRedeemRequestId();
   expect(id).toMatch(/^[A-Za-z0-9]{24}$/);
   expect(newRedeemRequestId()).not.toBe(id);
+});
+
+describe('aiAmountParts', () => {
+  it('splits the number from its unit words, as the card shows them', () => {
+    expect(aiAmountParts(ai(1, { amount: 100, unit: 'answers' }))).toEqual({
+      value: '100',
+      unit: 'answers',
+    });
+    expect(
+      aiAmountParts(ai(2, { amount: 30, unit: 'minutes', unitDetail: 'of speech to text' })),
+    ).toEqual({ value: '30', unit: 'minutes of speech to text' });
+    expect(aiAmountParts(ai(3, { amount: 1, unit: 'videos' }))).toEqual({
+      value: '1',
+      unit: 'video',
+    });
+    expect(aiAmountParts(ai(4, { amount: 1000, unit: 'images' }))).toEqual({
+      value: '1,000',
+      unit: 'images',
+    });
+  });
+});
+
+describe('storyCardProgress', () => {
+  const story = (owned: number, setOwnedCount: number): StoryCardGift => ({
+    ...base,
+    id: 1,
+    kind: 'story_card',
+    owned,
+    setOwnedCount,
+    reward: {
+      cardId: 'c',
+      name: 'Hanuman',
+      setId: 'r',
+      setName: 'Ramayana',
+      setSize: 8,
+      rarity: 'legendary',
+    },
+  });
+
+  it('says New until the card is owned', () => {
+    expect(storyCardProgress(story(0, 2))).toBe('New');
+  });
+
+  it('shows set progress once one copy is owned alongside others of its set', () => {
+    expect(storyCardProgress(story(1, 3))).toBe('Set 3 of 8 collected');
+  });
+
+  it('counts copies otherwise', () => {
+    expect(storyCardProgress(story(1, 1))).toBe('You own 1');
+    expect(storyCardProgress(story(2, 4))).toBe('You own 2');
+  });
 });

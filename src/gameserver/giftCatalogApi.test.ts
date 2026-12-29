@@ -75,6 +75,30 @@ describe('parseGift', () => {
     });
   });
 
+  it("keeps a story card's art colors only when all three are #rrggbb", () => {
+    const reward = {
+      cardId: 'c',
+      name: 'Hanuman',
+      setId: 's',
+      setName: 'Ramayana',
+      setSize: 8,
+      rarity: 'legendary',
+    };
+    const artColors = { background: '#2b1d12', border: '#6e3900', ink: '#ffc69a' };
+    expect(
+      parseGift({ ...row, kind: 'story_card', reward: { ...reward, artColors } }),
+    ).toMatchObject({
+      reward: { artColors },
+    });
+    const bad = parseGift({
+      ...row,
+      kind: 'story_card',
+      reward: { ...reward, artColors: { ...artColors, ink: 'red' } },
+    });
+    expect(bad).not.toBeNull();
+    expect(bad && bad.kind === 'story_card' && bad.reward.artColors).toBeUndefined();
+  });
+
   it('drops unknown kinds and malformed rows', () => {
     expect(parseGift({ ...row, kind: 'physical' })).toBeNull();
     expect(parseGift({ ...row, kind: 'nft' })).toBeNull();
