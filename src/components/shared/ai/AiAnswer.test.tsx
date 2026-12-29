@@ -98,6 +98,15 @@ describe('parseMarkdown', () => {
     expect(tasks?.type === 'list' && tasks.items.map((i) => i.checked)).toEqual([true, false]);
   });
 
+  it('draws one chart when the answer has its own', () => {
+    const table = '| City | Pop |\n|---|---:|\n| A | 3 |\n| B | 2 |\n| C | 1 |';
+    const chart = '```chart\nA: 3\nB: 2\nC: 1\n```';
+    const types = parseMarkdown(`${table}\n\n${chart}`).map((b) => (b.type === 'table' ? `table:${b.chart ? 'bars' : 'none'}` : b.type));
+    expect(types).toEqual(['table:none', 'chart']);
+    const [alone] = parseMarkdown(table);
+    expect(alone.type === 'table' && alone.chart).toHaveLength(3);
+  });
+
   it('nests lists by indentation', () => {
     const [list] = parseMarkdown('1. one\n   - a\n   - b\n2. two');
     expect(list).toMatchObject({ type: 'list', ordered: true, start: 1 });
