@@ -1,21 +1,42 @@
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   useStyles,
+  useThemeColors,
   type ThemeColors,
-  spacing,
+  fontFamilies,
   radius,
-  typography,
   states,
 } from '@components/design-system';
-import { GiftArt } from './GiftArt';
+import { GiftGlyph } from './GiftGlyph';
+import { giftFontFamilies } from './giftFonts';
 import { giftCardTestID } from '../testIDs';
-import { formatGiftAmount, licenseTag, rarityLabel } from '../../../utils/giftCatalog';
-import type { AiCreditGift, CurrencyGift, Gift, StoryCardGift } from '@app-types/gifts';
+import {
+  aiAmountParts,
+  formatGiftAmount,
+  licenseTag,
+  rarityLabel,
+  storyCardProgress,
+} from '../../../utils/giftCatalog';
+import type {
+  AiCreditGift,
+  CardRarity,
+  CurrencyGift,
+  Gift,
+  StoryCardArtColors,
+  StoryCardGift,
+} from '@app-types/gifts';
 
 /**
- * One Game tab gift card (two per row). No card shows a level, a price or a
- * lock: what a gift needs is only on its details page. A closed AI model
- * differs from an open one only by its "Closed" tag.
+ * One Game tab gift card (two per row), drawn to the "Game tab" mockups
+ * (design canvas GameTab.dc.html / GameTabDigital.dc.html, 390 px wide):
+ * - AI model: logo tile + Open source/Closed tag, name, maker, the amount
+ *   large with its unit under it.
+ * - Story card: a 150 px art panel (set label top left, rarity bottom
+ *   right), name, collection progress.
+ * - Diamond/coin pack: a 150 px panel with the outline icon and amount, name.
+ * No card shows a level, a price or a lock: what a gift needs is only on its
+ * details page. A closed AI model differs from an open one only by its tag.
  */
 export function GiftCard({
   gift,
@@ -33,6 +54,7 @@ export function GiftCard({
       testID={testID}
       style={({ pressed }) => [
         styles.card,
+        gift.kind === 'ai_credit' ? styles.cardAi : styles.cardPanel,
         { width },
         pressed && { opacity: states.pressedOpacity },
       ]}
@@ -40,9 +62,6 @@ export function GiftCard({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel(gift)}
     >
-      <View style={styles.art}>
-        <GiftArt gift={gift} size="card" />
-      </View>
       {gift.kind === 'ai_credit' ? (
         <AiCreditCardBody gift={gift} testID={testID} styles={styles} />
       ) : gift.kind === 'story_card' ? (
@@ -58,7 +77,7 @@ function accessibilityLabel(gift: Gift): string {
   if (gift.kind === 'ai_credit')
     return `${gift.reward.name}, ${formatGiftAmount(gift)}, ${licenseTag(gift)}`;
   if (gift.kind === 'story_card')
-    return `${gift.reward.name}, ${rarityLabel(gift.reward.rarity)} card`;
+    return `${gift.reward.name}, ${rarityLabel(gift.reward.rarity)} card, ${storyCardProgress(gift)}`;
   return formatGiftAmount(gift);
 }
 
@@ -74,21 +93,43 @@ function AiCreditCardBody({
   styles: Styles;
 }) {
   const closed = gift.reward.license === 'closed';
+  const { value, unit } = aiAmountParts(gift);
   return (
-    <View style={styles.body}>
-      <Text style={styles.title} numberOfLines={1}>
-        {gift.reward.name}
-      </Text>
-      <Text style={styles.subtitle} numberOfLines={1}>
-        {gift.reward.maker}
-      </Text>
-      <Text style={styles.amount} numberOfLines={2}>
-        {formatGiftAmount(gift)}
-      </Text>
-      <View testID={`${testID}.tag`} style={[styles.tag, closed && styles.tagClosed]}>
-        <Text style={[styles.tagText, closed && styles.tagTextClosed]}>{licenseTag(gift)}</Text>
+    <>
+      <View style={styles.aiTop}>
+        <View style={styles.logoTile}>
+          {gift.reward.logoUrl ? (
+            <Image source={{ uri: gift.reward.logoUrl }} style={styles.fill} contentFit="contain" />
+          ) : (
+            <Text style={styles.monogram}>{gift.reward.monogram}</Text>
+          )}
+        </View>
+        <View
+          testID={`${testID}.tag`}
+          style={[styles.tag, closed ? styles.tagClosed : styles.tagOpen]}
+        >
+          <Text style={[styles.tagText, closed ? styles.tagTextClosed : styles.tagTextOpen]}>
+            {licenseTag(gift)}
+          </Text>
+        </View>
       </View>
-    </View>
+      <View style={styles.nameBlock}>
+        <Text style={styles.aiName} numberOfLines={1}>
+          {gift.reward.name}
+        </Text>
+        <Text style={styles.maker} numberOfLines={1}>
+          {gift.reward.maker}
+        </Text>
+      </View>
+      <View>
+        <Text testID={`${testID}.amount`} style={styles.amountValue}>
+          {value}
+        </Text>
+        <Text testID={`${testID}.unit`} style={styles.amountUnit}>
+          {unit}
+        </Text>
+      </View>
+    </>
   );
 }
 
@@ -101,59 +142,241 @@ function StoryCardBody({
   testID: string;
   styles: Styles;
 }) {
+  const colors = useThemeColors();
+  const art = gift.reward.artColors ?? rarityArtColors(colors, gift.reward.rarity);
+  const badge = rarityBadgeColors(colors, gift.reward.rarity);
   return (
-    <View style={styles.body}>
-      <Text style={styles.title} numberOfLines={1}>
-        {gift.reward.name}
-      </Text>
-      <Text testID={`${testID}.rarity`} style={styles.subtitle} numberOfLines={1}>
-        {`${rarityLabel(gift.reward.rarity)} · ${gift.reward.setName}`}
-      </Text>
-      {gift.owned > 0 ? (
-        <Text testID={`${testID}.owned`} style={styles.amount}>
-          {gift.owned === 1 ? 'Owned' : `Owned ×${gift.owned}`}
+    <>
+      <View
+        style={[
+          styles.panel,
+          styles.storyPanel,
+          { backgroundColor: art.background, borderColor: art.border },
+        ]}
+      >
+        {gift.reward.artUrl ? (
+          <Image source={{ uri: gift.reward.artUrl }} style={styles.fill} contentFit="cover" />
+        ) : (
+          <Text
+            style={[styles.devanagari, { color: art.ink }]}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+          >
+            {gift.reward.nameDevanagari ?? gift.reward.name}
+          </Text>
+        )}
+        <View style={styles.setLabel}>
+          <Text testID={`${testID}.set`} style={styles.setLabelText} numberOfLines={1}>
+            {gift.reward.setName.toUpperCase()}
+          </Text>
+        </View>
+        <View style={[styles.rarity, { backgroundColor: badge.background }]}>
+          <Text testID={`${testID}.rarity`} style={[styles.rarityText, { color: badge.text }]}>
+            {rarityLabel(gift.reward.rarity)}
+          </Text>
+        </View>
+      </View>
+      <View style={styles.panelText}>
+        <Text style={styles.panelName} numberOfLines={1}>
+          {gift.reward.name}
         </Text>
-      ) : null}
-    </View>
+        <Text testID={`${testID}.owned`} style={styles.maker} numberOfLines={1}>
+          {storyCardProgress(gift)}
+        </Text>
+      </View>
+    </>
   );
 }
 
 function CurrencyCardBody({ gift, styles }: { gift: CurrencyGift; styles: Styles }) {
+  const colors = useThemeColors();
+  const diamond = gift.reward.currency === 'diamond';
+  const color = diamond ? colors.primary : colors.warning;
   return (
-    <View style={styles.body}>
-      <Text style={styles.title} numberOfLines={1}>
-        {formatGiftAmount(gift)}
-      </Text>
-      <Text style={styles.subtitle} numberOfLines={1}>
-        {gift.reward.currency === 'diamond' ? 'Diamond pack' : 'Coin pack'}
-      </Text>
-    </View>
+    <>
+      <View style={[styles.panel, styles.currencyPanel]}>
+        <GiftGlyph name={diamond ? 'diamond' : 'coin'} size={34} color={color} strokeWidth={1.8} />
+        <Text style={[styles.currencyAmount, { color }]}>
+          {new Intl.NumberFormat('en-IN').format(gift.reward.amount)}
+        </Text>
+      </View>
+      <View style={styles.panelText}>
+        <Text style={styles.panelName} numberOfLines={1}>
+          {formatGiftAmount(gift)}
+        </Text>
+      </View>
+    </>
   );
 }
 
+/** A #rrggbb theme token with a two-digit hex alpha ("1f" = 12%). */
+function withAlpha(color: string, alpha: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? `${color}${alpha}` : color;
+}
+
+/** The stand-in art panel's tint when the server sends no per-card colors. */
+function rarityArtColors(colors: ThemeColors, rarity: CardRarity): StoryCardArtColors {
+  switch (rarity) {
+    case 'legendary':
+      return {
+        background: withAlpha(colors.onPrimaryContainer, '40'),
+        border: colors.onPrimaryContainer,
+        ink: colors.primary,
+      };
+    case 'epic':
+      return {
+        background: colors.surfaceContainerLow,
+        border: colors.secondaryContainer,
+        ink: colors.primaryFixed,
+      };
+    case 'rare':
+      return {
+        background: colors.surfaceContainerLow,
+        border: withAlpha(colors.success, '40'),
+        ink: colors.onSurface,
+      };
+    default:
+      return {
+        background: colors.surfaceContainerLow,
+        border: colors.outlineVariant,
+        ink: colors.onSurface,
+      };
+  }
+}
+
+function rarityBadgeColors(
+  colors: ThemeColors,
+  rarity: CardRarity,
+): { background: string; text: string } {
+  switch (rarity) {
+    case 'legendary':
+      return { background: colors.warning, text: colors.onWarning };
+    case 'epic':
+      return { background: colors.primary, text: colors.onPrimary };
+    case 'rare':
+      return { background: colors.success, text: colors.onSuccess };
+    default:
+      return { background: colors.secondaryContainer, text: colors.onSurface };
+  }
+}
+
+// Sizes are the mockup's CSS px; line heights are the browser's "normal"
+// for each font (Inter ≈ 1.21, Plus Jakarta Sans ≈ 1.26), so the cards come
+// out the mockup's height (AI 162 px, story 217 px, pack 198 px).
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     card: {
       backgroundColor: colors.surfaceContainer,
+      borderWidth: 1,
+      borderColor: colors.surfaceContainerHigh,
+      borderRadius: radius.lg,
+    },
+    cardAi: { padding: 12, gap: 10 },
+    cardPanel: { paddingTop: 8, paddingHorizontal: 8, paddingBottom: 12, gap: 8 },
+    fill: { width: '100%', height: '100%' },
+
+    aiTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    logoTile: {
+      width: 40,
+      height: 40,
       borderRadius: radius.md,
+      backgroundColor: colors.surfaceContainerHigh,
+      alignItems: 'center',
+      justifyContent: 'center',
       overflow: 'hidden',
-      padding: spacing.sm,
-      gap: spacing.sm,
     },
-    art: { height: 96 },
-    body: { gap: 2 },
-    title: { ...typography.labelLg, color: colors.onSurface },
-    subtitle: { ...typography.labelSm, color: colors.onSurfaceVariant },
-    amount: { ...typography.bodyMd, color: colors.onSurface, paddingTop: spacing.xs },
-    tag: {
-      alignSelf: 'flex-start',
-      marginTop: spacing.xs,
-      paddingHorizontal: spacing.sm,
+    monogram: {
+      fontFamily: fontFamilies.jakartaBold,
+      fontSize: 18,
+      lineHeight: 23,
+      color: colors.primary,
+    },
+    tag: { paddingVertical: 2, paddingHorizontal: 7, borderRadius: radius.full },
+    tagOpen: { backgroundColor: withAlpha(colors.success, '1f') },
+    tagClosed: { backgroundColor: withAlpha(colors.primary, '29') },
+    tagText: { fontFamily: fontFamilies.interSemiBold, fontSize: 11, lineHeight: 13 },
+    tagTextOpen: { color: colors.success },
+    tagTextClosed: { color: colors.primary },
+    nameBlock: { gap: 2 },
+    aiName: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 16,
+      lineHeight: 19,
+      color: colors.onSurface,
+    },
+    maker: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: 12,
+      lineHeight: 15,
+      color: colors.outline,
+    },
+    amountValue: {
+      fontFamily: fontFamilies.jakartaBold,
+      fontSize: 20,
+      lineHeight: 25,
+      color: colors.primary,
+    },
+    amountUnit: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: 12,
+      lineHeight: 15,
+      color: colors.onSurfaceVariant,
+    },
+
+    // 150 px inside a 1 px edge, as the mockup's content-box panel.
+    panel: {
+      height: 150,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    storyPanel: { height: 152, borderWidth: 1 },
+    devanagari: {
+      fontFamily: giftFontFamilies.devanagari,
+      fontSize: 30,
+      lineHeight: 40,
+      textAlign: 'center',
+      paddingHorizontal: 8,
+    },
+    setLabel: {
+      position: 'absolute',
+      left: 8,
+      top: 8,
+      maxWidth: '80%',
       paddingVertical: 2,
+      paddingHorizontal: 6,
       borderRadius: radius.full,
-      backgroundColor: colors.primaryContainer,
+      backgroundColor: withAlpha(colors.surfaceContainerLowest, '59'),
     },
-    tagClosed: { backgroundColor: colors.surfaceContainerHighest },
-    tagText: { ...typography.labelSm, color: colors.onPrimaryContainer },
-    tagTextClosed: { color: colors.onSurfaceVariant },
+    setLabelText: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 10,
+      lineHeight: 12,
+      letterSpacing: 0.4,
+      color: colors.onSurface,
+    },
+    rarity: {
+      position: 'absolute',
+      right: 8,
+      bottom: 8,
+      paddingVertical: 2,
+      paddingHorizontal: 6,
+      borderRadius: radius.full,
+    },
+    rarityText: { fontFamily: giftFontFamilies.interBold, fontSize: 10, lineHeight: 12 },
+    panelText: { gap: 2, paddingHorizontal: 4 },
+    panelName: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 15,
+      lineHeight: 18,
+      color: colors.onSurface,
+    },
+
+    currencyPanel: {
+      flexDirection: 'row',
+      gap: 8,
+      backgroundColor: colors.surfaceContainerLow,
+    },
+    currencyAmount: { fontFamily: fontFamilies.jakartaBold, fontSize: 26, lineHeight: 33 },
   });

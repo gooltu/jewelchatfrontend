@@ -178,6 +178,10 @@ export function GameScreen({ navigation }: GameScreenProps) {
   );
 }
 
+/** The mockup's gift grid: 16 px sides, 12 px between cards and rows. */
+const GIFT_GRID_SIDE = 16;
+const GIFT_GRID_GAP = 12;
+
 /** Two cards per row; a skeleton while the first load runs, a retry if it failed. */
 function GiftGrid({
   gifts,
@@ -193,7 +197,7 @@ function GiftGrid({
   styles: ReturnType<typeof makeStyles>;
 }) {
   const { width } = useWindowDimensions();
-  const cardWidth = Math.floor((width - spacing.md * 3) / 2);
+  const cardWidth = (width - GIFT_GRID_SIDE * 2 - GIFT_GRID_GAP) / 2;
 
   if (gifts === null) {
     return failed ? (
@@ -286,7 +290,8 @@ const makeStyles = (colors: ThemeColors) =>
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
     },
-    giftSectionTitle: { paddingTop: spacing.lg },
+    // Mockup: 22 px above WIN GIFTS, 4 px down to the tab bar.
+    giftSectionTitle: { paddingTop: 22, paddingBottom: 4 },
     pointTaskRow: { height: 90 },
     pointTaskRowContent: { paddingLeft: spacing.md, paddingRight: spacing.sm },
     pointTaskCard: {
@@ -319,8 +324,8 @@ const makeStyles = (colors: ThemeColors) =>
     giftGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.sm,
+      gap: GIFT_GRID_GAP,
+      paddingHorizontal: GIFT_GRID_SIDE,
+      paddingTop: 16,
     },
   });

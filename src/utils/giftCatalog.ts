@@ -40,6 +40,30 @@ export function formatAiAmount(
   return parts.join(' ');
 }
 
+/**
+ * An AI amount split for the Game tab card, which sets the number large and
+ * the rest under it: { value: "100", unit: "answers" }, { value: "30", unit:
+ * "minutes of speech to text" }. Same words as formatAiAmount.
+ */
+export function aiAmountParts(gift: AiCreditGift): { value: string; unit: string } {
+  const { amount, unit, unitDetail } = gift.reward;
+  const word = amount === 1 ? SINGULAR[unit] : unit;
+  return { value: numberFormat.format(amount), unit: [word, unitDetail].filter(Boolean).join(' ') };
+}
+
+/**
+ * A story card's line under its name on the Game tab: "New" until you own
+ * it, "Set 3 of 8 collected" once you own it and more of its set, otherwise
+ * "You own 1" / "You own 2".
+ */
+export function storyCardProgress(gift: StoryCardGift): string {
+  if (gift.owned <= 0) return 'New';
+  if (gift.owned === 1 && gift.setOwnedCount > 1) {
+    return `Set ${gift.setOwnedCount} of ${gift.reward.setSize} collected`;
+  }
+  return `You own ${gift.owned}`;
+}
+
 /** What a gift gives, as a card or "You win" line: "100 answers", "50 diamonds", "Hanuman's Leap". */
 export function formatGiftAmount(gift: Gift): string {
   switch (gift.kind) {

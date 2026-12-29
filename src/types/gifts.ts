@@ -61,6 +61,17 @@ export interface StoryCardReward {
   setSize: number;
   rarity: CardRarity;
   artUrl?: string;
+  /**
+   * The stand-in art panel's colors (#rrggbb), per card, until `artUrl`
+   * exists. Absent: the app tints the panel from the card's rarity.
+   */
+  artColors?: StoryCardArtColors;
+}
+
+export interface StoryCardArtColors {
+  background: string;
+  border: string;
+  ink: string;
 }
 
 export interface CurrencyReward {

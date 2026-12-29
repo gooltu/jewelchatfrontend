@@ -2,9 +2,8 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import {
   useStyles,
   type ThemeColors,
-  spacing,
+  fontFamilies,
   radius,
-  typography,
   states,
 } from '@components/design-system';
 
@@ -60,17 +59,26 @@ export function FilterChips<K extends string>({
   );
 }
 
+// The mockup's chips: 36 px tall, 14 px side padding, 13 px label, 8 px
+// apart, 12 px above the row. The selected chip keeps a 1 px edge in its own
+// fill so selecting doesn't shift the row.
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    row: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+    row: { gap: 8, paddingHorizontal: 16, paddingTop: 12 },
     chip: {
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs + 2,
+      minHeight: 36,
+      justifyContent: 'center',
+      paddingHorizontal: 14,
       borderRadius: radius.full,
       borderWidth: 1,
       borderColor: colors.outlineVariant,
     },
     chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-    label: { ...typography.labelLg, color: colors.onSurfaceVariant },
+    label: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 13,
+      lineHeight: 16,
+      color: colors.onSurfaceVariant,
+    },
     labelSelected: { color: colors.onPrimary },
   });

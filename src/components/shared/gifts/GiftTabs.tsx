@@ -1,24 +1,25 @@
-import { Layers, Sparkles, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   useStyles,
   useThemeColors,
   type ThemeColors,
-  spacing,
-  typography,
+  fontFamilies,
   states,
 } from '@components/design-system';
+import { GiftGlyph, type GiftGlyphName } from './GiftGlyph';
 import type { GiftTab } from '@app-types/gifts';
 
-const TABS: { key: GiftTab; label: string; icon: LucideIcon }[] = [
-  { key: 'ai', label: 'AI credits', icon: Sparkles },
-  { key: 'digital', label: 'Digital gifts', icon: Layers },
+const TABS: { key: GiftTab; label: string; icon: GiftGlyphName }[] = [
+  { key: 'ai', label: 'AI credits', icon: 'sparkle' },
+  { key: 'digital', label: 'Digital gifts', icon: 'cards' },
 ];
 
 /**
  * The Game tab's full-width, underlined two-tab bar (AI credits / Digital
- * gifts). The design system has no tab bar yet, so this is built from its
- * tokens. testIDs: `game.gifts.tab.<ai|digital>` (+ `.selected`).
+ * gifts), drawn to the "Game tab" mockup: 52 px tabs, 15 px label with an
+ * 18 px icon, the selected one in primary with a 3 px underline sitting on
+ * the bar's 1 px bottom rule. The design system has no tab bar yet, so this
+ * is built from its tokens. testIDs: `game.gifts.tab.<ai|digital>` (+ `.selected`).
  */
 export function GiftTabs({
   selected,
@@ -31,9 +32,9 @@ export function GiftTabs({
   const colors = useThemeColors();
   return (
     <View style={styles.bar} accessibilityRole="tablist">
-      {TABS.map(({ key, label, icon: Icon }) => {
+      {TABS.map(({ key, label, icon }) => {
         const isSelected = key === selected;
-        const color = isSelected ? colors.primary : colors.onSurfaceVariant;
+        const color = isSelected ? colors.primary : colors.outline;
         return (
           <Pressable
             key={key}
@@ -44,11 +45,9 @@ export function GiftTabs({
             accessibilityState={{ selected: isSelected }}
             accessibilityLabel={label}
           >
-            <View style={styles.tabInner}>
-              <Icon size={18} color={color} />
-              <Text style={[styles.label, { color }]}>{label}</Text>
-            </View>
-            <View style={[styles.underline, isSelected && { backgroundColor: colors.primary }]} />
+            <GiftGlyph name={icon} size={18} color={color} />
+            <Text style={[styles.label, { color }]}>{label}</Text>
+            {isSelected ? <View style={styles.underline} /> : null}
           </Pressable>
         );
       })}
@@ -60,17 +59,25 @@ const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     bar: {
       flexDirection: 'row',
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.outlineVariant,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.surfaceContainerHighest,
     },
-    tab: { flex: 1, alignItems: 'stretch' },
-    tabInner: {
+    tab: {
+      flex: 1,
+      minHeight: 52,
+      marginBottom: -1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: spacing.xs,
-      paddingVertical: spacing.sm + spacing.xs,
+      gap: 8,
     },
-    label: { ...typography.labelLg },
-    underline: { height: 3, backgroundColor: 'transparent' },
+    label: { fontFamily: fontFamilies.interSemiBold, fontSize: 15, lineHeight: 18 },
+    underline: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: 3,
+      backgroundColor: colors.primary,
+    },
   });

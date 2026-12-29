@@ -628,7 +628,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `onboarding.get-started`.
 - Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`);
   gifts: `game.gifts.tab.<ai|digital>` (+ `.selected`), `game.gifts.kind.<text|image|video|audio>` (+ `.selected`),
-  `game.gifts.loading`/`.empty`/`.error`, `game.gift.<gift id>` (+ `.tag` Open source/Closed, `.rarity`, `.owned`; no level or price ids);
+  `game.gifts.loading`/`.empty`/`.error`, `game.gift.<gift id>` (+ `.tag` Open source/Closed, `.amount`/`.unit` on AI cards, `.set`, `.rarity`, `.owned` on story cards; no level or price ids);
   `task-detail.redeem`/`.locked`/`.timer`, `task-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`);
   `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.coming-soon`/`.already-won`/`.limit`/`.error`/`.not-found`,
   `gift-detail.level` (+ `.ok`/`.missing`), `gift-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`), `gift-detail.amount`,
