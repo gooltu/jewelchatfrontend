@@ -16,6 +16,7 @@ import {
   formatGiftAmount,
   licenseTag,
   rarityLabel,
+  stockLabel,
   storyCardProgress,
 } from '../../../utils/giftCatalog';
 import type {
@@ -67,7 +68,7 @@ export function GiftCard({
       ) : gift.kind === 'story_card' ? (
         <StoryCardBody gift={gift} testID={testID} styles={styles} />
       ) : (
-        <CurrencyCardBody gift={gift} styles={styles} />
+        <CurrencyCardBody gift={gift} testID={testID} styles={styles} />
       )}
     </Pressable>
   );
@@ -75,10 +76,10 @@ export function GiftCard({
 
 function accessibilityLabel(gift: Gift): string {
   if (gift.kind === 'ai_credit')
-    return `${gift.reward.name}, ${formatGiftAmount(gift)}, ${licenseTag(gift)}`;
+    return `${gift.reward.name}, ${formatGiftAmount(gift)}, ${licenseTag(gift)}, ${stockLabel(gift)}`;
   if (gift.kind === 'story_card')
-    return `${gift.reward.name}, ${rarityLabel(gift.reward.rarity)} card, ${storyCardProgress(gift)}`;
-  return formatGiftAmount(gift);
+    return `${gift.reward.name}, ${rarityLabel(gift.reward.rarity)} card, ${storyCardProgress(gift)}, ${stockLabel(gift)}`;
+  return `${formatGiftAmount(gift)}, ${stockLabel(gift)}`;
 }
 
 type Styles = ReturnType<typeof makeStyles>;
@@ -129,6 +130,7 @@ function AiCreditCardBody({
           {unit}
         </Text>
       </View>
+      <StockLine gift={gift} testID={testID} styles={styles} />
     </>
   );
 }
@@ -183,12 +185,35 @@ function StoryCardBody({
         <Text testID={`${testID}.owned`} style={styles.maker} numberOfLines={1}>
           {storyCardProgress(gift)}
         </Text>
+        <StockLine gift={gift} testID={testID} styles={styles} />
       </View>
     </>
   );
 }
 
-function CurrencyCardBody({ gift, styles }: { gift: CurrencyGift; styles: Styles }) {
+/** The gift's stock, the last line of every card. */
+function StockLine({ gift, testID, styles }: { gift: Gift; testID: string; styles: Styles }) {
+  const soldOut = !gift.inStock || gift.quantityLeft === 0;
+  return (
+    <Text
+      testID={`${testID}.quantity`}
+      style={[styles.stock, soldOut && styles.stockSoldOut]}
+      numberOfLines={1}
+    >
+      {stockLabel(gift)}
+    </Text>
+  );
+}
+
+function CurrencyCardBody({
+  gift,
+  testID,
+  styles,
+}: {
+  gift: CurrencyGift;
+  testID: string;
+  styles: Styles;
+}) {
   const colors = useThemeColors();
   const diamond = gift.reward.currency === 'diamond';
   const color = diamond ? colors.primary : colors.warning;
@@ -204,6 +229,7 @@ function CurrencyCardBody({ gift, styles }: { gift: CurrencyGift; styles: Styles
         <Text style={styles.panelName} numberOfLines={1}>
           {formatGiftAmount(gift)}
         </Text>
+        <StockLine gift={gift} testID={testID} styles={styles} />
       </View>
     </>
   );
@@ -378,5 +404,13 @@ const makeStyles = (colors: ThemeColors) =>
       gap: 8,
       backgroundColor: colors.surfaceContainerLow,
     },
+    stock: {
+      fontFamily: fontFamilies.interMedium,
+      fontSize: 12,
+      lineHeight: 15,
+      color: colors.onSurfaceVariant,
+    },
+    stockSoldOut: { color: colors.error },
+
     currencyAmount: { fontFamily: fontFamilies.jakartaBold, fontSize: 26, lineHeight: 33 },
   });

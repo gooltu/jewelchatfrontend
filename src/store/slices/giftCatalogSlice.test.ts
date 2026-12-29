@@ -19,6 +19,8 @@ function card(id: number, setId = 's'): StoryCardGift {
     repeatable: true,
     available: true,
     inStock: true,
+    quantityLeft: null,
+    totalQuantity: null,
     weeklyCap: null,
     winsThisWeek: 0,
     wins: 0,

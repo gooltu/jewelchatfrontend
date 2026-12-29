@@ -25,6 +25,10 @@ interface GiftBase {
   /** False = "Coming soon" (an AI gift before its model is switched on). */
   available: boolean;
   inStock: boolean;
+  /** Stock left, or null when the gift is unlimited. */
+  quantityLeft: number | null;
+  /** Stock the gift started with, or null when unlimited (or unknown). */
+  totalQuantity: number | null;
   weeklyCap: number | null;
   winsThisWeek: number;
   /** Wins ever, by this user. */

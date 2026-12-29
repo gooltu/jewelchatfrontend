@@ -7,6 +7,8 @@ import {
   giftLevel,
   giftReadiness,
   newRedeemRequestId,
+  stockDetail,
+  stockLabel,
   storyCardProgress,
   winLabel,
 } from './giftCatalog';
@@ -21,6 +23,8 @@ const base = {
   repeatable: true,
   available: true,
   inStock: true,
+  quantityLeft: null,
+  totalQuantity: null,
   weeklyCap: null,
   winsThisWeek: 0,
   wins: 0,
@@ -244,5 +248,34 @@ describe('giftLevel', () => {
   it("names the gift's level, or 1 when any level can win it", () => {
     expect(giftLevel(ai(1, {}, { minLevel: 10 }))).toBe(10);
     expect(giftLevel(ai(2, {}, { minLevel: 0 }))).toBe(1);
+  });
+});
+
+describe('stock labels', () => {
+  const pack: Gift = {
+    ...base,
+    id: 90,
+    kind: 'currency',
+    reward: { currency: 'diamond', amount: 5 },
+  };
+
+  it('says Unlimited without a stock', () => {
+    expect(stockLabel(pack)).toBe('Unlimited');
+    expect(stockDetail(pack)).toBe('Unlimited');
+  });
+
+  it('counts what is left, with the total on the details page', () => {
+    const stocked = { ...pack, quantityLeft: 1200, totalQuantity: 5000 };
+    expect(stockLabel(stocked)).toBe('1,200 left');
+    expect(stockDetail(stocked)).toBe('1,200 of 5,000 left');
+    expect(stockDetail({ ...stocked, totalQuantity: null })).toBe('1,200 left');
+  });
+
+  it('says Sold out at 0 or when the server says so', () => {
+    expect(stockLabel({ ...pack, quantityLeft: 0, totalQuantity: 10, inStock: false })).toBe(
+      'Sold out',
+    );
+    expect(stockDetail({ ...pack, quantityLeft: 0, totalQuantity: 10 })).toBe('Sold out');
+    expect(stockLabel({ ...pack, inStock: false })).toBe('Sold out');
   });
 });

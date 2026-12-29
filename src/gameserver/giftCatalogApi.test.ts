@@ -14,6 +14,8 @@ const row = {
   repeatable: true,
   available: false,
   inStock: true,
+  quantityLeft: null,
+  totalQuantity: null,
   weeklyCap: null,
   winsThisWeek: 0,
   wins: 0,
@@ -40,6 +42,18 @@ describe('parseGift', () => {
       available: false,
       requirements: [{ jeweltypeId: 3, count: 5 }],
       reward: { modelId: 'llama', unit: 'answers', tags: ['Fast'] },
+    });
+  });
+
+  it('reads the stock, null when unlimited or malformed', () => {
+    expect(parseGift(row)).toMatchObject({ quantityLeft: null, totalQuantity: null });
+    expect(parseGift({ ...row, quantityLeft: 4, totalQuantity: 5 })).toMatchObject({
+      quantityLeft: 4,
+      totalQuantity: 5,
+    });
+    expect(parseGift({ ...row, quantityLeft: -1, totalQuantity: '5' })).toMatchObject({
+      quantityLeft: null,
+      totalQuantity: null,
     });
   });
 

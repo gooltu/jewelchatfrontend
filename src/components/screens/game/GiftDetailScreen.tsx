@@ -28,6 +28,7 @@ import {
   giftReadiness,
   licenseTag,
   rarityLabel,
+  stockDetail,
   winLabel,
 } from '../../../utils/giftCatalog';
 import type { Gift } from '@app-types/gifts';
@@ -142,6 +143,11 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
             <Text style={styles.subline}>{`Use within ${gift.reward.validDays} days`}</Text>
           ) : null}
         </View>
+
+        <Text style={styles.sectionTitle}>Available</Text>
+        <Text testID="gift-detail.quantity" style={[styles.infoText, styles.block]}>
+          {stockDetail(gift)}
+        </Text>
 
         <Text style={styles.sectionTitle}>Reach level</Text>
         <GiftLevelRow level={giftLevel(gift)} userLevel={userLevel} />

@@ -64,6 +64,20 @@ export function storyCardProgress(gift: StoryCardGift): string {
   return `You own ${gift.owned}`;
 }
 
+/** A gift's stock on its card: "Unlimited", "12 left" or "Sold out". */
+export function stockLabel(gift: Gift): string {
+  if (gift.quantityLeft === null) return gift.inStock ? 'Unlimited' : 'Sold out';
+  if (gift.quantityLeft <= 0) return 'Sold out';
+  return `${numberFormat.format(gift.quantityLeft)} left`;
+}
+
+/** A gift's stock on its details page: as stockLabel, with the total when known ("12 of 50 left"). */
+export function stockDetail(gift: Gift): string {
+  const left = gift.quantityLeft;
+  if (left === null || left <= 0 || gift.totalQuantity === null) return stockLabel(gift);
+  return `${numberFormat.format(left)} of ${numberFormat.format(gift.totalQuantity)} left`;
+}
+
 /** What a gift gives, as a card or "You win" line: "100 answers", "50 diamonds", "Hanuman's Leap". */
 export function formatGiftAmount(gift: Gift): string {
   switch (gift.kind) {

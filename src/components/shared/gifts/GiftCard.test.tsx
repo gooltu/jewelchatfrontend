@@ -16,6 +16,8 @@ const base = {
   repeatable: true,
   available: true,
   inStock: true,
+  quantityLeft: null,
+  totalQuantity: null,
   weeklyCap: null,
   winsThisWeek: 0,
   wins: 0,
@@ -59,6 +61,15 @@ describe('GiftCard', () => {
     expect(screen.getByTestId('game.gift.11.tag')).toBeTruthy();
     expect(screen.getByText('Closed')).toBeTruthy();
     expect(screen.queryByText(/level|lv|locked|₹|\$|coming soon/i)).toBeNull();
+  });
+
+  it.each([
+    [{}, 'Unlimited'],
+    [{ quantityLeft: 12, totalQuantity: 50 }, '12 left'],
+    [{ quantityLeft: 0, totalQuantity: 50, inStock: false }, 'Sold out'],
+  ])('shows the stock left (%o)', async (stock, label) => {
+    await renderCard({ ...closedModel, ...stock });
+    expect(screen.getByTestId('game.gift.11.quantity')).toHaveTextContent(label);
   });
 
   it('tags an open model', async () => {

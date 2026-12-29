@@ -105,6 +105,8 @@ export function parseGift(raw: unknown): Gift | null {
     repeatable: raw.repeatable !== false,
     available: raw.available === true,
     inStock: raw.inStock !== false,
+    quantityLeft: int(raw.quantityLeft) && raw.quantityLeft >= 0 ? raw.quantityLeft : null,
+    totalQuantity: int(raw.totalQuantity) && raw.totalQuantity >= 0 ? raw.totalQuantity : null,
     weeklyCap: int(raw.weeklyCap) ? raw.weeklyCap : null,
     winsThisWeek: int(raw.winsThisWeek) ? raw.winsThisWeek : 0,
     wins: int(raw.wins) ? raw.wins : 0,
