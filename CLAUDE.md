@@ -433,7 +433,7 @@ back for every jewel collected from it.
 - **Data:** `gameserver/giftCatalogApi.ts` parses each row into a `Gift` (`types/gifts.ts`), a union on `kind`: `ai_credit`, `story_card`, `currency`. Unknown kinds and malformed rows are dropped. An AI gift's unit is always derived from its modality.
 - **Tabs:** AI credits (Text/Image/Video/Audio chips; open models first, then closed, by priority: `aiGiftsFor`) and Digital gifts (story cards, then diamond packs, then coin packs: `digitalGifts`). Tab and chip live in `giftCatalogSlice`. `gameService.showAiGifts()` selects the AI tab before Jewel AI's "Win more answers"/"Earn more" links open the Game tab.
 - **Cards** (`components/shared/gifts/`: `GiftTabs`, `FilterChips`, `GiftCard`, `GiftArt`; built from design-system tokens, which has no tab bar, chip or card yet) never show a level, price or lock. A closed model differs from an open one only by its "Closed" tag. A story card without `artUrl` shows its Devanagari name on a panel tinted by rarity, in the system font.
-- **Details** (`GiftDetailScreen`, route `GiftDetail { giftId }`): "You win", Reach level (fixed `minLevel`), Collect jewels (`JewelRequirementRow`), set progress for story cards, About, and one button from `giftReadiness`: Win, Coming soon (AI gift not switched on), Already won, Out of stock, weekly limit, Reach level N, Collect all jewels. "Want more?" packs aren't shown yet.
+- **Details** (`GiftDetailScreen`, route `GiftDetail { giftId }`): "You win", Reach level (fixed `minLevel`), Collect jewels (`JewelRequirementRow`), Available (stock left), About (a story card's set isn't shown here), and one button from `giftReadiness`: Win, Coming soon (AI gift not switched on), Already won, Out of stock, weekly limit, Reach level N, Collect all jewels. "Want more?" packs aren't shown yet.
 - **Win:** `gameService.redeemGift` makes one 24-char `requestId` per tap and reuses it for the single retry after a network failure, so the server never spends twice. On success it refreshes `/getGameState`, the catalog and (AI gifts) the AI wallet, then `TaskCelebrationOverlay` shows.
 - **Wording for AI amounts:** count what you get: text = answers, image = images, video = videos, audio = minutes ("100 answers", "1 answer", "30 minutes of speech to text", "Win 100 answers"). Never "credits", "replies", "clips" or "min" as a unit; "AI credits" names the tab and wallet only. Every such string comes from `utils/giftCatalog.formatAiAmount`.
 
@@ -632,7 +632,7 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `task-detail.redeem`/`.locked`/`.timer`, `task-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`);
   `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.coming-soon`/`.already-won`/`.limit`/`.error`/`.not-found`,
   `gift-detail.level` (+ `.ok`/`.missing`), `gift-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`), `gift-detail.amount`,
-  `gift-detail.tag`, `gift-detail.rarity`, `gift-detail.set-progress`;
+  `gift-detail.tag`, `gift-detail.rarity`, `gift-detail.quantity`;
   `factory.<factory_id>` (+ `.start`/`.locked`/`.stop`/`.stop-locked`/`.transfer`), `factory.store-full`;
   `jewel-store`, `jewel-store.total` (`.total.full` when full), `jewel-store.count.<jeweltype>`;
   overlays `task-celebration`, `task-explosion`. `task_id` is the catalog task id, the same on

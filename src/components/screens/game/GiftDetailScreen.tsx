@@ -6,7 +6,6 @@ import {
   type ThemeColors,
   ButtonGhost,
   ButtonPrimary,
-  ProgressBar,
   spacing,
   radius,
   typography,
@@ -131,7 +130,7 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
               </View>
             ) : null}
           </View>
-          <Text style={styles.subline}>{giftSubline(gift)}</Text>
+          {giftSubline(gift) ? <Text style={styles.subline}>{giftSubline(gift)}</Text> : null}
         </View>
 
         <View style={styles.winBlock}>
@@ -165,17 +164,6 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
               />
             ))}
           </>
-        ) : null}
-
-        {gift.kind === 'story_card' ? (
-          <View style={styles.block}>
-            <ProgressBar
-              testID="gift-detail.set-progress"
-              progress={gift.setOwnedCount / gift.reward.setSize}
-              label={`${gift.reward.setName} set`}
-              value={`${gift.setOwnedCount} of ${gift.reward.setSize}`}
-            />
-          </View>
         ) : null}
 
         {gift.about ? (
@@ -258,12 +246,13 @@ function giftTitle(gift: Gift): string {
   return gift.kind === 'currency' ? formatGiftAmount(gift) : gift.reward.name;
 }
 
-function giftSubline(gift: Gift): string {
+/** The line under the title; none for a story card (its set isn't shown here). */
+function giftSubline(gift: Gift): string | null {
   switch (gift.kind) {
     case 'ai_credit':
       return gift.reward.maker;
     case 'story_card':
-      return `${gift.reward.setName} set`;
+      return null;
     case 'currency':
       return gift.reward.currency === 'diamond' ? 'Diamond pack' : 'Coin pack';
   }

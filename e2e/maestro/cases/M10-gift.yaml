@@ -60,7 +60,6 @@ tags: [game]
 - extendedWaitUntil:
     visible: { id: "gift-detail.redeem" }
     timeout: 15000
-- assertVisible: { id: "gift-detail.set-progress" }
 - tapOn: { id: "gift-detail.redeem" }
 - extendedWaitUntil:
     visible: { id: "task-celebration" }
