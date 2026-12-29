@@ -423,7 +423,7 @@ async function handleMessageStanza(
   });
 
   await incrementUnreadCount(chatRoomJid);
-  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now });
+  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now, aiModel });
 
   // Send a delivery receipt back unconditionally, matching this server's
   // own unconditional-receipt behavior (no <request/> needed on either

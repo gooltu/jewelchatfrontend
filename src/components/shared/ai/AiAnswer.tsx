@@ -6,6 +6,7 @@ import {
   type MarkdownMessageContent,
   type MarkdownTone,
 } from '@components/design-system';
+import { aiPreviewText } from '../../../utils/aiPreview';
 
 /**
  * How Jewel AI answers are shown everywhere: as Markdown (the models answer
@@ -38,7 +39,7 @@ export function aiAnswerPlainText(text: string): string {
 
 /** One line of plain text, for a chat-list snippet. */
 export function aiAnswerPreview(text: string): string {
-  return markdownToPlainText(text).replace(/\s+/g, ' ').trim();
+  return aiPreviewText(text);
 }
 
 /** An answer outside a bubble (sheets, cards). */

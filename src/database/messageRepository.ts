@@ -1,6 +1,7 @@
 import { getDatabase } from './index';
 import { MSG_TYPE } from '../types/chat';
 import type { ChatMessage, MessageStatus } from '../types/chat';
+import { previewText } from '../utils/aiPreview';
 
 /**
  * CRUD + paginated reads on ChatMessage. Update methods are split one flag
@@ -458,7 +459,7 @@ export async function recomputeLastMessagePreview(chatRoomJid: string): Promise<
   );
   await db.runAsync(
     `UPDATE Contact SET MSG_TEXT = ?, MSG_TYPE = ?, LAST_MSG_CREATED_TIME = ? WHERE JID = ?;`,
-    [latest?.MSG_TEXT ?? null, latest?.MSG_TYPE ?? null, latest?.CREATED_TIME ?? null, chatRoomJid],
+    [previewText(latest?.MSG_TEXT ?? null, latest?.AI_MODEL), latest?.MSG_TYPE ?? null, latest?.CREATED_TIME ?? null, chatRoomJid],
   );
 }
 

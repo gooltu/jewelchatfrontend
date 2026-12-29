@@ -1044,6 +1044,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     msgText: message.msgText,
     msgType: message.msgType,
     createdTime: message.timestampMs,
+    aiModel: message.aiModel,
   });
   return true;
 }
@@ -1397,6 +1398,7 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         msgText: last.message.MSG_TEXT,
         msgType: last.message.MSG_TYPE,
         createdTime: last.createdTime,
+        aiModel: last.message.AI_MODEL,
       });
     }
     notifyRoom(targetJid);
@@ -1623,6 +1625,7 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     msgText: params.text,
     msgType: 0,
     createdTime: now,
+    aiModel: params.aiModel,
   });
   notifyRoom(params.chatRoomJid);
 
