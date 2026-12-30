@@ -1584,7 +1584,7 @@ export interface SendTextMessageParams {
   senderName: string | null;
   replyParent?: number | null;
   /**
-   * A Jewel AI answer posted to a group (services/aiService.askInGroup): the
+   * A Jewel AI answer sent to a 1:1 or group chat (services/aiService.askInChat): the
    * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
    */
   aiModel?: string | null;

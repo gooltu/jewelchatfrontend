@@ -41,8 +41,10 @@ interface OutOfAnswersCardProps {
   wallet: AiWallet | null;
   models: AiModel[];
   smartModels?: string[];
-  /** `group`: nothing reached the group; offers Send without AI. */
-  variant: 'thread' | 'group' | 'sheet';
+  /** `chat`: an ＠Jewel AI ask in a 1:1 or group chat; nothing was sent, offers Send without AI. */
+  variant: 'thread' | 'chat' | 'sheet';
+  /** `chat` only: who nothing was sent to ("the group", or the other person's name). */
+  sentTo?: string;
   onAnswerWith?: (choice: AiModelChoice) => void;
   onWinMore: () => void;
   onSendWithoutAi?: () => void;
@@ -62,6 +64,7 @@ export function OutOfAnswersCard({
   models,
   smartModels,
   variant,
+  sentTo = 'the chat',
   onAnswerWith,
   onWinMore,
   onSendWithoutAi,
@@ -72,14 +75,14 @@ export function OutOfAnswersCard({
   const alt = alternativeChoice(failedChoice, wallet, models, smartModels);
   const failedName = aiService.modelName(failedChoice, models);
   const title =
-    variant === 'group'
+    variant === 'chat'
       ? 'No AI answers left'
       : failedChoice === 'auto'
         ? 'No Fast answers left'
         : `${failedName} answers used up`;
   const body =
-    variant === 'group'
-      ? `Asking Jewel AI here uses 1 answer, and you have none left for ${failedChoice === 'auto' ? 'Fast models' : failedName}. Nothing was sent to the group.`
+    variant === 'chat'
+      ? `Asking Jewel AI here uses 1 answer, and you have none left for ${failedChoice === 'auto' ? 'Fast models' : failedName}. Nothing was sent to ${sentTo}.`
       : variant === 'sheet'
         ? `You have no ${failedChoice === 'auto' ? 'Fast' : failedName} answers left.`
         : `You have no ${failedChoice === 'auto' ? 'Fast' : failedName} answers left. Your question is saved${alt ? ': another model can answer it now, or win more in the game.' : '. Win more answers in the game.'}`;
@@ -96,7 +99,7 @@ export function OutOfAnswersCard({
             onPress={() => onAnswerWith(alt.choice)}
           />
         ) : null}
-        {variant === 'group' && onSendWithoutAi ? (
+        {variant === 'chat' && onSendWithoutAi ? (
           <ButtonPrimary
             testID={subTestID(testID, 'send-without-ai')}
             label="Send without AI"

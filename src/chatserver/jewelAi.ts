@@ -3,11 +3,11 @@ import { firstChildByTagNameNs } from './xmlHelpers';
 import { isDocPrefix, parseDocument, serializeDocument, sharedDocument } from '../utils/aiDocument';
 
 /**
- * Marks a group message as a Jewel AI answer:
+ * Marks a 1:1 or group message as a Jewel AI answer:
  *
  *   <jewelai xmlns="urn:jewelchat:ai" model="llama"/>
  *
- * The asker's app makes the answer (services/aiService.askInGroup) and posts
+ * The asker's app makes the answer (services/aiService.askInChat) and posts
  * it with this child. MUC Light keeps a groupchat message's children (not its
  * attributes, see MESSAGE_META_NS), so every member and MAM copy carries it.
  * A receiver stores the model in `ChatMessage.AI_MODEL`, attaches **no
