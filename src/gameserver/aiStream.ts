@@ -3,7 +3,7 @@ import { env } from '../config/env';
 import { authHeadersFor, notifyUnauthorized, refreshAccessTokenForStream } from './client';
 import { AiRequestError, aiErrorFromBody } from './aiApi';
 import { SseParser } from '../utils/sseParser';
-import type { AiChatRequest, AiModelBalance, AiStreamEvent } from '../types/ai';
+import type { AiChatRequest, AiDocKind, AiModelBalance, AiStreamEvent } from '../types/ai';
 
 /**
  * POST /ai/chat as a stream of server-sent events. React Native's built-in
@@ -14,7 +14,8 @@ import type { AiChatRequest, AiModelBalance, AiStreamEvent } from '../types/ai';
  *   token refresh + retry on a 401.
  * - A refusal before streaming (402 no_balance, 409 in_flight, 503 busy, …)
  *   throws AiRequestError with the server's code.
- * - Events go to `onEvent` in order: meta, delta…, then done or error. The
+ * - Events go to `onEvent` in order: meta, delta…, then done or error (an
+ *   answer that becomes a document adds the `document*` events before done). The
  *   promise resolves after done/error. A stream that ends without either
  *   throws AiRequestError `interrupted`.
  * - Aborting `signal` closes the connection, which cancels the answer on the
@@ -51,6 +52,43 @@ function parseEvent(event: string, data: string): AiStreamEvent | null {
         spent: Number(payload.spent ?? 0),
         balance: Array.isArray(payload.balance) ? (payload.balance as AiModelBalance[]) : [],
       };
+    case 'document':
+      return {
+        type: 'document',
+        kind: String(payload.kind ?? 'report') as AiDocKind,
+        size: payload.size === 'long' ? 'long' : 'short',
+        title: String(payload.title ?? ''),
+        outline: Array.isArray(payload.outline) ? payload.outline.map(String) : [],
+      };
+    case 'document_start':
+      return {
+        type: 'document_start',
+        docId: String(payload.docId ?? ''),
+        prefix: String(payload.prefix ?? ''),
+        size: payload.size === 'long' ? 'long' : 'short',
+        units: Number(payload.units ?? 0),
+      };
+    case 'document_progress':
+      return {
+        type: 'document_progress',
+        section: Number(payload.section ?? 0),
+        of: payload.of == null ? null : Number(payload.of),
+      };
+    case 'document_done':
+      return {
+        type: 'document_done',
+        docId: String(payload.docId ?? ''),
+        prefix: String(payload.prefix ?? ''),
+        status: payload.status === 'partial' ? 'partial' : 'done',
+        size: payload.size === 'long' ? 'long' : 'short',
+        units: Number(payload.units ?? 0),
+        sections: Number(payload.sections ?? 0),
+        charts: Number(payload.charts ?? 0),
+      };
+    case 'document_failed':
+      return { type: 'document_failed', code: typeof payload.code === 'string' ? payload.code : 'error' };
+    case 'document_skipped':
+      return { type: 'document_skipped', needed: Number(payload.needed ?? 0) };
     case 'error':
       return {
         type: 'error',

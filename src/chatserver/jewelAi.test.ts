@@ -1,5 +1,5 @@
 import { DOMParser } from '@xmldom/xmldom';
-import { JEWEL_AI_NS, readJewelAiModel, withJewelAiElement } from './jewelAi';
+import { JEWEL_AI_NS, readAiDocument, readJewelAiModel, withAiDocElement, withJewelAiElement } from './jewelAi';
 
 // Minimal stand-in for Strophe's $msg builder (c/t/up/tree), as in
 // receiptStanzas.test.ts: the real package can't load under jest.
@@ -80,5 +80,61 @@ describe('readJewelAiModel', () => {
   it('is null for a normal message or another namespace', () => {
     expect(readJewelAiModel(parse(''))).toBeNull();
     expect(readJewelAiModel(parse('<jewelai xmlns="urn:other" model="llama"/>'))).toBeNull();
+  });
+});
+
+const PREFIX = 'uploads/aidocs/7/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/';
+const DOC_JSON = JSON.stringify({
+  kind: 'study',
+  title: 'Photosynthesis & you',
+  size: 'long',
+  status: 'done',
+  prefix: PREFIX,
+  docId: '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8',
+  outline: ['Light', 'Dark'],
+  sections: 3,
+  charts: 1,
+  units: 3,
+  progress: null,
+});
+
+describe('<aidoc/>', () => {
+  it('goes next to <jewelai/> with the prefix, kind, title and counts, and nothing about cost', () => {
+    const stanza = withAiDocElement(
+      withJewelAiElement($msg({ to: 'a@jewelchat.net', type: 'chat' }).c('body', {}).t('📄 Photosynthesis'), 'llama'),
+      DOC_JSON,
+    );
+    const xml = Strophe.serialize(stanza.tree());
+    expect(xml).toContain(`<jewelai xmlns='${JEWEL_AI_NS}' model='llama'/><aidoc xmlns='${JEWEL_AI_NS}' prefix='${PREFIX}'`);
+    expect(xml).toContain("kind='study'");
+    expect(xml).toContain("sections='3' charts='1'");
+    expect(xml).not.toContain('units');
+  });
+
+  it('is not added for a document with no prefix', () => {
+    const stanza = withAiDocElement($msg({ to: 'a@jewelchat.net' }).c('body', {}).t('x'), JSON.stringify({ title: 'x', status: 'failed' }));
+    expect(Strophe.serialize(stanza.tree())).not.toContain('aidoc');
+  });
+
+  it('reads back as a document', () => {
+    const json = readAiDocument(
+      parse(`<aidoc xmlns="${JEWEL_AI_NS}" prefix="${PREFIX}" kind="study" title="Photosynthesis &amp; you" size="long" status="partial" sections="3" charts="1"/>`),
+    );
+    expect(JSON.parse(json ?? 'null')).toMatchObject({
+      kind: 'study',
+      title: 'Photosynthesis & you',
+      status: 'partial',
+      prefix: PREFIX,
+      docId: '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8',
+      sections: 3,
+      charts: 1,
+      units: null,
+    });
+  });
+
+  it('refuses a prefix that is not a document\'s', () => {
+    expect(readAiDocument(parse(`<aidoc xmlns="${JEWEL_AI_NS}" prefix="uploads/media/7/x.jpg" title="x"/>`))).toBeNull();
+    expect(readAiDocument(parse(`<aidoc xmlns="${JEWEL_AI_NS}" prefix="../../etc/" title="x"/>`))).toBeNull();
+    expect(readAiDocument(parse(''))).toBeNull();
   });
 });

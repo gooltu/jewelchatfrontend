@@ -24,6 +24,7 @@ import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
 import { TransactionHistoryScreen } from '@components/screens/profile/TransactionHistoryScreen';
 import { AiThreadsScreen } from '@components/screens/ai/AiThreadsScreen';
 import { AiChatScreen } from '@components/screens/ai/AiChatScreen';
+import { AiDocumentScreen } from '@components/screens/ai/AiDocumentScreen';
 import { AiWalletScreen } from '@components/screens/ai/AiWalletScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
@@ -65,6 +66,7 @@ function SignedInNavigator() {
       <RootStack.Screen name="AiThreads" component={AiThreadsScreen} />
       <RootStack.Screen name="AiChat" component={AiChatScreen} />
       <RootStack.Screen name="AiWallet" component={AiWalletScreen} />
+      <RootStack.Screen name="AiDocument" component={AiDocumentScreen} />
       <RootStack.Screen name="EditProfilePicture" component={EditProfilePictureScreen} />
       <RootStack.Screen
         name="MediaViewer"

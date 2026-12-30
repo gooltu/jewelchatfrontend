@@ -5,6 +5,7 @@ import {
   aiAnswerPhase,
   aiAnswerStarted,
   aiAnswerText,
+  aiAnswerDocument,
   aiBalanceUpdated,
   aiDisabled,
   aiModelsLoaded,
@@ -23,6 +24,8 @@ import {
   type AiHistoryPage,
 } from '../gameserver/aiApi';
 import { streamAiChat } from '../gameserver/aiStream';
+import { applyDocumentEvent, parseDocument, serializeDocument } from '../utils/aiDocument';
+import { forgetDocuments, prefetchDocument } from './aiDocumentService';
 import * as repo from '../database/aiThreadRepository';
 import { getMessagesPage } from '../database/messageRepository';
 import { resolveGroupMemberDisplayName } from './identityService';
@@ -31,6 +34,7 @@ import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import type {
   AiChatRequest,
   AiContextLine,
+  AiDocument,
   AiModel,
   AiModelBalance,
   AiModelChoice,
@@ -85,7 +89,8 @@ export type AiFailure =
   | { kind: 'failed'; code: string };
 
 export type AiAskResult =
-  | { ok: true; text: string; model: string }
+  /** `document` is set when the answer became a Jewel AI document (thread and private ask only). */
+  | { ok: true; text: string; model: string; document?: AiDocument | null }
   | { ok: false; cancelled: true }
   | { ok: false; cancelled?: false; failure: AiFailure };
 
@@ -302,6 +307,8 @@ interface StreamOutcome {
   started: boolean;
   text: string;
   model: string | null;
+  /** The document this answer became, in whatever state it reached. */
+  document: AiDocument | null;
   result: AiAskResult;
 }
 
@@ -311,6 +318,7 @@ async function runStream(requestId: string, body: AiChatRequest): Promise<Stream
   let text = '';
   let model: string | null = null;
   let started = false;
+  let document = null as AiDocument | null;
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   const flush = () => {
     flushTimer = null;
@@ -336,10 +344,24 @@ async function runStream(requestId: string, body: AiChatRequest): Promise<Stream
           case 'done':
             model = event.model || model;
             store.dispatch(aiBalanceUpdated(event.balance));
-            outcome = { ok: true, text, model: model ?? '' };
+            outcome = { ok: true, text, model: model ?? '', ...(document ? { document } : {}) };
             break;
           case 'error':
             outcome = { ok: false, failure: failureFromCode(event.code) };
+            break;
+          case 'document':
+          case 'document_start':
+          case 'document_progress':
+          case 'document_done':
+          case 'document_failed':
+            document = applyDocumentEvent(document, event);
+            store.dispatch(aiAnswerDocument({ requestId, document }));
+            if (event.type === 'document_done' && document) prefetchDocument(document);
+            break;
+          case 'document_skipped':
+            // Not enough answers for a document: the chat reply stands alone.
+            document = null;
+            store.dispatch(aiAnswerDocument({ requestId, document: null }));
             break;
         }
       },
@@ -352,11 +374,17 @@ async function runStream(requestId: string, body: AiChatRequest): Promise<Stream
     flush();
   }
   if (!outcome) outcome = { ok: false, failure: { kind: 'offline' } };
-  if (outcome.ok && !outcome.text.trim()) outcome = { ok: false, failure: { kind: 'failed', code: 'empty' } };
+  if (outcome.ok && !outcome.text.trim() && !document) outcome = { ok: false, failure: { kind: 'failed', code: 'empty' } };
+  // Stopped or cut off while the document was being written: the server keeps
+  // it as unfinished once enough was written, or gives the answers back.
+  // Keep the card either way; opening one that was given back says it's gone.
+  if (!outcome.ok && document?.status === 'writing') {
+    document = { ...document, status: document.prefix ? 'partial' : 'failed', progress: null };
+  }
   const failure = failureOf(outcome);
   if (failure?.kind === 'no_balance') void refreshAiWallet();
   if (failure?.kind === 'disabled') store.dispatch(aiDisabled());
-  return { started, text, model, result: outcome };
+  return { started, text, model, document, result: outcome };
 }
 
 // ---------------------------------------------------------------------------
@@ -422,7 +450,9 @@ export async function setThreadModelChoice(threadId: number, choice: AiModelChoi
 export async function deleteThread(threadId: number): Promise<void> {
   const active = store.getState().ai.active;
   if (active?.target.kind === 'thread' && active.target.threadId === threadId) cancelActiveAnswer();
+  const rows = await repo.getThreadMessages(threadId);
   await repo.deleteThread(ownerId(), threadId);
+  forgetDocuments(rows.map((r) => parseDocument(r.DOCUMENT)).filter((d): d is AiDocument => !!d));
   changed();
 }
 
@@ -431,8 +461,15 @@ export function historyTurns(rows: AiMessage[]): AiTurn[] {
   const turns: AiTurn[] = [];
   for (const row of rows) {
     if (row.ROLE === 'assistant' && row.STATUS !== 'done') continue;
-    if (!row.TEXT.trim()) continue;
-    turns.push({ role: row.ROLE, content: row.TEXT });
+    const doc = row.ROLE === 'assistant' ? parseDocument(row.DOCUMENT) : null;
+    // The model only sees the chat reply of a document, plus a note of it,
+    // so a follow-up ("make it shorter") knows what was written.
+    const content =
+      doc && (doc.status === 'done' || doc.status === 'partial')
+        ? `${row.TEXT.trim()}\n\n(You wrote a document: "${doc.title}".)`.trim()
+        : row.TEXT;
+    if (!content.trim()) continue;
+    turns.push({ role: row.ROLE, content });
   }
   return turns.slice(-THREAD_HISTORY_TURNS);
 }
@@ -458,16 +495,20 @@ async function answerInThread(
   }
   changed();
   try {
-    const { text, model, result } = await runStream(requestId, {
+    const { text, model, document, result } = await runStream(requestId, {
       requestId,
       model: choice,
       purpose: 'thread',
       messages: history,
     });
+    const docJson = document ? serializeDocument(document) : null;
     if (result.ok) {
-      await repo.finishMessage({ messageId: assistant._ID, threadId: thread._ID, text: result.text, model: result.model, status: 'done', errorCode: null });
+      await repo.finishMessage({ messageId: assistant._ID, threadId: thread._ID, text: result.text, model: result.model, status: 'done', errorCode: null, document: docJson });
     } else if (result.cancelled) {
-      await repo.finishMessage({ messageId: assistant._ID, threadId: thread._ID, text, model, status: 'cancelled', errorCode: 'cancelled' });
+      await repo.finishMessage({ messageId: assistant._ID, threadId: thread._ID, text, model, status: 'cancelled', errorCode: 'cancelled', document: docJson });
+    } else if (document && document.status !== 'failed') {
+      // The answer broke off after its document was written: keep both.
+      await repo.finishMessage({ messageId: assistant._ID, threadId: thread._ID, text, model, status: 'cancelled', errorCode: 'interrupted', document: docJson });
     } else {
       const failure = failureOf(result) ?? { kind: 'offline' };
       const code = failure.kind === 'failed' ? failure.code : failure.kind;
@@ -534,7 +575,7 @@ async function senderLabel(
   opts: { myJid: string | null; isGroup: boolean; peerName: string | null },
 ): Promise<string> {
   // A forwarded answer was sent by a person, so it's theirs below.
-  if (m.AI_MODEL && !m.IS_FORWARD) return JEWEL_AI_NAME;
+  if (m.AI_MODEL && !m.IS_FORWARD && !m.AI_DOCUMENT) return JEWEL_AI_NAME;
   if (opts.myJid && m.CREATOR_JID === opts.myJid) return 'You';
   if (!opts.isGroup) return opts.peerName ?? 'Them';
   if (m.CREATOR_JID) {
@@ -614,20 +655,70 @@ async function askInSheet(body: WithoutRequestId<AiChatRequest>): Promise<AiAskR
 
 /**
  * Private ask about one message (screen 10): only the asker sees the answer,
- * nothing is stored or sent to the chat.
+ * nothing is sent to the chat. An answer that became a document is kept in a
+ * new Jewel AI chat (saveSheetDocument), since the sheet itself keeps nothing.
  */
-export function askAboutMessage(args: {
+export async function askAboutMessage(args: {
   quoted: AiContextLine;
   question: string;
   context?: AiContextLine[];
   model?: AiModelChoice;
 }): Promise<AiAskResult> {
-  return askInSheet({
+  const result = await askInSheet({
     model: args.model ?? 'auto',
     purpose: 'private_ask',
     question: args.question,
     context: { quoted: args.quoted, ...(args.context?.length ? { messages: args.context } : {}) },
   });
+  if (result.ok && result.document && result.document.status !== 'failed') {
+    try {
+      await saveSheetDocument({ question: args.question, quoted: args.quoted, result: { ...result, document: result.document } });
+    } catch (err) {
+      if (__DEV__) console.log('[aiService] saveSheetDocument failed', err);
+    }
+  }
+  return result;
+}
+
+/**
+ * Keeps a private ask's document: a new Jewel AI chat holding the question
+ * (with the message it was about) and the answer with its document. Returns
+ * the chat's id.
+ */
+async function saveSheetDocument(args: {
+  question: string;
+  quoted: AiContextLine;
+  result: { text: string; model: string; document: AiDocument };
+}): Promise<number> {
+  const now = Date.now();
+  const thread = await repo.createThread({
+    ownerUserId: ownerId(),
+    title: titleFromQuestion(args.result.document.title),
+    modelChoice: 'auto',
+    now,
+  });
+  const question = `${args.question}\n\n> ${args.quoted.sender}: ${args.quoted.text.replace(/\s+/g, ' ').trim()}`;
+  await repo.insertMessage({ threadId: thread._ID, role: 'user', text: question, model: null, modelChoice: 'auto', status: 'done', now });
+  const answer = await repo.insertMessage({
+    threadId: thread._ID,
+    role: 'assistant',
+    text: '',
+    model: args.result.model,
+    modelChoice: 'auto',
+    status: 'streaming',
+    now: now + 1,
+  });
+  await repo.finishMessage({
+    messageId: answer._ID,
+    threadId: thread._ID,
+    text: args.result.text,
+    model: args.result.model,
+    status: 'done',
+    errorCode: null,
+    document: serializeDocument(args.result.document),
+  });
+  changed();
+  return thread._ID;
 }
 
 /** Catch-up on unread messages (screen 11), only for the asker. */

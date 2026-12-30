@@ -20,6 +20,9 @@ import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { ModelPickerSheet } from '@components/shared/ai/ModelPickerSheet';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
 import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
+import { aiDocumentContent } from '@components/shared/ai/AiDocumentContent';
+import * as aiDocumentService from '@services/aiDocumentService';
+import { documentMessageText, parseDocument, serializeDocument, sharedDocument } from '../../../utils/aiDocument';
 import { RenameDialog, ThreadActionsSheet } from './AiThreadsScreen';
 import { useAiThread, useJewelAi, useLoadJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
@@ -27,7 +30,7 @@ import * as gameService from '@services/gameService';
 import { tierTag } from '../../../utils/aiFormat';
 import { forwardedToastTitle } from '../../../utils/messageSelection';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
-import type { AiMessage, AiModelChoice, AiThread } from '@app-types/ai';
+import type { AiDocument, AiMessage, AiModelChoice, AiThread } from '@app-types/ai';
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -186,6 +189,32 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
     showFailure(await aiService.retryAnswer(threadId, message._ID, override));
   };
 
+  const documentActions = useMemo(
+    () => ({
+      open: (doc: AiDocument) => navigation.navigate('AiDocument', { document: serializeDocument(doc) }),
+      send: (doc: AiDocument, model: string | null) =>
+        navigation.navigate('ForwardMessage', {
+          texts: [
+            {
+              text: documentMessageText(doc),
+              aiModel: model ?? 'auto',
+              aiDocument: serializeDocument(sharedDocument(doc)),
+            },
+          ],
+        }),
+      download: (doc: AiDocument) => {
+        aiDocumentService.printDocument(doc).catch((err: unknown) => setNotice(documentErrorText(err)));
+      },
+      copy: (doc: AiDocument) => {
+        aiDocumentService
+          .copyDocumentText(doc)
+          .then(() => setDone('Document copied'))
+          .catch((err: unknown) => setNotice(documentErrorText(err)));
+      },
+    }),
+    [navigation],
+  );
+
   const rows = useMemo(() => [...messages].reverse(), [messages]);
   // ChatInputBar has a fixed "Message" placeholder, so the cost of the next
   // question is said on the line above it, before anything is spent.
@@ -230,6 +259,10 @@ export function AiChatScreen({ route, navigation }: RootScreenProps<'AiChat'>) {
             message={item}
             liveText={answeringHere && active?.target.kind === 'thread' && active.target.messageId === item._ID ? active.text : null}
             liveModel={answeringHere ? (active?.model ?? null) : null}
+            liveDocument={
+              answeringHere && active?.target.kind === 'thread' && active.target.messageId === item._ID ? active.document : null
+            }
+            documentActions={documentActions}
             onRetry={(override) => void retry(item, override)}
             onWinMore={openGameTab}
             selectionMode={selecting}
@@ -317,6 +350,8 @@ function AiMessageRow({
   message,
   liveText,
   liveModel,
+  liveDocument,
+  documentActions,
   onRetry,
   onWinMore,
   selectionMode,
@@ -329,6 +364,14 @@ function AiMessageRow({
   /** The streamed text while this row is the answer being made. */
   liveText: string | null;
   liveModel: string | null;
+  /** The document this answer is becoming, while it streams. */
+  liveDocument: AiDocument | null;
+  documentActions: {
+    open: (doc: AiDocument) => void;
+    send: (doc: AiDocument, model: string | null) => void;
+    download: (doc: AiDocument) => void;
+    copy: (doc: AiDocument) => void;
+  };
   onRetry: (override?: AiModelChoice) => void;
   onWinMore: () => void;
   selectionMode: boolean;
@@ -360,14 +403,26 @@ function AiMessageRow({
   const streaming = message.STATUS === 'streaming';
   if (streaming) {
     const text = liveText ?? message.TEXT;
+    const writing = liveDocument?.status === 'writing';
     return (
       <View style={styles.row}>
-        {text ? (
+        {liveDocument ? (
+          <MessageBubble
+            testID={testID}
+            direction="incoming"
+            content={aiDocumentContent(text, liveDocument, { showCost: true })}
+            timestamp={time}
+          />
+        ) : text ? (
           <MessageBubble testID={testID} direction="incoming" content={aiAnswerContent(text)} timestamp={time} />
         ) : (
           <TypingIndicator testID={subTestID(testID, 'typing')} />
         )}
-        <Text style={styles.caption}>{liveModel ? `${aiService.modelName(liveModel, models)} is answering…` : 'Answering…'}</Text>
+        <Text style={styles.caption}>
+          {liveModel
+            ? `${aiService.modelName(liveModel, models)} is ${writing ? 'writing a document' : 'answering'}…`
+            : 'Answering…'}
+        </Text>
       </View>
     );
   }
@@ -398,6 +453,7 @@ function AiMessageRow({
     );
   }
 
+  const document = parseDocument(message.DOCUMENT);
   const model = models.find((m) => m.key === message.MODEL);
   const caption =
     message.STATUS === 'cancelled'
@@ -405,7 +461,23 @@ function AiMessageRow({
       : `${aiService.modelName(message.MODEL, models)} · ${message.MODEL_CHOICE === 'auto' ? 'Auto' : tierTag(model)}`;
   return (
     <SelectableRow testID={testID} selectionMode={selectionMode} selected={selected} onToggle={onToggleSelected}>
-      {message.TEXT ? (
+      {document ? (
+        <MessageBubble
+          testID={testID}
+          direction="incoming"
+          content={aiDocumentContent(message.TEXT, document, {
+            showCost: true,
+            expired: aiDocumentService.isDocumentExpired(document),
+            onOpen: () => documentActions.open(document),
+            onSendToChat: () => documentActions.send(document, message.MODEL),
+            onDownload: () => documentActions.download(document),
+            onCopy: () => documentActions.copy(document),
+            onRetry: () => onRetry(),
+          })}
+          timestamp={time}
+          onLongPress={onToggleSelected}
+        />
+      ) : message.TEXT ? (
         <MessageBubble
           testID={testID}
           direction="incoming"
@@ -421,6 +493,13 @@ function AiMessageRow({
       </Text>
     </SelectableRow>
   );
+}
+
+/** Words for a document that couldn't be opened, printed or copied. */
+function documentErrorText(err: unknown): string {
+  return err instanceof aiDocumentService.AiDocumentExpiredError
+    ? 'This document is no longer available.'
+    : "Couldn't load the document. Check your connection and try again.";
 }
 
 /** A question, or an answer that finished or was stopped with some text. */

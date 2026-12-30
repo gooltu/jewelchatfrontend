@@ -1020,6 +1020,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
     AI_MODEL: message.aiModel ?? null,
+    AI_DOCUMENT: message.aiDocument ?? null,
   });
 
   if (!isOwnSentMessage) await incrementUnreadCount(message.chatRoomJid);
@@ -1306,6 +1307,8 @@ export function forwardMessage(message: ChatMessage, targetJids: string[]): Prom
 export interface ForwardTextItem {
   text: string;
   aiModel: string | null;
+  /** A Jewel AI document sent as its card (AiDocument JSON); `text` is then its "📄 title" line. */
+  aiDocument?: string | null;
 }
 
 /**
@@ -1327,7 +1330,9 @@ export async function forwardTexts(items: ForwardTextItem[], targetJids: string[
         senderJid: myJid,
         senderName: null,
         aiModel: item.aiModel,
-        isForward: true,
+        aiDocument: item.aiDocument ?? null,
+        // A document is sent as a card, not marked forwarded.
+        isForward: !item.aiDocument,
       });
     }
   }
@@ -1388,6 +1393,7 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         // A Jewel AI answer stays one when forwarded again, so it keeps
         // drawing rich (the stanza carries <jewelai/>).
         AI_MODEL: message.AI_MODEL ?? null,
+        AI_DOCUMENT: message.AI_DOCUMENT ?? null,
       });
       enqueueOutgoingMessage(forwarded);
       last = { message, createdTime: now };
@@ -1582,6 +1588,8 @@ export interface SendTextMessageParams {
    * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
    */
   aiModel?: string | null;
+  /** A Jewel AI document sent into the chat (AiDocument JSON): the stanza carries `<aidoc/>`. */
+  aiDocument?: string | null;
   /** Shown with the "Forwarded" label (forwardText). */
   isForward?: boolean;
 }
@@ -1619,6 +1627,7 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
     AI_MODEL: params.aiModel ?? null,
+    AI_DOCUMENT: params.aiDocument ?? null,
   });
 
   await updateLastMessagePreview(params.chatRoomJid, {

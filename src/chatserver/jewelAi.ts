@@ -1,5 +1,6 @@
 import type { StropheBuilder } from 'react-native-strophe';
 import { firstChildByTagNameNs } from './xmlHelpers';
+import { isDocPrefix, parseDocument, serializeDocument, sharedDocument } from '../utils/aiDocument';
 
 /**
  * Marks a group message as a Jewel AI answer:
@@ -34,4 +35,52 @@ export function readJewelAiModel(message: Element): string | null {
   if (!el) return null;
   const model = el.getAttribute('model') ?? '';
   return MODEL_KEY.test(model) ? model : 'auto';
+}
+
+/**
+ * A Jewel AI document sent into a chat (AiChatScreen / AiDocumentScreen
+ * "Send to chat", through chatService.forwardTexts):
+ *
+ *   <aidoc xmlns="urn:jewelchat:ai" prefix="uploads/aidocs/7/<uuid>/"
+ *          kind="report" title="…" size="short" status="done" sections="3" charts="1"/>
+ *
+ * The message also carries `<jewelai/>` and a body of "📄 <title>", so older
+ * apps show that line. A receiver stores the document (as AiDocument JSON) in
+ * `ChatMessage.AI_DOCUMENT` and draws the card; opening it asks the server
+ * for a signed URL with the prefix (any signed-in user may, like chat media).
+ */
+export function withAiDocElement(builder: StropheBuilder, documentJson: string): StropheBuilder {
+  const doc = parseDocument(documentJson);
+  if (!doc?.prefix) return builder;
+  const attrs: Record<string, string> = {
+    xmlns: JEWEL_AI_NS,
+    prefix: doc.prefix,
+    kind: doc.kind,
+    title: doc.title,
+    size: doc.size,
+    status: doc.status === 'partial' ? 'partial' : 'done',
+  };
+  if (doc.sections != null) attrs.sections = String(doc.sections);
+  if (doc.charts != null) attrs.charts = String(doc.charts);
+  return builder.up().c('aidoc', attrs);
+}
+
+/** The `<aidoc/>` child as AiDocument JSON, or null when there is none or its prefix isn't a document's. */
+export function readAiDocument(message: Element): string | null {
+  const el = firstChildByTagNameNs(message, 'aidoc', JEWEL_AI_NS);
+  if (!el) return null;
+  const prefix = el.getAttribute('prefix');
+  if (!isDocPrefix(prefix)) return null;
+  const doc = parseDocument(
+    JSON.stringify({
+      prefix,
+      kind: el.getAttribute('kind'),
+      title: el.getAttribute('title'),
+      size: el.getAttribute('size'),
+      status: el.getAttribute('status') === 'partial' ? 'partial' : 'done',
+      sections: el.getAttribute('sections'),
+      charts: el.getAttribute('charts'),
+    }),
+  );
+  return doc ? serializeDocument(sharedDocument(doc)) : null;
 }

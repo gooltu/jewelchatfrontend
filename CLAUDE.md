@@ -42,7 +42,7 @@ access to the database, the chat server, and the game server — screens never i
 | Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
 | Google Play purchases of diamond/coin packs (no longer sold; recovering unfinished ones only) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
-| Jewel AI: catalog, wallet, the one answer in flight, device-only AI threads, private ask, catch-up, group ＠Jewel AI | `services/aiService.ts` (API `gameserver/aiApi.ts`, stream `gameserver/aiStream.ts`; threads `database/aiThreadRepository.ts`); Redux `store/slices/aiSlice.ts` (not persisted); hooks `hooks/useJewelAi.ts`. See "Jewel AI" |
+| Jewel AI: catalog, wallet, the one answer in flight, device-only AI threads, private ask, catch-up, group ＠Jewel AI; documents (see "Jewel AI documents") | `services/aiService.ts`, documents' files `services/aiDocumentService.ts` (API `gameserver/aiApi.ts`, stream `gameserver/aiStream.ts`; threads `database/aiThreadRepository.ts`); Redux `store/slices/aiSlice.ts` (not persisted); hooks `hooks/useJewelAi.ts`. See "Jewel AI" |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
 ## Leaving a group
@@ -467,6 +467,17 @@ An AI contact backed by ServerProjextX `/ai/*` (JWT + App Check: `client.ts`'s `
   - Receivers (live and MAM) store `AI_MODEL`, attach **no jewel**, and draw a "Jewel AI · asked by …" bubble on the incoming side with a model caption. Older apps just see a text from the asker.
 - **Not offered** in blocked chats, unknown-sender prompts, left groups, or Team Jewel Chat.
 - **Errors → words:** `describeAiFailure` (503 busy/resting, 409 in_flight, 429 rate_limited, offline).
+
+## Jewel AI documents
+
+A thread answer (or a private ask) can become a **document**: a page the server wrote to S3 (ServerProjextX "Jewel AI documents"). The chat shows the short reply and a `DocumentCard` (design system, `MessageBubble` kind `aiDocument`).
+- **Stream:** `aiStream.ts` parses `document`, `document_start`, `document_progress`, `document_done`, `document_failed` and `document_skipped`. `utils/aiDocument.ts` (pure) folds them into an `AiDocument`; `ai.active.document` holds it live (writing, "section 2 of 3").
+- **Stored as JSON:** `AiMessage.DOCUMENT` (migration 013); the reply stays in `TEXT`. A stop while writing keeps it as `partial` when the server had started it, else `failed`. A later ask sends the reply plus "(You wrote a document: "…".)" as history. The thread preview is "📄 <title>".
+- **Private ask:** the sheet keeps nothing, so a document answer is saved in a new Jewel AI chat (`saveSheetDocument`), and the sheet says so.
+- **Files:** `services/aiDocumentService.ts` fetches `page.html` and `source.md` through `POST /ai/documents/url` (5-minute signed GET) into `<documents>/aiDocs/<docId>/`. The asker's phone fetches both when the document is done; others on first open. S3 403/404 is `AiDocumentExpiredError` (card: "No longer available"); a copy on the phone still opens. Deleting an AI chat deletes its copies.
+- **Viewer:** `AiDocumentScreen` (route `AiDocument { document: json }`) shows the page in `react-native-webview`, with `theme-dark`/`theme-light` on `<html>`. The page's `postMessage` `copy` copies; `link` opens only web and mail links. The WebView never navigates. Header: Send to chat, Download PDF (`expo-print` system print dialog, "Save as PDF", the page's `print` look), Copy (title + Markdown as plain text).
+- **Send to chat:** a `ForwardMessage` `texts` item with `aiDocument`. `chatService.sendTextMessage` stores it in `ChatMessage.AI_DOCUMENT` (migration 013), with `AI_MODEL` and a body of "📄 <title>" for previews and older apps. The stanza carries `<aidoc xmlns="urn:jewelchat:ai" prefix kind title size status sections charts/>` next to `<jewelai/>` (`chatserver/jewelAi.ts`); live and MAM receivers read it only on a `<jewelai/>` message and only with a document prefix. `ChatDetailScreen` draws it as the sender's own card (Open only). What it cost is shown only to the asker.
+- **Wording:** cost in answers ("Uses 2 answers"); a failed document says "Answers given back"; no copy names how long documents are kept.
 
 ## Firebase App Check
 

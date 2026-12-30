@@ -76,6 +76,31 @@ describe('streamAiChat', () => {
     expect(JSON.parse(init.body)).toEqual(BODY);
   });
 
+  it('passes the document events', async () => {
+    const prefix = 'uploads/aidocs/7/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/';
+    fetchMock.mockResolvedValue(
+      sse([
+        'event: meta\ndata: {"model":"llama"}\n\n',
+        'event: document\ndata: {"kind":"study","size":"long","title":"Notes","outline":["A","B"]}\n\n',
+        `event: document_start\ndata: {"docId":"d","prefix":"${prefix}","size":"long","units":3}\n\n`,
+        'event: document_progress\ndata: {"section":2,"of":null}\n\n',
+        `event: document_done\ndata: {"docId":"d","prefix":"${prefix}","status":"partial","size":"short","units":1,"sections":2,"charts":0}\n\n`,
+        'event: document_failed\ndata: {"code":"store_failed","refunded":true}\n\n',
+        'event: document_skipped\ndata: {"reason":"balance","needed":2}\n\n',
+        'event: done\ndata: {"model":"llama","spent":2,"balance":[]}\n\n',
+      ]),
+    );
+    const events = await run();
+    expect(events.slice(1, -1)).toEqual([
+      { type: 'document', kind: 'study', size: 'long', title: 'Notes', outline: ['A', 'B'] },
+      { type: 'document_start', docId: 'd', prefix, size: 'long', units: 3 },
+      { type: 'document_progress', section: 2, of: null },
+      { type: 'document_done', docId: 'd', prefix, status: 'partial', size: 'short', units: 1, sections: 2, charts: 0 },
+      { type: 'document_failed', code: 'store_failed' },
+      { type: 'document_skipped', needed: 2 },
+    ]);
+  });
+
   it('ends at an error event and reports the refund', async () => {
     fetchMock.mockResolvedValue(sse(['event: meta\ndata: {"model":"llama"}\n\nevent: error\ndata: {"code":"busy","refunded":true}\n\n']));
     const events = await run();

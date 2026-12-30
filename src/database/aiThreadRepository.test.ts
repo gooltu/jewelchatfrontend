@@ -1,4 +1,5 @@
 import { up } from './migrations/011_jewel_ai';
+import { up as up013 } from './migrations/013_ai_documents';
 import * as repo from './aiThreadRepository';
 
 // Runs migration 011 and the repository's real SQL against an in-memory
@@ -27,6 +28,7 @@ jest.mock('./index', () => ({ getDatabase: async () => mockApi }));
 beforeAll(async () => {
   mockDb.exec('PRAGMA foreign_keys = ON; CREATE TABLE ChatMessage (_ID INTEGER PRIMARY KEY, MSG_TEXT TEXT);');
   await up(mockApi as never);
+  await up013(mockApi as never);
 });
 
 beforeEach(() => mockDb.exec('DELETE FROM AiMessage; DELETE FROM AiThread;'));
@@ -38,7 +40,26 @@ describe('migration 011', () => {
   });
 });
 
+describe('migration 013', () => {
+  it('adds DOCUMENT to AiMessage and AI_DOCUMENT to ChatMessage', () => {
+    const ai = mockDb.prepare('PRAGMA table_info(AiMessage);').all() as { name: string }[];
+    const chat = mockDb.prepare('PRAGMA table_info(ChatMessage);').all() as { name: string }[];
+    expect(ai.map((c) => c.name)).toContain('DOCUMENT');
+    expect(chat.map((c) => c.name)).toContain('AI_DOCUMENT');
+  });
+});
+
 describe('aiThreadRepository', () => {
+  it('stores an answer\'s document and previews the thread with its title', async () => {
+    const t = await repo.createThread({ ownerUserId: '7', title: 'T', modelChoice: 'auto', now: 100 });
+    const answer = await repo.insertMessage({ threadId: t._ID, role: 'assistant', text: '', model: null, modelChoice: 'auto', status: 'streaming', now: 110 });
+    const doc = JSON.stringify({ title: 'Six cities', status: 'done' });
+    await repo.finishMessage({ messageId: answer._ID, threadId: t._ID, text: 'Here it is.', model: 'llama', status: 'done', errorCode: null, document: doc });
+    const [row] = await repo.getThreadMessages(t._ID);
+    expect(row.DOCUMENT).toBe(doc);
+    expect((await repo.getThread('7', t._ID))?.LAST_PREVIEW).toBe('📄 Six cities');
+  });
+
   it('scopes threads to their account, pinned first then newest', async () => {
     const a = await repo.createThread({ ownerUserId: '7', title: 'Old', modelChoice: 'auto', now: 100 });
     const b = await repo.createThread({ ownerUserId: '7', title: 'New', modelChoice: 'llama', now: 200 });

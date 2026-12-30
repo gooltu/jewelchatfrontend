@@ -74,6 +74,8 @@ export interface ChatMessage {
   IS_STARRED: number;
   /** Set on a group message that is a Jewel AI answer: the model key (migration 011). Optional so older fixtures still type-check. */
   AI_MODEL?: string | null;
+  /** A Jewel AI document sent into this chat (`<aidoc/>`): AiDocument as JSON (migration 013). */
+  AI_DOCUMENT?: string | null;
 }
 
 export interface GroupMember {

@@ -88,7 +88,15 @@ const forwardedAnswer = msg({
   AI_MODEL: 'deepseek',
   MSG_TEXT: '### Cities\n\n| City | People |\n| --- | --- |\n| Mumbai | 21 |',
 });
-const mockLoaded = [forwardedAnswer, replyToDeleted, replyToOlder, replyToPhoto, video, photo];
+// A Jewel AI document a friend sent (`<aidoc/>`): their message, drawn as its card.
+const DOC_PREFIX = 'uploads/aidocs/8/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/';
+const receivedDocument = msg({
+  _ID: 16,
+  AI_MODEL: 'llama',
+  MSG_TEXT: '📄 Six largest cities',
+  AI_DOCUMENT: JSON.stringify({ kind: 'report', title: 'Six largest cities', size: 'short', status: 'done', prefix: DOC_PREFIX, sections: 3, charts: 1 }),
+});
+const mockLoaded = [receivedDocument, forwardedAnswer, replyToDeleted, replyToOlder, replyToPhoto, video, photo];
 const mockInDb = [...mockLoaded, older];
 const mockLoadThrough = jest.fn();
 
@@ -155,6 +163,7 @@ jest.mock('@hooks/useJewelAi', () => ({
   useJewelAi: () => ({ enabled: false, wallet: null, models: [], active: null }),
 }));
 jest.mock('@services/gameService', () => ({ showAiGifts: jest.fn() }));
+jest.mock('@services/aiDocumentService', () => ({ isDocumentExpired: () => false }));
 jest.mock('@services/aiService', () => ({
   JEWEL_AI_NAME: 'Jewel AI',
   JEWEL_AI_MENTION: '@Jewel AI',
@@ -342,5 +351,22 @@ describe('ChatDetailScreen forwarded Jewel AI answer', () => {
     expect(screen.getByTestId(`${bubbleID(forwardedAnswer)}.ai-model`)).toHaveTextContent('deepseek · AI answers can be wrong');
     // Our own message: no "Jewel AI · asked by" sender line.
     expect(screen.queryByText(/asked by/)).toBeNull();
+  });
+});
+
+describe('ChatDetailScreen Jewel AI document', () => {
+  it('draws the card as the sender\'s message and opens the document', async () => {
+    const user = await renderScreen();
+    const card = `${bubbleID(receivedDocument)}.aiDocument`;
+    expect(screen.getByTestId(`${card}.title`)).toHaveTextContent('Six largest cities');
+    expect(screen.getByTestId(`${card}.meta`)).toHaveTextContent('3 sections · 1 chart');
+    // Only the asker sees what it cost, and a received card has only Open.
+    expect(screen.getByTestId(`${card}.meta`)).not.toHaveTextContent(/answer/);
+    expect(screen.queryByTestId(`${card}.send`)).toBeNull();
+    expect(screen.getByTestId(`${bubbleID(receivedDocument)}.ai-model`)).toHaveTextContent('Jewel AI document · AI can be wrong');
+    expect(screen.queryByText(/asked by/)).toBeNull();
+
+    await user.press(screen.getByTestId(`${card}.open`));
+    expect(navigation.navigate).toHaveBeenCalledWith('AiDocument', { document: receivedDocument.AI_DOCUMENT });
   });
 });

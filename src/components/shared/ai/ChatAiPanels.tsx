@@ -10,6 +10,7 @@ import {
   type ThemeColors,
   ButtonGhost,
   ButtonPrimary,
+  DocumentCard,
   InputField,
   radius,
   spacing,
@@ -19,7 +20,9 @@ import { OutOfAnswersCard } from './OutOfAnswersCard';
 import { AiAnswerText, aiAnswerPlainText } from './AiAnswer';
 import { useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
-import type { AiContextLine, AiModelChoice } from '@app-types/ai';
+import { aiDocumentCardProps } from './AiDocumentContent';
+import { isOpenable, serializeDocument } from '../../../utils/aiDocument';
+import type { AiContextLine, AiDocument, AiModelChoice } from '@app-types/ai';
 
 /**
  * Jewel AI inside people's chats (canvas screens 9–13): the private ask
@@ -31,13 +34,19 @@ import type { AiContextLine, AiModelChoice } from '@app-types/ai';
 type SheetState =
   | { phase: 'idle' }
   | { phase: 'running' }
-  | { phase: 'done'; text: string; model: string }
+  | { phase: 'done'; text: string; model: string; document?: AiDocument | null }
   | { phase: 'failed'; failure: aiService.AiFailure; choice: AiModelChoice };
 
 /** The streamed text while a sheet's answer is coming in. */
 function useSheetText(): string {
   const { active } = useJewelAi();
   return active?.target.kind === 'sheet' ? active.text : '';
+}
+
+/** The document a sheet's answer is becoming, while it streams. */
+function useSheetDocument(): AiDocument | null {
+  const { active } = useJewelAi();
+  return active?.target.kind === 'sheet' ? active.document : null;
 }
 
 function ResultLines({
@@ -89,6 +98,7 @@ export function PrivateAskSheet({
   context,
   onClose,
   onWinMore,
+  onOpenDocument,
   testID = 'ai-private-ask',
 }: {
   /** Null hides the sheet. */
@@ -96,6 +106,8 @@ export function PrivateAskSheet({
   context?: AiContextLine[];
   onClose: () => void;
   onWinMore: () => void;
+  /** Opens a document the answer became (AiDocument JSON). */
+  onOpenDocument?: (document: string) => void;
   testID?: string;
 }) {
   const styles = useStyles(makeStyles);
@@ -103,6 +115,7 @@ export function PrivateAskSheet({
   const insets = useSafeAreaInsets();
   const { wallet, models, active } = useJewelAi();
   const live = useSheetText();
+  const liveDocument = useSheetDocument();
   const [state, setState] = useState<SheetState>({ phase: 'idle' });
   const [preset, setPreset] = useState<aiService.PrivateAskPreset | null>(null);
   const [question, setQuestion] = useState('');
@@ -125,7 +138,7 @@ export function PrivateAskSheet({
     setCopied(false);
     setState({ phase: 'running' });
     const result = await aiService.askAboutMessage({ quoted, question: q, context, model: choice });
-    if (result.ok) setState({ phase: 'done', text: result.text, model: result.model });
+    if (result.ok) setState({ phase: 'done', text: result.text, model: result.model, document: result.document });
     else if (result.cancelled) setState({ phase: 'idle' });
     else setState({ phase: 'failed', failure: result.failure, choice });
   };
@@ -192,11 +205,37 @@ export function PrivateAskSheet({
 
         <ScrollView style={styles.result} contentContainerStyle={styles.resultContent}>
           {state.phase === 'running' ? (
-            live ? (
-              <ResultLines text={live} asChoices={false} onCopied={() => setCopied(true)} testID={subTestID(testID, 'result') ?? ''} />
-            ) : (
-              <ActivityIndicator testID={subTestID(testID, 'running')} color={colors.primary} />
-            )
+            <>
+              {live ? (
+                <ResultLines text={live} asChoices={false} onCopied={() => setCopied(true)} testID={subTestID(testID, 'result') ?? ''} />
+              ) : (
+                <ActivityIndicator testID={subTestID(testID, 'running')} color={colors.primary} />
+              )}
+              {liveDocument ? (
+                <DocumentCard testID={subTestID(testID, 'document')} {...aiDocumentCardProps(liveDocument, { showCost: true })} />
+              ) : null}
+            </>
+          ) : state.phase === 'done' && state.document ? (
+            <>
+              {state.text.trim() ? <AiAnswerText testID={subTestID(testID, 'result')} text={state.text} /> : null}
+              <DocumentCard
+                testID={subTestID(testID, 'document')}
+                {...aiDocumentCardProps(state.document, {
+                  showCost: true,
+                  onOpen:
+                    onOpenDocument && isOpenable(state.document)
+                      ? () => {
+                          const json = serializeDocument(state.document!);
+                          onClose();
+                          onOpenDocument(json);
+                        }
+                      : undefined,
+                })}
+              />
+              {state.document.status !== 'failed' ? (
+                <Text style={styles.cost}>Saved in your Jewel AI chats.</Text>
+              ) : null}
+            </>
           ) : state.phase === 'done' ? (
             <>
               <ResultLines

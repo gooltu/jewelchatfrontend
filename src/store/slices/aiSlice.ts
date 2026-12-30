@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { AiModel, AiModelBalance, AiWallet } from '../../types/ai';
+import type { AiDocument, AiModel, AiModelBalance, AiWallet } from '../../types/ai';
 
 /**
  * Jewel AI UI state (services/aiService.ts is its only writer). Only
@@ -31,6 +31,8 @@ export interface AiActiveAnswer {
   /** The model answering, once the server said (meta), or the held one. */
   model: string | null;
   text: string;
+  /** Set when the answer became a document: its live state (writing, progress). */
+  document: AiDocument | null;
 }
 
 interface AiState {
@@ -67,8 +69,8 @@ const aiSlice = createSlice({
     aiBalanceUpdated(state, action: PayloadAction<AiModelBalance[]>) {
       state.wallet = { models: action.payload, autoOrder: state.wallet?.autoOrder ?? [] };
     },
-    aiAnswerStarted(state, action: PayloadAction<Omit<AiActiveAnswer, 'text'> & { text?: string }>) {
-      state.active = { ...action.payload, text: action.payload.text ?? '' };
+    aiAnswerStarted(state, action: PayloadAction<Omit<AiActiveAnswer, 'text' | 'document'> & { text?: string }>) {
+      state.active = { ...action.payload, text: action.payload.text ?? '', document: null };
     },
     aiAnswerPhase(
       state,
@@ -85,6 +87,9 @@ const aiSlice = createSlice({
     },
     aiAnswerText(state, action: PayloadAction<{ requestId: string; text: string }>) {
       if (state.active?.requestId === action.payload.requestId) state.active.text = action.payload.text;
+    },
+    aiAnswerDocument(state, action: PayloadAction<{ requestId: string; document: AiDocument | null }>) {
+      if (state.active?.requestId === action.payload.requestId) state.active.document = action.payload.document;
     },
     aiAnswerEnded(state, action: PayloadAction<{ requestId: string }>) {
       if (state.active?.requestId === action.payload.requestId) state.active = null;
@@ -107,6 +112,7 @@ export const {
   aiAnswerPhase,
   aiAnswerModel,
   aiAnswerText,
+  aiAnswerDocument,
   aiAnswerEnded,
   aiThreadsChanged,
   aiReset,

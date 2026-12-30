@@ -91,8 +91,11 @@ export type RootStackParamList = {
   /** One message (long-press → Forward) or a multi-select; forwarded in
    * chat order whatever order they're listed in. Or `texts`: questions and
    * answers selected in a Jewel AI chat, which have no chat message behind
-   * them, in the order listed; `aiModel` marks an answer. */
-  ForwardMessage: { messages: ChatMessage[] } | { texts: { text: string; aiModel: string | null }[] };
+   * them, in the order listed; `aiModel` marks an answer, `aiDocument` a
+   * Jewel AI document (AiDocument JSON) sent as a card. */
+  ForwardMessage:
+    | { messages: ChatMessage[] }
+    | { texts: { text: string; aiModel: string | null; aiDocument?: string | null }[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
   /** Jewel AI's own chat list (device-only threads). */
@@ -106,6 +109,8 @@ export type RootStackParamList = {
   };
   /** Jewel AI answers per model, spend order and history. */
   AiWallet: undefined;
+  /** A Jewel AI document's page (AiDocument as JSON), from an AI chat or a chat it was sent to. */
+  AiDocument: { document: string };
   /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
   ShareToChat: { items: SharedMediaItem[] };
 };

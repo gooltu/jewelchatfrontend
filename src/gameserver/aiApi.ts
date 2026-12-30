@@ -102,3 +102,14 @@ export async function cancelAiHold(holdId: string): Promise<AiModelBalance[]> {
   );
   return Array.isArray(data.balance) ? data.balance : [];
 }
+
+/**
+ * POST /ai/documents/url: a 5-minute GET URL for a Jewel AI document's
+ * `page` (the HTML) or `source` (its Markdown). Any signed-in user who has
+ * the prefix may ask (like chat media). 400 `bad_input` for a bad prefix.
+ */
+export async function getAiDocumentUrl(prefix: string, file: 'page' | 'source'): Promise<string> {
+  const data = await call(() => gameserverClient.post<{ url?: string }>('/ai/documents/url', { prefix, file }));
+  if (typeof data.url !== 'string' || !data.url) throw new AiRequestError(200, 'bad_response', 'No URL');
+  return data.url;
+}

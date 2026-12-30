@@ -101,6 +101,9 @@ import {
 } from '@components/shared/ai/ChatAiPanels';
 import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
 import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
+import { aiDocumentContent } from '@components/shared/ai/AiDocumentContent';
+import { isDocumentExpired } from '@services/aiDocumentService';
+import { parseDocument } from '../../../utils/aiDocument';
 import { useJewelAi } from '@hooks/useJewelAi';
 import * as aiService from '@services/aiService';
 import type { AiContextLine } from '@app-types/ai';
@@ -1105,6 +1108,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           setPrivateAsk(null);
           openGameTab();
         }}
+        onOpenDocument={(document) => navigation.navigate('AiDocument', { document })}
       />
 
       <ConversationActionSheet
@@ -1163,7 +1167,10 @@ function MessageBubbleRow({
   // A forwarded Jewel AI answer keeps the model too (forwardTexts), so it
   // draws the same rich way, but it's the forwarder's own message.
   const isAiText = !!message.AI_MODEL && message.MSG_TYPE === MSG_TYPE.TEXT;
-  const isAiAnswer = isAiText && !message.IS_FORWARD;
+  // A Jewel AI document someone sent into the chat (`<aidoc/>`): their own
+  // message, drawn as the document's card.
+  const aiDocument = useMemo(() => (isAiText ? parseDocument(message.AI_DOCUMENT) : null), [isAiText, message.AI_DOCUMENT]);
+  const isAiAnswer = isAiText && !message.IS_FORWARD && !aiDocument;
   const isMine = message.CREATOR_JID === myJid;
   const direction = isMine && !isAiAnswer ? 'outgoing' : 'incoming';
   const status = deriveMessageStatus(message);
@@ -1468,6 +1475,13 @@ function MessageBubbleRow({
                               progress: voicePlayback.progress,
                               onTogglePlay: toggleVoice,
                             }
+                          : aiDocument
+                            ? aiDocumentContent('', aiDocument, {
+                                expired: isDocumentExpired(aiDocument),
+                                onOpen: selectionMode
+                                  ? undefined
+                                  : () => navigation.navigate('AiDocument', { document: message.AI_DOCUMENT ?? '' }),
+                              })
                           : isAiText
                             ? aiAnswerContent(message.MSG_TEXT ?? '')
                             : {
@@ -1534,7 +1548,7 @@ function MessageBubbleRow({
       </View>
       {isAiText ? (
         <Text testID={subTestID(testID, 'ai-model')} style={styles.aiCaption}>
-          {`${aiService.modelName(message.AI_MODEL)} · AI answers can be wrong`}
+          {aiDocument ? 'Jewel AI document · AI can be wrong' : `${aiService.modelName(message.AI_MODEL)} · AI answers can be wrong`}
         </Text>
       ) : null}
       {status === 'failed' ? (

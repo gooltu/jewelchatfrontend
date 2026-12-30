@@ -75,8 +75,33 @@ jest.mock('@database/messageRepository', () => ({}));
 jest.mock('@services/identityService', () => ({}));
 jest.mock('@services/chatService', () => ({}));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('@services/aiDocumentService', () => ({
+  AiDocumentExpiredError: class extends Error {},
+  isDocumentExpired: jest.fn(() => false),
+  printDocument: jest.fn(async () => undefined),
+  copyDocumentText: jest.fn(async () => undefined),
+  prefetchDocument: jest.fn(),
+  forgetDocuments: jest.fn(),
+}));
 
 const aiService = jest.requireMock('@services/aiService');
+const docService = jest.requireMock('@services/aiDocumentService');
+
+const DOC_ID = '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8';
+const PREFIX = `uploads/aidocs/7/${DOC_ID}/`;
+const DOC = {
+  kind: 'report',
+  title: 'Six largest cities',
+  size: 'short',
+  status: 'done',
+  docId: DOC_ID,
+  prefix: PREFIX,
+  progress: null,
+  outline: ['Delhi', 'Mumbai'],
+  sections: 3,
+  charts: 1,
+  units: 1,
+};
 
 const navigation = {
   addListener: jest.fn(() => () => undefined),
@@ -293,6 +318,73 @@ describe('AiChatScreen', () => {
         </ThemeProvider>,
       );
       expect(screen.getByTestId('ai-chat.toast.done')).toHaveTextContent(/Forwarded to 2 chats/);
+    });
+  });
+
+  describe('documents', () => {
+    it('shows a document being written with its progress', async () => {
+      mockState.thread = THREAD;
+      mockState.messages = [msg(1, 'user', 'Report'), msg(2, 'assistant', '', { STATUS: 'streaming' })];
+      mockState.active = {
+        requestId: 'r',
+        target: { kind: 'thread', threadId: 1, messageId: 2 },
+        phase: 'streaming',
+        model: 'llama',
+        text: 'Here is a short report.',
+        document: { ...DOC, status: 'writing', progress: { section: 2, of: 3 }, sections: null, charts: null },
+      };
+      await renderScreen(1);
+      expect(screen.getByText('Here is a short report.')).toBeOnTheScreen();
+      expect(screen.getByTestId('ai-chat.message.2.aiDocument.meta')).toHaveTextContent('Writing section 2 of 3…');
+      expect(screen.getByText('Llama is writing a document…')).toBeOnTheScreen();
+      expect(screen.queryByTestId('ai-chat.message.2.aiDocument.open')).toBeNull();
+    });
+
+    it('a finished document opens, sends to a chat, downloads and copies', async () => {
+      mockState.thread = THREAD;
+      mockState.messages = [msg(1, 'user', 'Report'), msg(2, 'assistant', 'Here it is.', { MODEL: 'llama', DOCUMENT: JSON.stringify(DOC) })];
+      const user = await renderScreen(1);
+
+      expect(screen.getByTestId('ai-chat.message.2.aiDocument.title')).toHaveTextContent('Six largest cities');
+      expect(screen.getByTestId('ai-chat.message.2.aiDocument.meta')).toHaveTextContent('3 sections · 1 chart · Uses 2 answers');
+
+      await user.press(screen.getByTestId('ai-chat.message.2.aiDocument.open'));
+      expect(navigation.navigate).toHaveBeenCalledWith('AiDocument', { document: expect.stringContaining(PREFIX) });
+
+      await user.press(screen.getByTestId('ai-chat.message.2.aiDocument.send'));
+      const forward = navigation.navigate.mock.calls.find((c) => c[0] === 'ForwardMessage');
+      expect(forward?.[1].texts).toEqual([
+        { text: '📄 Six largest cities', aiModel: 'llama', aiDocument: expect.stringContaining(PREFIX) },
+      ]);
+      // What goes to a friend never says what it cost.
+      expect(JSON.parse(forward?.[1].texts[0].aiDocument).units).toBeNull();
+
+      await user.press(screen.getByTestId('ai-chat.message.2.aiDocument.download'));
+      expect(docService.printDocument).toHaveBeenCalledWith(expect.objectContaining({ docId: DOC_ID }));
+      await user.press(screen.getByTestId('ai-chat.message.2.aiDocument.copy'));
+      expect(docService.copyDocumentText).toHaveBeenCalled();
+      expect(await screen.findByTestId('ai-chat.toast.done')).toHaveTextContent('Document copied');
+    });
+
+    it('a failed document says the answers came back and can be asked again', async () => {
+      mockState.thread = THREAD;
+      mockState.messages = [
+        msg(1, 'user', 'Report'),
+        msg(2, 'assistant', 'Here it is.', { MODEL: 'llama', DOCUMENT: JSON.stringify({ ...DOC, status: 'failed', prefix: null }) }),
+      ];
+      const user = await renderScreen(1);
+      expect(screen.getByTestId('ai-chat.message.2.aiDocument.meta')).toHaveTextContent(/Answers given back/);
+      await user.press(screen.getByTestId('ai-chat.message.2.aiDocument.retry'));
+      expect(aiService.retryAnswer).toHaveBeenCalledWith(1, 2, undefined);
+    });
+
+    it('an expired document cannot be opened', async () => {
+      docService.isDocumentExpired.mockReturnValueOnce(true);
+      mockState.thread = THREAD;
+      mockState.messages = [msg(1, 'user', 'Report'), msg(2, 'assistant', 'Here it is.', { MODEL: 'llama', DOCUMENT: JSON.stringify(DOC) })];
+      await renderScreen(1);
+      expect(screen.getByTestId('ai-chat.message.2.aiDocument.meta')).toHaveTextContent('No longer available');
+      expect(screen.queryByTestId('ai-chat.message.2.aiDocument.open')).toBeNull();
     });
   });
 });

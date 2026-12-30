@@ -87,10 +87,58 @@ export type AiChatRequest = {
   | { purpose: 'group_ask'; holdId: string; question: string; context: { messages: AiContextLine[] } }
 );
 
-/** The SSE events of POST /ai/chat, in order: meta, delta…, then done or error. */
+/** What a Jewel AI document is (the server's `@document` kinds). */
+export type AiDocKind = 'report' | 'study' | 'letter' | 'data' | 'guide';
+export type AiDocSize = 'short' | 'long';
+/** writing → done | partial (kept, unfinished) | failed (extra answers given back). */
+export type AiDocStatus = 'writing' | 'done' | 'partial' | 'failed';
+
+/**
+ * A Jewel AI document (ServerProjextX CLAUDE.md "Jewel AI documents"): a page
+ * in S3 under `prefix` (`uploads/aidocs/<userId>/<docId>/`), opened in
+ * AiDocumentScreen. Stored as JSON on its AiMessage row (`DOCUMENT`) and on a
+ * chat message that carries one (`ChatMessage.AI_DOCUMENT`).
+ */
+export interface AiDocument {
+  kind: AiDocKind;
+  title: string;
+  size: AiDocSize;
+  status: AiDocStatus;
+  /** Set once the server started writing (`document_start`). */
+  docId: string | null;
+  prefix: string | null;
+  /** While writing: the section being written, of how many (null = unknown). */
+  progress: { section: number; of: number | null } | null;
+  /** The outline the model announced: section headings. */
+  outline: string[];
+  sections: number | null;
+  charts: number | null;
+  /** The document's own extra answers (the chat reply's one is not included). */
+  units: number | null;
+}
+
+/** The SSE events of POST /ai/chat, in order: meta, delta…, then done or error.
+ * An answer that becomes a document adds `document`, `document_start`,
+ * `document_progress`…, then `document_done` or `document_failed` (or only
+ * `document_skipped`) before `done`. */
 export type AiStreamEvent =
   | { type: 'meta'; requestId: string; model: string; units: number }
   | { type: 'delta'; t: string }
+  | { type: 'document'; kind: AiDocKind; size: AiDocSize; title: string; outline: string[] }
+  | { type: 'document_start'; docId: string; prefix: string; size: AiDocSize; units: number }
+  | { type: 'document_progress'; section: number; of: number | null }
+  | {
+      type: 'document_done';
+      docId: string;
+      prefix: string;
+      status: 'done' | 'partial';
+      size: AiDocSize;
+      units: number;
+      sections: number;
+      charts: number;
+    }
+  | { type: 'document_failed'; code: string }
+  | { type: 'document_skipped'; needed: number }
   | { type: 'done'; model: string; spent: number; balance: AiModelBalance[] }
   | { type: 'error'; code: string; refunded: boolean };
 
@@ -122,4 +170,6 @@ export interface AiMessage {
   /** Why an answer failed (server code), for failed/cancelled rows. */
   ERROR_CODE: string | null;
   CREATED_TIME: number;
+  /** An answer that became a document: AiDocument as JSON (migration 013). */
+  DOCUMENT?: string | null;
 }

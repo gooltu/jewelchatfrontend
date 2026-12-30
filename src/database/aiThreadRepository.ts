@@ -10,6 +10,16 @@ import type { AiMessage, AiMessageStatus, AiModelChoice, AiThread } from '../typ
 
 const PREVIEW_CHARS = 120;
 
+/** A stored document's title, for the thread preview ("📄 Six largest cities…"). */
+function documentTitle(json: string): string | null {
+  try {
+    const t = (JSON.parse(json) as { title?: unknown }).title;
+    return typeof t === 'string' && t.trim() ? t.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function preview(text: string): string {
   const oneLine = text.replace(/\s+/g, ' ').trim();
   return oneLine.length > PREVIEW_CHARS ? `${oneLine.slice(0, PREVIEW_CHARS - 1)}…` : oneLine;
@@ -130,14 +140,18 @@ export async function finishMessage(args: {
   model: string | null;
   status: AiMessageStatus;
   errorCode: string | null;
+  /** The document this answer became (AiDocument JSON), if any. */
+  document?: string | null;
 }): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    `UPDATE AiMessage SET TEXT = ?, MODEL = COALESCE(?, MODEL), STATUS = ?, ERROR_CODE = ? WHERE _ID = ?;`,
-    [args.text, args.model, args.status, args.errorCode, args.messageId],
+    `UPDATE AiMessage SET TEXT = ?, MODEL = COALESCE(?, MODEL), STATUS = ?, ERROR_CODE = ?, DOCUMENT = ? WHERE _ID = ?;`,
+    [args.text, args.model, args.status, args.errorCode, args.document ?? null, args.messageId],
   );
-  if (args.text) {
-    await db.runAsync(`UPDATE AiThread SET LAST_PREVIEW = ? WHERE _ID = ?;`, [preview(args.text), args.threadId]);
+  const title = args.document ? documentTitle(args.document) : null;
+  const shown = title ? `📄 ${title}` : args.text;
+  if (shown) {
+    await db.runAsync(`UPDATE AiThread SET LAST_PREVIEW = ? WHERE _ID = ?;`, [preview(shown), args.threadId]);
   }
 }
 

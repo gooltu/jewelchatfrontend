@@ -5,6 +5,7 @@ import { streamAiChat } from '../gameserver/aiStream';
 import * as repo from '../database/aiThreadRepository';
 import { getMessagesPage } from '../database/messageRepository';
 import { sendTextMessage } from './chatService';
+import { forgetDocuments, prefetchDocument } from './aiDocumentService';
 import * as aiService from './aiService';
 import type { AiChatRequest, AiMessage, AiStreamEvent, AiThread } from '../types/ai';
 
@@ -50,6 +51,7 @@ jest.mock('../database/aiThreadRepository', () => ({
 jest.mock('../database/messageRepository', () => ({ getMessagesPage: jest.fn() }));
 jest.mock('./identityService', () => ({ resolveGroupMemberDisplayName: jest.fn(async () => 'Asha') }));
 jest.mock('./chatService', () => ({ sendTextMessage: jest.fn(async () => undefined) }));
+jest.mock('./aiDocumentService', () => ({ prefetchDocument: jest.fn(), forgetDocuments: jest.fn() }));
 
 type TestStore = ReturnType<typeof configureStore<{ ai: ReturnType<typeof aiReducer> }>>;
 const { store } = jest.requireMock('../store') as { store: TestStore };
@@ -150,6 +152,94 @@ describe('askInThread', () => {
     const result = await aiService.askInThread(1, 'Hi');
     expect(aiService.failureOf(result)).toEqual({ kind: 'busy' });
     expect(r.finishMessage).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', errorCode: 'busy' }));
+  });
+});
+
+describe('documents', () => {
+  const DOC_ID = '0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8';
+  const PREFIX = `uploads/aidocs/7/${DOC_ID}/`;
+  const HEADER: AiStreamEvent = { type: 'document', kind: 'report', size: 'short', title: 'Six cities', outline: ['Delhi'] };
+  const START: AiStreamEvent = { type: 'document_start', docId: DOC_ID, prefix: PREFIX, size: 'short', units: 1 };
+  const FINISHED: AiStreamEvent = {
+    type: 'document_done',
+    docId: DOC_ID,
+    prefix: PREFIX,
+    status: 'done',
+    size: 'short',
+    units: 1,
+    sections: 3,
+    charts: 1,
+  };
+
+  it('stores the document on the answer row, shows it live, and fetches the page', async () => {
+    r.getThreadMessages.mockResolvedValue([]);
+    const seen: (string | undefined)[] = [];
+    stream.mockImplementationOnce(async (_b: AiChatRequest, opts: { onEvent: (e: AiStreamEvent) => void }) => {
+      for (const e of [META, HEADER, { type: 'delta', t: 'Here it is.' } as AiStreamEvent, START, { type: 'document_progress', section: 1, of: 3 } as AiStreamEvent, FINISHED, DONE]) {
+        opts.onEvent(e);
+        seen.push(store.getState().ai.active?.document?.status);
+      }
+    });
+
+    const result = await aiService.askInThread(1, 'Report on cities');
+    expect(result).toMatchObject({ ok: true, text: 'Here it is.', document: { status: 'done', prefix: PREFIX } });
+    expect(seen).toEqual([undefined, 'writing', 'writing', 'writing', 'writing', 'done', 'done']);
+    const stored = r.finishMessage.mock.calls[0][0];
+    expect(stored).toMatchObject({ status: 'done', text: 'Here it is.' });
+    expect(JSON.parse(stored.document ?? '')).toMatchObject({ title: 'Six cities', sections: 3, charts: 1, units: 1 });
+    expect(prefetchDocument).toHaveBeenCalledWith(expect.objectContaining({ docId: DOC_ID }));
+  });
+
+  it('keeps a document stopped while being written as unfinished', async () => {
+    r.getThreadMessages.mockResolvedValue([]);
+    stream.mockImplementationOnce(async (_b: AiChatRequest, opts: { onEvent: (e: AiStreamEvent) => void }) => {
+      [META, HEADER, START].forEach((e) => opts.onEvent(e));
+      aiService.cancelActiveAnswer();
+      throw new Error('Aborted');
+    });
+    await aiService.askInThread(1, 'Report');
+    const stored = r.finishMessage.mock.calls[0][0];
+    expect(stored.status).toBe('cancelled');
+    expect(JSON.parse(stored.document ?? '')).toMatchObject({ status: 'partial', prefix: PREFIX });
+  });
+
+  it('a skipped document leaves a plain answer', async () => {
+    r.getThreadMessages.mockResolvedValue([]);
+    streams([META, HEADER, { type: 'delta', t: 'Short answer' }, { type: 'document_skipped', needed: 2 }, DONE]);
+    expect(await aiService.askInThread(1, 'Report')).toEqual({ ok: true, text: 'Short answer', model: 'llama' });
+    expect(r.finishMessage.mock.calls[0][0].document).toBeNull();
+  });
+
+  it('tells the model about an earlier document in the history', async () => {
+    r.getThreadMessages.mockResolvedValue([
+      msg(1, 'user', 'Report'),
+      { ...msg(2, 'assistant', 'Here it is.'), DOCUMENT: JSON.stringify({ title: 'Six cities', status: 'done', prefix: PREFIX }) },
+    ]);
+    streams([META, { type: 'delta', t: 'Sure' }, DONE]);
+    await aiService.askInThread(1, 'Shorter please');
+    expect((stream.mock.calls[0][0] as { messages: unknown[] }).messages[1]).toEqual({
+      role: 'assistant',
+      content: 'Here it is.\n\n(You wrote a document: "Six cities".)',
+    });
+  });
+
+  it('keeps a private ask that became a document in a new Jewel AI chat', async () => {
+    r.createThread.mockResolvedValue({ ...THREAD, _ID: 5 });
+    streams([META, HEADER, { type: 'delta', t: 'Done.' }, START, FINISHED, DONE]);
+    const result = await aiService.askAboutMessage({ quoted: { sender: 'Asha', text: 'Cities?' }, question: 'Make a report' });
+    expect(result).toMatchObject({ ok: true, document: { status: 'done' } });
+    expect(r.createThread).toHaveBeenCalledWith(expect.objectContaining({ title: 'Six cities' }));
+    expect(r.insertMessage.mock.calls.map((c) => c[0].role)).toEqual(['user', 'assistant']);
+    expect(r.finishMessage).toHaveBeenCalledWith(expect.objectContaining({ status: 'done', text: 'Done.', document: expect.stringContaining(PREFIX) }));
+  });
+
+  it('deleting a chat removes its documents from the phone', async () => {
+    r.getThreadMessages.mockResolvedValue([
+      { ...msg(2, 'assistant', 'x'), DOCUMENT: JSON.stringify({ title: 'T', status: 'done', prefix: PREFIX }) },
+      msg(3, 'assistant', 'y'),
+    ]);
+    await aiService.deleteThread(1);
+    expect(forgetDocuments).toHaveBeenCalledWith([expect.objectContaining({ docId: DOC_ID })]);
   });
 });
 
