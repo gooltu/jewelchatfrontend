@@ -9,7 +9,9 @@
 /** `auto` or a catalog model key (`llama`, `deepseek`, …). */
 export type AiModelChoice = 'auto' | string;
 
-export type AiPurpose = 'thread' | 'private_ask' | 'catch_up' | 'group_ask';
+export type AiPurpose = 'thread' | 'private_ask' | 'catch_up' | 'group_ask' | 'direct_ask';
+/** Asks shared in a chat, which hold 1 answer first: a group, or a 1:1 chat (`direct_ask`). */
+export type AiHoldPurpose = 'group_ask' | 'direct_ask';
 
 /** GET /ai/models entry. */
 export interface AiModel {
@@ -65,7 +67,7 @@ export interface AiHold {
   expiresAt: string;
 }
 
-/** One `{sender, text}` line of chat context sent with private_ask / catch_up / group_ask. */
+/** One `{sender, text}` line of chat context sent with private_ask / catch_up / group_ask / direct_ask. */
 export interface AiContextLine {
   sender: string;
   text: string;
@@ -84,7 +86,7 @@ export type AiChatRequest = {
   | { purpose: 'thread'; messages: AiTurn[] }
   | { purpose: 'private_ask'; question: string; context: { quoted: AiContextLine; messages?: AiContextLine[] } }
   | { purpose: 'catch_up'; question?: string; context: { messages: AiContextLine[] } }
-  | { purpose: 'group_ask'; holdId: string; question: string; context: { messages: AiContextLine[] } }
+  | { purpose: AiHoldPurpose; holdId: string; question: string; context: { messages: AiContextLine[] } }
 );
 
 /** What a Jewel AI document is (the server's `@document` kinds). */

@@ -272,7 +272,7 @@ describe('askInChat', () => {
 
     await expect(aiService.askInChat(ASK)).resolves.toMatchObject({ ok: true });
 
-    expect(createAiHold).toHaveBeenCalledWith(expect.stringMatching(/^[A-Za-z0-9]{24}$/), 'auto');
+    expect(createAiHold).toHaveBeenCalledWith(expect.stringMatching(/^[A-Za-z0-9]{24}$/), 'auto', 'group_ask');
     expect(stream.mock.calls[0][0]).toMatchObject({
       purpose: 'group_ask',
       holdId: 'h1',
@@ -297,8 +297,9 @@ describe('askInChat', () => {
       aiService.askInChat({ ...ASK, chatRoomJid: PEER, isGroup: false, peerName: 'Ravi' }),
     ).resolves.toMatchObject({ ok: true });
 
+    expect(createAiHold).toHaveBeenCalledWith(expect.any(String), 'auto', 'direct_ask');
     expect(stream.mock.calls[0][0]).toMatchObject({
-      purpose: 'group_ask',
+      purpose: 'direct_ask',
       holdId: 'h5',
       context: { messages: [{ sender: 'You', text: 'Hi all' }, { sender: 'Ravi', text: 'Sunday?' }] },
     });
@@ -307,6 +308,29 @@ describe('askInChat', () => {
       expect.objectContaining({ chatRoomJid: PEER, isGroupMsg: false, text: '@Jewel AI plan the picnic' }),
       expect.objectContaining({ chatRoomJid: PEER, isGroupMsg: false, text: 'Sunday at 11', aiModel: 'llama' }),
     ]);
+  });
+
+  it('a 1:1 ask falls back to group_ask on a server without direct_ask', async () => {
+    (createAiHold as jest.Mock)
+      .mockRejectedValueOnce(new AiRequestError(400, 'bad_purpose', 'Holds are only for group asks'))
+      .mockResolvedValueOnce({ holdId: 'h6', model: 'llama' });
+    streams([META, { type: 'delta', t: 'Sunday' }, DONE]);
+
+    await expect(
+      aiService.askInChat({ ...ASK, chatRoomJid: '8@jewelchat.net', isGroup: false, peerName: 'Ravi' }),
+    ).resolves.toMatchObject({ ok: true });
+
+    expect((createAiHold as jest.Mock).mock.calls.map((c) => c[2])).toEqual(['direct_ask', 'group_ask']);
+    expect(stream.mock.calls[0][0]).toMatchObject({ purpose: 'group_ask', holdId: 'h6' });
+    expect(sendTextMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('a group ask never retries a refused hold', async () => {
+    (createAiHold as jest.Mock).mockRejectedValueOnce(new AiRequestError(400, 'bad_purpose', 'no'));
+    const result = await aiService.askInChat(ASK);
+    expect(aiService.failureOf(result)).toBeTruthy();
+    expect(createAiHold).toHaveBeenCalledTimes(1);
+    expect(sendTextMessage).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the hold is refused for no answers', async () => {
