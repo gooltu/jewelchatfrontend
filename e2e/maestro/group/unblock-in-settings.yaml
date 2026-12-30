@@ -1,0 +1,23 @@
+# Step: unblock ${NODE} (the JID's user id) from Settings › Blocked contacts;
+# their row leaves the list.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn: { id: "tabbar.tab.ProfileTab" }
+- scrollUntilVisible:
+    element: "Settings"
+    timeout: 20000
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: { id: "settings.blocked-contacts" }
+    timeout: 20000
+- tapOn: { id: "settings.blocked-contacts" }
+- extendedWaitUntil:
+    visible: { id: "blocked-contacts.row.${NODE}" }
+    timeout: 10000
+- tapOn: { id: "blocked-contacts.row.${NODE}.unblock" }
+- extendedWaitUntil:
+    notVisible: { id: "blocked-contacts.row.${NODE}" }
+    timeout: 10000
+- runFlow: ../subflows/to-chat-list.yaml

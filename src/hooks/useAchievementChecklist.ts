@@ -98,7 +98,7 @@ export interface AchievementChecklistInput {
  * the row's `level` (it rejects with "Illegal action" otherwise; new
  * accounts start at game level 1 with every row at level 2, and each payout
  * raises the row's level by 5). Such a row gets a `{ kind: 'level' }` reward,
- * which the Profile tab renders as a disabled "Level N" button. While the
+ * which the Profile tab renders as a disabled "Level N · amount" button with a diamond. While the
  * player's level isn't known yet, rows are locked too rather than offering a
  * "Win" the server may refuse.
  */
@@ -147,7 +147,7 @@ export function buildAchievementChecklist({
       progress,
       reward: unlocked
         ? { kind: 'diamonds', amount: achievement.diamond }
-        : { kind: 'level', required: userAchievement.level },
+        : { kind: 'level', required: userAchievement.level, amount: achievement.diamond },
     });
   }
   return items;

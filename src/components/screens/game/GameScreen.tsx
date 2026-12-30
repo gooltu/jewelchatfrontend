@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { Clock, MoreVertical } from 'lucide-react-native';
+import { Clock, Gift as GiftIcon, MoreVertical } from 'lucide-react-native';
 import {
   Image,
   Pressable,
@@ -7,10 +7,8 @@ import {
   StyleSheet,
   Text,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
+  useWindowDimensions,
 } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -22,32 +20,43 @@ import {
   typography,
   states,
   SVGImageIcon,
+  EmptyState,
+  SkeletonRow,
 } from '@components/design-system';
+import { FilterChips, type FilterChipOption } from '@components/shared/gifts/FilterChips';
+import { GiftCard } from '@components/shared/gifts/GiftCard';
+import { GiftTabs } from '@components/shared/gifts/GiftTabs';
 import { JewelStoreSheet } from '@components/shared/JewelStoreSheet';
 import { TaskExplosionOverlay } from '@components/shared/TaskExplosionOverlay';
 import { useBombCountdown } from '@hooks/useBombCountdown';
 import { useGamebarStats } from '@hooks/useGamebarStats';
 import { useGameTasks } from '@hooks/useGameTasks';
-import { useGiftTasks } from '@hooks/useGiftTasks';
+import { useGiftCatalog } from '@hooks/useGiftCatalog';
 import { useWalletCounts } from '@hooks/useWalletCounts';
 import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
 import * as gameSyncService from '@services/gameSyncService';
 import type { GameScreenProps, AppTabOptions } from '@navigation/types';
-import type { GameTask, GiftTask } from '@app-types/game';
+import { aiGiftsFor, digitalGifts } from '../../../utils/giftCatalog';
+import type { GameTask } from '@app-types/game';
+import type { AiModality, Gift } from '@app-types/gifts';
 
 const crateIcon = require('../../../../assets/jewelbox.png');
 const gemIcon = require('../../../../assets/factory.png');
 const bombIcon = require('../../../../assets/Bomb.png');
 
-/** How close (px) to the bottom of the scroll content before the next gift-task page is requested. */
-const LOAD_MORE_THRESHOLD = 300;
+const MODALITY_CHIPS: FilterChipOption<AiModality>[] = [
+  { key: 'text', label: 'Text' },
+  { key: 'image', label: 'Image' },
+  { key: 'video', label: 'Video' },
+  { key: 'audio', label: 'Audio' },
+];
 
 export function GameScreen({ navigation }: GameScreenProps) {
   const styles = useStyles(makeStyles);
   const wallet = useWalletCounts();
   const pointTasks = useGameTasks();
-  const { giftTasks, hasMore } = useGiftTasks();
+  const catalog = useGiftCatalog();
   const gamebar = useGamebarStats();
   const [jewelStoreVisible, setJewelStoreVisible] = useState(false);
   const [explosionVisible, setExplosionVisible] = useState(false);
@@ -57,23 +66,15 @@ export function GameScreen({ navigation }: GameScreenProps) {
     void authService.refreshAfterBombExplosion();
   };
 
-  // Refetch page 0 on every focus, not just mount — remaining stock changes
-  // as gifts are redeemed (including by this user on GiftTaskDetail).
+  // Refetch the catalog on every focus, not just mount — stock, wins and AI
+  // availability change on the server (including after a win on GiftDetail).
   useFocusEffect(
     useCallback(() => {
-      void gameService.refreshGiftTasks();
+      void gameService.refreshGiftCatalog();
       // Game data loads on first open after launch/foreground, not at startup.
       return gameSyncService.gameScreenFocused();
     }, []),
   );
-
-  const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (!hasMore) return;
-    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-    if (layoutMeasurement.height + contentOffset.y >= contentSize.height - LOAD_MORE_THRESHOLD) {
-      void gameService.loadMoreGiftTasks();
-    }
-  };
 
   useLayoutEffect(() => {
     const options: AppTabOptions = {
@@ -102,11 +103,7 @@ export function GameScreen({ navigation }: GameScreenProps) {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        onScroll={handleScroll}
-        scrollEventThrottle={200}
-      >
+      <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.sectionTitle}>Win game points and game coins</Text>
         <ScrollView
           horizontal
@@ -149,16 +146,30 @@ export function GameScreen({ navigation }: GameScreenProps) {
         </ScrollView>
 
         <Text style={[styles.sectionTitle, styles.giftSectionTitle]}>Win gifts</Text>
-        <View style={styles.giftList}>
-          {giftTasks.map((task) => (
-            <GiftCard
-              key={task.id}
-              task={task}
-              onPress={() => navigation.navigate('GiftTaskDetail', { giftTaskId: String(task.id) })}
-              styles={styles}
-            />
-          ))}
-        </View>
+        <GiftTabs selected={catalog.selectedTab} onSelect={gameService.selectGiftTab} />
+        {catalog.selectedTab === 'ai' ? (
+          <FilterChips
+            options={MODALITY_CHIPS}
+            selected={catalog.selectedModality}
+            onSelect={gameService.selectGiftModality}
+            testIDPrefix="game.gifts.kind"
+          />
+        ) : null}
+        <GiftGrid
+          gifts={
+            catalog.gifts === null
+              ? null
+              : catalog.selectedTab === 'ai'
+                ? aiGiftsFor(catalog.gifts, catalog.selectedModality)
+                : digitalGifts(catalog.gifts)
+          }
+          failed={catalog.status === 'failed'}
+          emptyTitle={
+            catalog.selectedTab === 'ai' ? 'No AI gifts here yet' : 'No digital gifts yet'
+          }
+          onOpen={(gift) => navigation.navigate('GiftDetail', { giftId: String(gift.id) })}
+          styles={styles}
+        />
       </ScrollView>
 
       <JewelStoreSheet visible={jewelStoreVisible} onClose={() => setJewelStoreVisible(false)} />
@@ -167,31 +178,60 @@ export function GameScreen({ navigation }: GameScreenProps) {
   );
 }
 
-/** One gift-task card: the product pic and name, both straight from /getGiftTasks. */
-function GiftCard({
-  task,
-  onPress,
+/** The mockup's gift grid: 16 px sides, 12 px between cards and rows. */
+const GIFT_GRID_SIDE = 16;
+const GIFT_GRID_GAP = 12;
+
+/** Two cards per row; a skeleton while the first load runs, a retry if it failed. */
+function GiftGrid({
+  gifts,
+  failed,
+  emptyTitle,
+  onOpen,
   styles,
 }: {
-  task: GiftTask;
-  onPress: () => void;
+  gifts: Gift[] | null;
+  failed: boolean;
+  emptyTitle: string;
+  onOpen: (gift: Gift) => void;
   styles: ReturnType<typeof makeStyles>;
 }) {
-  return (
-    <Pressable
-      testID={`game.gift.${task.id}`}
-      style={({ pressed }) => [styles.giftCard, pressed && { opacity: states.pressedOpacity }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Gift: ${task.productname}`}
-    >
-      <View style={styles.giftImage}>
-        <ExpoImage source={{ uri: task.product_pic }} style={styles.giftPic} contentFit="contain" />
+  const { width } = useWindowDimensions();
+  const cardWidth = (width - GIFT_GRID_SIDE * 2 - GIFT_GRID_GAP) / 2;
+
+  if (gifts === null) {
+    return failed ? (
+      <EmptyState
+        testID="game.gifts.error"
+        icon={GiftIcon}
+        title="Couldn't load gifts"
+        description="Check your connection and try again."
+        actionLabel="Try again"
+        onAction={() => void gameService.refreshGiftCatalog()}
+      />
+    ) : (
+      <View testID="game.gifts.loading">
+        <SkeletonRow />
+        <SkeletonRow />
       </View>
-      <Text style={styles.giftTitle} numberOfLines={2}>
-        {task.productname}
-      </Text>
-    </Pressable>
+    );
+  }
+  if (gifts.length === 0) {
+    return (
+      <EmptyState
+        testID="game.gifts.empty"
+        icon={GiftIcon}
+        title={emptyTitle}
+        description="New gifts are added often. Check back soon."
+      />
+    );
+  }
+  return (
+    <View style={styles.giftGrid}>
+      {gifts.map((gift) => (
+        <GiftCard key={gift.id} gift={gift} width={cardWidth} onPress={() => onOpen(gift)} />
+      ))}
+    </View>
   );
 }
 
@@ -250,7 +290,8 @@ const makeStyles = (colors: ThemeColors) =>
       paddingTop: spacing.md,
       paddingBottom: spacing.sm,
     },
-    giftSectionTitle: { paddingTop: spacing.lg },
+    // Mockup: 22 px above WIN GIFTS, 4 px down to the tab bar.
+    giftSectionTitle: { paddingTop: 22, paddingBottom: 4 },
     pointTaskRow: { height: 90 },
     pointTaskRowContent: { paddingLeft: spacing.md, paddingRight: spacing.sm },
     pointTaskCard: {
@@ -280,28 +321,11 @@ const makeStyles = (colors: ThemeColors) =>
     bombImage: { width: 36, height: 36 },
     bombTickerRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     bombTickerText: { ...typography.labelLg, color: colors.error, fontWeight: '700' },
-    giftList: {
-      paddingHorizontal: spacing.md,
-      gap: spacing.md,
-    },
-    giftCard: {
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.md,
-      overflow: 'hidden',
-      paddingBottom: spacing.sm,
-    },
-    giftImage: {
-      width: '100%',
-      aspectRatio: 1.4,
-      backgroundColor: colors.surfaceContainerHigh,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    giftPic: { width: '100%', height: '100%' },
-    giftTitle: {
-      ...typography.bodyMd,
-      color: colors.onSurface,
-      paddingHorizontal: spacing.sm,
-      paddingTop: spacing.sm,
+    giftGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: GIFT_GRID_GAP,
+      paddingHorizontal: GIFT_GRID_SIDE,
+      paddingTop: 16,
     },
   });

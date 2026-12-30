@@ -14,7 +14,7 @@ access to the database, the chat server, and the game server — screens never i
 | Persisted messages, status flags, read receipts | `ChatMessage` table (`src/database/schema.ts`) |
 | Conversation list / contact metadata | `Contact` table |
 | Group rosters | `GroupMembers` table |
-| Per-user emoji reactions (1-1 + group) | `MessageReaction` table, via `reactionRepository.ts` |
+| Per-user emoji reactions (1-1 + group) | `MessageReaction` table, via `reactionRepository.ts`; sent via `chatService.setMessageReaction` (wire format `chatserver/reactions.ts`), unsent ones queued in `store/slices/reactionsSlice.ts` (persisted). See "Reactions" |
 | Active thread id, typing-per-JID, XMPP connection status, unsent drafts | `store/slices/chatSlice.ts` (entity-adapter collections for typing/drafts) |
 | Session UI state (never tokens) | `store/slices/authSlice.ts` |
 | Selected theme mode only | `store/slices/themeSlice.ts` (actual tokens/colors: `@nocturnalflow/design-system`) |
@@ -32,13 +32,17 @@ access to the database, the chat server, and the game server — screens never i
 | Own profile-pic upload + any user's resolved/cached avatar source | `services/profilePicService.ts`, consumed via `hooks/useAvatarSource.ts` |
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
 | XMPP roster + presence-subscription protocol (add/subscribe/accept/reject) | `chatserver/roster.ts`, orchestrated only via `services/chatService.ts` |
-| One-time roster/presence backfill "already ran" flag (persisted) | `store/slices/rosterSlice.ts` |
-| Gift-task catalog (paginated `/getGiftTasks`) + per-gift jewel-requirement cache (not persisted); per-cycle target level + redeem | `store/slices/giftTasksSlice.ts`, fetched/redeemed only via `services/gameService.ts`; level record is per-mount local state in `hooks/useGiftTaskLevel.ts` |
+| One-time roster/presence backfill "already ran" flag + queued roster adds/removes from the phonebook sync + our roster's subscription states (persisted) | `store/slices/rosterSlice.ts` |
+| Game tab gift catalog (`/gifts/catalog`: AI credits, story cards, currency packs) + selected tab/chip (not persisted); winning a gift | `store/slices/giftCatalogSlice.ts`, fetched/redeemed only via `services/gameService.ts` (`refreshGiftCatalog`, `redeemGift`); pure filtering/readiness/wording in `utils/giftCatalog.ts`. See "Game tab gifts" |
 | Reply/forward/star/delete-for-me, archive/pin/delete-conversation | `services/chatService.ts` (`forwardMessage`, `toggleMessageStar`, `deleteMessageForMe`, `setConversationArchived`, `setConversationPinned`, `deleteConversation`) |
 | Remote push registration (XEP-0357 enable/disable with the FCM token), notification channel, per-thread dismiss | `services/pushService.ts` (stanzas: `chatserver/push.ts`), called only from `chatService` (on every `connected` once signed in, from `completeAuth` via `registerPushIfConnected`, on logout, and in `setActiveConversation`) |
 | Notification presentation and tap-to-open routing | `notifications/pushNotifications.ts` (`useNotificationDeepLinking`, mounted in `App.tsx`) |
+| Phonebook → `Contact` sync (every number per contact; diffed, one transaction; deleted contacts dropped; automatic on phonebook change + throttled foreground) | `services/contactSyncService.ts` (`syncPhonebook` interactive, `syncPhonebookSilently`, `startPhonebookAutoSync` via `hooks/usePhonebookAutoSync.ts` in `TabNavigator`) |
 | Accepted in-app disclosures (contacts prominent disclosure), persisted | `store/slices/consentSlice.ts`, written by `contactSyncService.ensureContactsDisclosureAccepted` |
-| Unknown-sender prompt answers (continue / block / add to contacts), device-side blocking | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx` |
+| Unknown-sender prompt answers (continue / block / add to contacts), blocking any 1:1 contact | `services/unknownSenderService.ts` (+ `Contact.IS_UNKNOWN_ACCEPTED`/`IS_BLOCKED`); UI `components/shared/UnknownSenderPrompt.tsx`, `ConversationActionSheet`, `BlockedContactsScreen` |
+| Google Play purchases of diamond/coin packs (no longer sold; recovering unfinished ones only) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
+| Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
+| Jewel AI: catalog, wallet, the one answer in flight, device-only AI threads, private ask, catch-up, ＠Jewel AI in 1:1 and group chats; documents (see "Jewel AI documents") | `services/aiService.ts`, documents' files `services/aiDocumentService.ts` (API `gameserver/aiApi.ts`, stream `gameserver/aiStream.ts`; threads `database/aiThreadRepository.ts`); Redux `store/slices/aiSlice.ts` (not persisted); hooks `hooks/useJewelAi.ts`. See "Jewel AI" |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
 
 ## Leaving a group
@@ -73,7 +77,8 @@ Cold launch, foreground and sign-up do chat work first and almost no game-server
 - Everything else loads on screen open via `gameSyncService` (stale at process start, after each foreground, and
   for a different account): Game tab and Factory (`gameScreenFocused`: flush picks, `/getGameState`,
   `/getGameServerTime`, `/getTasks` + overdue bombs, `/getFactories`, `/getUserFactory`), the jewel store
-  (`refreshForJewelStore`), and the Profile tab (`profileScreenFocused`: `/getUserProfile`, achievements). A game or
+  (`refreshForJewelStore`), and the Profile tab (`profileScreenFocused`: `/getUserProfile`, achievements, and `/getGameState` for its
+  diamond and coin counts, which would show 0 right after sign-up otherwise). A game or
   profile screen already open when the app returns to the foreground refreshes once the chat sync is done.
 - **Sign-up:** `verifyOtp` starts XMPP and seeds the welcome chat (`/getJewels`) while the user is on the
   name/referral screens (`startChatWarmup`); `completeAuth` reuses it (`connectIfIdle`), then registers push.
@@ -87,8 +92,11 @@ are not deferred.
 
 Gallery-only picking (no camera) for photo/video; in-app recording for voice notes. All three ride
 the same pipeline: `mediaUploadService.ts` caps-checks and prepares the local file (downscale for
-images via `expo-image-manipulator`; thumbnail extraction for video; nothing to prepare for voice
-beyond the recording itself), `s3Upload.ts` does the generic "fetch a fresh presigned PUT URL,
+images via `expo-image-manipulator`; for video, thumbnail extraction plus a re-encode to 720p H.264 at 2 Mbps with
+metadata stripped (`react-native-compressor`, a native Nitro module, so it needs a dev or release build; the original is
+sent if compression fails or doesn't shrink it, and `ChatDetailScreen` shows `chat-detail.toast.compressing-video` meanwhile); nothing to prepare for voice
+beyond the recording itself, which is mono 32 kbps AAC, `ChatDetailScreen`'s `VOICE_RECORDING_OPTIONS`,
+to keep S3 storage and download costs down), `s3Upload.ts` does the generic "fetch a fresh presigned PUT URL,
 stream the file to it" step shared by all three kinds and by `profilePicService.ts`, and
 `chatService.sendImageMessage`/`sendVideoMessage`/`sendVoiceMessage` insert an offline-first SQLite
 row (local `file://` URI as a placeholder in `MEDIA_CLOUD`, `MEDIA_UPLOADED = 0`) **before**
@@ -111,6 +119,15 @@ they're never re-downloaded or saved. Full-screen viewing: `MediaViewerScreen.ts
 playback); voice-note playback is inline in the bubble via `hooks/useVoicePlayback.ts`, which
 enforces single-active-playback across every voice bubble on screen (starting one pauses whichever
 other one was playing), backed by `expo-audio`.
+
+**Chat media expires on the server only.** New uploads go under `uploads/media/<userId>/`, which an
+S3 lifecycle rule empties after 7 days (ChatServerConf `infra/s3/uploads-lifecycle.json`). The app
+never knows or checks the retention, so it can change without an app release: a 403/404 on the
+S3 GET is `MediaExpiredError` (`media/mediaExpiry.ts`), remembered for the run. A copy already on
+the device still opens. `MediaViewerScreen` then shows "This photo/video has expired" (`media-viewer.expired`; any
+other failure shows `media-viewer.error` with a `media-viewer.retry` button). An expired voice
+note or video poster stops its spinner, and tapping play on that voice note shows an Alert. No copy
+names a number of days.
 
 `MSG_TYPE.IMAGE`/`VIDEO`/`VOICE` (`types/chat.ts`) all reuse the migration-004 metadata columns
 (`MEDIA_WIDTH`/`HEIGHT`/`DURATION_MS`/`SIZE_BYTES`/`MIME`) — VOICE only ever populates
@@ -142,28 +159,87 @@ need the plugin's share-extension target and an App Group on the Apple developer
 
 ## Profile pictures
 
-`services/profilePicService.ts` owns both your own upload (`uploadMyProfilePic`, via the same
-`s3Upload.ts` primitive above) and resolving *any* user's avatar (`getProfilePicSource`) — the
-latter derives the target's numeric id from their JID locally (`Strophe.getNodeFromJid`, no network
-round trip needed, since JIDs are minted as `${userId}@${domain}`), fetches a fresh signed download
-URL, and validates it actually loads via `Image.prefetch` before ever handing a source to the UI, so
-a user who's never uploaded a photo just falls back to initials, never a broken-image flash.
+`services/profilePicService.ts` owns your own upload/removal and resolving *any* user's avatar
+(`getProfilePicSource`). The user id comes from the JID locally (`Strophe.getNodeFromJid`, since JIDs
+are `${userId}@${domain}`). Consumers get only a local file source or `undefined` (initials), never
+a remote URL.
 
-Caching problem/solution worth knowing: `getProfilePicDownloadUrl` returns a **new signed URL every
-call** even though the underlying photo is unchanged, so `expo-image`'s default URL-keyed cache
-would never hit. Fixed via `expo-image`'s `source.cacheKey` override — other users' photos key off
-an hourly time bucket (`profile:<userId>:<hour>`), so an updated photo elsewhere shows up within the
-hour; your *own* just-uploaded photo instead keys off an in-memory-only override bumped at upload
-time, so you see your own update instantly without waiting for the bucket to roll over (resets to
-the normal hourly behavior on app relaunch — an accepted, self-correcting rough edge).
+**Two sizes.** An upload sends the full photo (up to 1600 px, `prepareImageForUpload`) to
+`uploads/<id>/profile`, then a small copy (short edge 320 px, ~15–35 KB, `prepareAvatarThumbnail`)
+to `uploads/<id>/profile_thumb`, in that order. Lists, headers and pickers use `thumb` (the default
+`useAvatarSource` variant); only the full-screen viewer and your own photo editor use `full`. The
+server answers `thumb` with the full photo when the small copy is missing or older (uploaded by an
+older app), so old uploads still show.
 
-`hooks/useAvatarSource.ts` wraps `getProfilePicSource` for any screen that needs a bare
-`ImageSourcePropType` (`ChatListScreen` rows, `ChatDetailScreen`'s 1:1 header, `ProfileDetailScreen`,
-`EditProfilePictureScreen`); `components/shared/ContactAvatar.tsx` wraps the same hook for screens
-that just want a drop-in circular avatar widget (`GroupInfoScreen`, `SelectContactScreen`,
-`SelectGroupMembersScreen`). `Contact.SMALL_IMAGE`/`IMAGE_PATH` are pre-existing, unrelated, still-
-unused legacy columns — this feature needs no SQLite persistence at all, `expo-image`'s own disk
-cache (keyed by `cacheKey`) is the only caching layer involved.
+**Cached by version, not by time.** `/getProfilePicDownloadUrl` HEADs the object and returns its
+ETag as `version`, or `{error: true, noPicture: true}` when the user has none (never uploaded:
+missing; removed: an empty object). The app keeps each file on disk (`profilePicCache/`, named per
+download) with an index (`index.json`: userId + variant → version, file, checkedAt):
+- Any answer, "no picture" included, is trusted for 24 h (`CHECK_INTERVAL_MS`). After that it is
+  still shown and re-checked in the background; an unchanged version costs no download.
+- A failed check keeps showing the cached photo and retries after 5 min.
+- Opening a 1:1 chat or `ProfileDetailScreen` checks that person at once (`useRefreshProfilePicOnOpen`,
+  skipped if checked in the last minute), so a photo you're looking at updates quickly.
+- Your own upload moves both prepared files into the cache with the ETags from the S3 PUT responses,
+  so this device never downloads its own photo back. Removal (`POST /deleteProfilePic`, which empties
+  both keys, since the server has no `s3:DeleteObject`) records "no picture" at once.
+- Changes reach every mounted view through `subscribeProfilePicChanges`, which `useAvatarSource`
+  subscribes to. One check per user + variant runs at a time, however many rows show them.
+- A first run with no index deletes the files of the old hourly-bucket scheme.
+
+**Only people who share their presence with you.** A photo is fetched and shown only for yourself,
+Team Jewel Chat, and someone whose roster item is `to` or `both` (`rosterSlice.subscriptions`,
+`sharesPresenceWithUs`). They accept a subscription only from a number in their own phonebook, so
+that also means they have you as a contact. Anyone else (a stranger who messaged you, a group member,
+a phonebook contact who hasn't accepted yet) shows initials and costs no request (`mayShowPhoto`).
+`chatService.syncRosterSubscriptions` fetches the roster on every `connected`, and roster pushes
+(`stropheEvents`, accepted only from our own account; react-native-strophe's bundled roster plugin
+answers them, and `stropheClient` initialises its `items` so a `remove` push doesn't throw) keep it current; the state is
+persisted so cached photos show offline, and cleared on sign-out. `useAvatarSource` re-resolves when
+that person's subscription changes. This is enforced in the app only: `/getProfilePicDownloadUrl`
+still serves any signed-in user.
+
+**Photos expire 60 days after their last upload.** They live under `uploads/profiles/<userId>/`
+(a lifecycle rule deletes them at 60 days; older uploads under `uploads/<userId>/` are still read
+as a fallback), and the server answers "no picture" for anything older (it already HEADs the
+object for its version, so the age check is free). The app shows initials,
+with no error. A 403/404 on the file download counts as "no picture" too.
+
+Other devices see a new or removed photo within a day, or as soon as they open that person's chat.
+Why: the hourly re-download of full-size photos made data transfer out the bulk of the S3 bill.
+
+`hooks/useAvatarSource.ts` serves `ChatListScreen` rows, `ChatDetailScreen`'s 1:1 header,
+`ProfileDetailScreen`, `EditProfilePictureScreen` and `UnknownSenderPrompt`; `components/shared/ContactAvatar.tsx`
+wraps it as a drop-in avatar (`GroupInfoScreen`, `GroupMemberSheet`, `SelectContactScreen`,
+`SelectGroupMembersScreen`, `ConversationPickerList`). Tapping a chat-list row's avatar, once its
+photo is on disk, opens it in `MediaViewerScreen` (`kind: 'avatar'`: the small copy until the full
+photo is downloaded; never saved to the gallery; long-press there still opens the conversation
+actions). "Remove Photo" on `EditProfilePictureScreen` shows only when you have one.
+`Contact.SMALL_IMAGE`/`IMAGE_PATH` are unrelated, unused legacy columns; nothing here uses SQLite.
+
+## Phonebook sync
+
+`contactSyncService.reconcilePhonebook` reads the phonebook and stores **every** number of each contact
+(one `Contact` row per number, since `CONTACT_NUMBER` is unique), diffs it against
+`getPhonebookEntries`, and writes only the differences in one transaction (`applyPhonebookChanges`).
+A number gone from the phone deletes a phonebook-only row; a row with a JID or messages is kept with
+`IS_PHONEBOOK_CONTACT = 0` and no phonebook name, and a chat gets `IS_UNKNOWN_ACCEPTED = 1` so it
+doesn't start showing the unknown-sender prompt. Nothing is removed on iOS limited access or an empty read.
+
+Triggers: the pickers on open and their Refresh action (`select-contact.header.action.refresh`)
+use `syncPhonebook` (may show the disclosure/permission prompt). While signed in,
+`startPhonebookAutoSync` syncs silently (only once the disclosure is accepted and access granted) on
+`expo-contacts` change events (debounced 10 s, app in front only) and at start / on foreground at most
+every 6 h unless a change was seen; each waits for `whenChatSynced()`. The throttle is in memory, so
+every cold launch syncs once. Incoming roster subscriptions are auto-accepted only for rows with
+`IS_PHONEBOOK_CONTACT = 1`.
+
+The roster follows the phonebook. `applyPhonebookChanges` returns the JewelChat users (rows with a
+JID) that left the phonebook and the ones that came back (not blocked). `chatService.queueRosterChanges`
+sends a roster remove (`subscription="remove"`, which cancels presence both ways, so a deleted
+contact stops seeing our online status) or a re-add + subscribe. Changes are queued in
+`rosterSlice.pendingChanges` (persisted, latest per JID wins) and flushed now or on the next
+`connected`.
 
 ## Roster & presence
 
@@ -174,8 +250,9 @@ comment) now also roster-adds them and sends a presence-subscribe request
 shapes (`jabber:iq:roster` add, RFC 6121 `subscribe`/`subscribed`/`unsubscribed` presence types) are
 confirmed against this exact server via the reference `ChatServerConf/xmpp/strophe.roster.js`
 implementation — `roster.ts`'s header comment cites it directly. Deliberately narrow: no roster
-versioning (XEP-237), no full roster fetch, no remove/unsubscribe — the local `Contact` table is
-already this app's source of truth for "who do we know."
+versioning (XEP-237). The local `Contact` table is still the source of truth for "who do we know";
+the roster is fetched on each connect only for its subscription states, which decide whose profile
+picture is shown (see "Profile pictures"). The only removal is the phonebook sync's (see "Phonebook sync").
 
 Incoming subscribe requests are only auto-accepted if the sender's phone number (resolved from
 their JID's userid via `downloadContactById`) is in our own phonebook (`contactRepository.
@@ -208,7 +285,10 @@ as soon as their message is stored (`resolveSenderIfBare`, live and MAM), so a p
 first message lists under their name, not "Unknown User". `ChatListScreen` and `ChatDetailScreen`
 also call it when a chat opens, since push deep links skip the list. It looks the
 JID's userId up via `/downloadContact`. A stranger's number goes onto the JID row with
-`contactRepository.setContactNumberIfUnset`, which is UNIQUE-safe. The re-upsert keeps the row's
+`contactRepository.setContactNumberIfUnset`, which is UNIQUE-safe. The upsert records
+`JEWELCHAT_ID`, which marks the row resolved. A lookup that failed (offline, server error) is
+retried on every `connected` for chats still without an id or name
+(`getUnresolvedChatJids` → `resolveUnresolvedSenders`, one at a time). The re-upsert keeps the row's
 existing `IS_BLOCKED` and names. Until the user answers, `ChatDetailScreen` shows
 `UnknownSenderPrompt` in place of the composer: avatar, formatted number ("+91 90000 00004"), and
 Add to contacts / Block / Continue. Titles fall back name → phonebook name → number → "Unknown
@@ -218,14 +298,59 @@ User" (`utils/contactDisplay.ts`).
 - **Add to contacts** opens the OS create-contact form with the number pre-filled
   (`expo-contacts` `Contact.presentCreateForm`, so no `WRITE_CONTACTS`). It then re-runs
   `syncPhonebook` and roster-subscribes once the row has a phonebook name.
-- **Block** is device-side only, because the server has no `mod_blocking`/`mod_privacy`. The
-  server still delivers stanzas and the peer is never told. `stropheEvents.handleMessageStanza`
-  drops all of a blocked JID's 1:1 stanzas (messages, reactions, receipts, chat states) before
-  storing or receipting. `chatService.persistArchivedMessage` skips its MAM-backfilled messages.
-  A blocked chat shows `BlockedBanner` (Unblock) instead of the composer. Messages stored before
-  the block stay.
+- **Block** works on any 1:1 chat, phonebook contact or not: the prompt, or Block in
+  `ConversationActionSheet` (chat list long-press and the chat's ⋮ menu; never groups or Team Jewel
+  Chat; confirms first). The server has no `mod_blocking`/`mod_privacy`, so it still delivers
+  stanzas and the peer is never told. `stropheEvents.handleMessageStanza` drops all of a blocked
+  JID's 1:1 stanzas (messages, reactions, receipts, chat states) before storing or receipting.
+  `chatService.persistArchivedMessage` skips its MAM-backfilled messages. A blocked chat shows
+  `BlockedBanner` (Unblock) instead of the composer. Messages stored before the block stay.
+- Blocking also queues a roster remove, which cancels the presence subscription both ways: neither
+  side sees the other's online status or profile photo. Queueing it drops our local subscription at
+  once (`rosterChangeQueued`), so the photo goes even offline. A blocked JID's subscribe request is
+  rejected, and the phonebook sync and sender lookup never re-add one. Unblocking re-adds and
+  re-subscribes a phonebook contact only.
+- **Settings › Blocked contacts** (`BlockedContactsScreen`, `useBlockedContacts`,
+  `contactRepository.getBlockedContacts`) lists every blocked 1:1 contact with Unblock.
+
+## Reactions
+
+XEP-0444 (`urn:xmpp:reactions:0`), one emoji per person per message (picking another replaces it,
+picking yours again removes it); a received *set* is stored as-is. `chatserver/reactions.ts` builds
+and reads the stanza; its header has the full format.
+
+- **A target is id + author.** `SENDER_MSG_ID` is the author's SQLite `_ID`, so our message 12 and
+  the peer's message 12 share a room. `<reactions creator>` carries the target's `CREATOR_JID` as the
+  sender stored it, normalised on receipt by `localReplyParentCreator` (same as `<reply/>`), and
+  `MessageReaction.TARGET_CREATOR_JID` (migration 010, which rebuilt the table) keys every query. A
+  reaction with no `creator` (another client) is placed only if the id is unambiguous in the room.
+- **Reactors are bare JIDs**: the peer, a group member (the MUC-Light resource), or us. The room's
+  echo of our own group reaction, and our own reactions in MAM, are ignored: they were stored when sent.
+- **Sending:** `setMessageReaction` writes SQLite, notifies the room, queues the set in
+  `reactionsSlice` (persisted, latest per message wins) and sends now or on the next `connected`
+  (`flushPendingReactions`). Each stanza has its own `reaction-…` id, never a message id, so the
+  self-echo and room-reflection lookups never mistake it for a message.
+- **Offline peers:** the server has no offline queue, so every reaction carries `<store
+  xmlns="urn:xmpp:hints"/>` to get MAM to archive it without a body. Catch-up parses them
+  (`messageArchive` `onReaction`) and applies them in archive order after that gap's messages. No
+  push is sent for a reaction.
+- **UI:** with exactly one message selected, `QuickReactionBar` (`components/shared/`, six emojis)
+  shows under the selection bar; tapping a `ReactionPill` toggles yours. Both are off while blocked,
+  in a left group, or before answering the unknown-sender prompt. Deleting a message or conversation
+  for me deletes its reactions.
 
 ## Message actions & conversation management
+
+**Single-emoji messages** draw large with no bubble, like a sticker (WhatsApp-style): a text
+message whose whole text (trimmed) is one emoji, sent or received, 1:1 or group, renders through
+`components/shared/EmojiStickerBubble.tsx` instead of `MessageBubble`, with the time and ticks in a
+small pill underneath. Detection is `utils/singleEmoji.isSingleEmoji` (one emoji sequence: ZWJ,
+skin tones, flags, keycaps; a bare digit, `#`, ©, or two emojis don't count). It is a whole-string
+Unicode-property regex, plus an `Intl.Segmenter` one-grapheme check where the engine has one (Hermes
+doesn't). It's app-side because `MessageBubble` has no emoji content kind, and its `sticker` kind
+takes an image. The row keeps the jewel, reactions, Forwarded label, selection, long-press and
+swipe-to-reply, plus the bubble's testIDs (`.text`, `.sender`, `.meta`, `.timestamp`, `.status`). A
+reply keeps the normal bubble, which carries the quote. Chat-list previews are unchanged.
 
 Reply wires through `ChatMessage.IS_REPLY`/`REPLY_PARENT` (pre-existing columns) plus the
 design-system's already-built `ChatInputBar` reply bar / `MessageBubble` swipe-to-reply / in-bubble
@@ -301,6 +426,67 @@ back for every jewel collected from it.
   `gameSlice.jewelPicked`), flushed via `authService.flushPickedJewels` to
   `POST /bulkPickJewelVerified` (renamed from `/bulkPickJewel` — the backend now verifies `code`
   before crediting a pick).
+- **The `code` must carry `aud: 'jewel-code'`** (server change of 2026-12-24); the server refuses
+  the whole `/bulkPickJewelVerified` request over one bad code. `utils/jewelCode.isJewelCode` reads
+  the claim unverified: `jewelPoolService` drops a persisted pool with an older code (and resets
+  `lastFetchedAt`, so it refetches at once). Picks are sent as queued, old codes included: a batch
+  holding one is refused and dropped (below), so a jewel from before that change is lost when picked,
+  along with any picks flushed in the same batch.
+- A flush clears the picks it sent whenever the server answers: credited, or refused (`error:true`
+  or an HTTP error), in which case they're lost. Only no answer (offline, timeout, 401, 502–504;
+  `bulkPickJewel` throws) keeps them queued. Picks made during the request always stay.
+
+## Game tab gifts
+
+"Win gifts" on the Game tab lists ServerProjextX `GET /gifts/catalog` (CLAUDE.md "Game tab gifts" there). The physical weekly gifts (`/getGiftTasks`) are gone from this app; the server keeps serving them to old versions.
+- **Data:** `gameserver/giftCatalogApi.ts` parses each row into a `Gift` (`types/gifts.ts`), a union on `kind`: `ai_credit`, `story_card`, `currency`. Unknown kinds and malformed rows are dropped. An AI gift's unit is always derived from its modality.
+- **Tabs:** AI credits (Text/Image/Video/Audio chips; open models first, then closed, by priority: `aiGiftsFor`) and Digital gifts (story cards, then diamond packs, then coin packs: `digitalGifts`). Tab and chip live in `giftCatalogSlice`. `gameService.showAiGifts()` selects the AI tab before Jewel AI's "Win more answers"/"Earn more" links open the Game tab.
+- **Cards** (`components/shared/gifts/`: `GiftTabs`, `FilterChips`, `GiftCard`, `GiftArt`; built from design-system tokens, which has no tab bar, chip or card yet) never show a level, price or lock. A closed model differs from an open one only by its "Closed" tag. A story card without `artUrl` shows its Devanagari name on a panel tinted by rarity, in the system font.
+- **Details** (`GiftDetailScreen`, route `GiftDetail { giftId }`): "You win", Reach level (fixed `minLevel`), Collect jewels (`JewelRequirementRow`), Available (stock left), About (a story card's set isn't shown here), and one button from `giftReadiness`: Win, Coming soon (AI gift not switched on), Already won, Out of stock, weekly limit, Reach level N, Collect all jewels. "Want more?" packs aren't shown yet.
+- **Win:** `gameService.redeemGift` makes one 24-char `requestId` per tap and reuses it for the single retry after a network failure, so the server never spends twice. On success it refreshes `/getGameState`, the catalog and (AI gifts) the AI wallet, then `TaskCelebrationOverlay` shows.
+- **Wording for AI amounts:** count what you get: text = answers, image = images, video = videos, audio = minutes ("100 answers", "1 answer", "30 minutes of speech to text", "Win 100 answers"). Never "credits", "replies", "clips" or "min" as a unit; "AI credits" names the tab and wallet only. Every such string comes from `utils/giftCatalog.formatAiAmount`.
+
+## Google Play purchases
+
+**Diamonds and coins are no longer sold**: they're won as Digital gifts on the Game tab, and the Profile tab's "Buy Jewels" buttons are gone. Profile focus still runs `purchaseService.recoverUnfinishedPurchases`, so a purchase made just before the update is still credited, and Settings › Transaction history still lists past purchases and refunds. `buy`/`prepareStore` are kept, unused, for the planned one-time AI packs. The rest of this section describes how a purchase is credited.
+
+The Profile tab's six "Buy Jewels" buttons sold consumable Play products (`diamond_1`, `diamonds_5/10`, `coins_50/100/500`; `diamonds_1` was deleted in Play Console and can never be reused), Android only. The ids must match Play Console and ServerProjextX `utils/iapCatalog.js`, which decides what each credits. Play Console setup, test plan and policy notes: `docs/play-store-release.md` §9.
+
+- **The server credits and consumes; the app never does.** `purchaseService` sends each Play purchase token to `POST /iap/google/verify` (`gameserver/verifyPlayPurchaseApi.ts`), then refreshes `/getGameState`. It never calls `finishTransaction`: until the server has credited a purchase it stays unconsumed in Play, so nothing is lost if the app dies or the server is unreachable.
+- **Recovery:** `recoverUnfinishedPurchases` (on every Profile focus; `prepareStore` also runs it), which re-sends whatever `getAvailablePurchases` still holds for this user. That covers a kill mid-purchase, a network failure, and a pending (cash) payment that completed later. Play's `already-owned` error on a buy triggers the same recovery.
+- **Account binding:** every purchase carries `obfuscatedAccountId = auth.userId`. The server rejects a token whose id doesn't match, and its RTDN webhook uses the id to credit a purchase the app never reported. Recovery skips purchases another signed-in user made on the same device.
+- One purchase at a time (`purchases.buyingProductId` disables every button). iOS, no Play, or no products returned → `status: 'unavailable'` and the buttons show "Unavailable".
+- `expo-iap` is native and pinned to the Play store (`app.config.ts`, `android.store: 'play'`): it needs a dev or release build, and testing a real purchase needs a license tester installing from a Play track. Jest mocks it (`purchaseService.test.ts`).
+
+## Jewel AI
+
+An AI contact backed by ServerProjextX `/ai/*` (JWT + App Check: `client.ts`'s `APP_CHECK_PROTECTED_PREFIXES`). Screens call only `services/aiService.ts`.
+
+- **Wording:** users never see tokens or money. The unit is "answers" ("155 answers", "uses 1 Llama answer"). "AI credits" names the category only, never next to a number. A cost is shown only before spending.
+- **Availability:** `JewelAiChatRow` (top of Chats) loads `GET /ai/models` once per launch, straight away (not after `whenChatSynced()`, which can take up to 20 s). `ai.availability` and `ai.models` are persisted (nested `aiPersistConfig` in `store/index.ts`), so the row shows at once on launch from the last answer. `ai_disabled`/404 sets `ai.availability = 'disabled'`, which hides every Jewel AI entry (row, Ask AI, ＠Jewel AI, catch-up, Settings › AI credits).
+- **Streaming:** `gameserver/aiStream.ts` POSTs `/ai/chat` with `expo/fetch` (RN's fetch can't stream) and parses SSE (`utils/sseParser.ts`): `meta`, `delta`…, then `done` or `error`. On a 401 it refreshes the token once and retries (`setTokenRefresher` in `client.ts`). Closing the connection (`cancelActiveAnswer`) cancels the answer on the server. Every ask has a fresh 24-char `requestId`.
+- **One answer at a time**, app-wide (the server allows one per user): `ai.active` holds it with its target (thread / sheet / chat). A second ask gets `in_flight`. Streamed text reaches Redux at most every 60 ms.
+- **Threads live on the device only** (`AiThread`/`AiMessage`, migration 011), scoped by `OWNER_USER_ID` because sign-out keeps SQLite. A new chat creates its thread on the first question. Each ask sends the last 30 good turns; failed or stopped answers are left out. A failed answer stores the failure kind in `ERROR_CODE`. `no_balance` shows `OutOfAnswersCard`, which offers Auto (Fast) for a used-up pick, a Smart model you have for an empty Auto (only ever by tap), or the Game tab. Answers still `streaming` at launch become `cancelled`/`interrupted`.
+- **Private ask** (selection bar `.ask-ai`, one text message) and **catch-up** (groups opened from the chat list with ≥ `CATCH_UP_MIN_UNREAD` = 30 unread; the count rides on `ChatDetail`'s `unreadCount` param) show the answer only to the asker. Nothing is stored or sent; "Put in reply" is a copy to the clipboard, because `ChatInputBar` is uncontrolled.
+- **＠Jewel AI in a 1:1 or group chat** (`askInChat`; the toggle above the composer or typed "@Jewel AI"). A 1:1 chat works like a group, with the other person's name where a group says "the group" ("Nothing was sent to Ravi", "You and Ravi see the answer"). A 1:1 ask uses the `direct_ask` purpose (its prompt says two people read the answer), a group ask `group_ask`. A server from before `direct_ask` refuses its hold with a 400 (`bad_purpose`/`bad_input`); the ask then holds and answers as `group_ask` (`holdForChat`).
+  - `POST /ai/holds` holds 1 answer first. A 402 sends **nothing** and shows the `chat` variant of the card (Send without AI, which sends the text minus the mention).
+  - While the answer streams, `ChatAskBanner` shows "Not sent yet" and "1 Llama answer held", with Cancel.
+  - When it's done, the app sends the question, then the answer with `<jewelai xmlns="urn:jewelchat:ai" model=…/>` (`chatserver/jewelAi.ts`, `ChatMessage.AI_MODEL`), through the normal send queue.
+  - Cancel, a failure or backgrounding (`useAppState` → `handleAppBackground`) sends nothing. If the server never started (no `meta`), `DELETE /ai/holds/:id` gives the answer back.
+  - Receivers (live and MAM) store `AI_MODEL`, attach **no jewel**, and draw a "Jewel AI · asked by …" bubble on the incoming side with a model caption (in a 1:1 chat too: that bubble takes `MessageBubble`'s `group` context, the only one with a sender header). Older apps just see a text from the asker.
+- **Not offered** in blocked chats, unknown-sender prompts, left groups, or Team Jewel Chat.
+- **Errors → words:** `describeAiFailure` (503 busy/resting, 409 in_flight, 429 rate_limited, offline).
+
+## Jewel AI documents
+
+A thread answer (or a private ask) can become a **document**: a page the server wrote to S3 (ServerProjextX "Jewel AI documents"). The chat shows the short reply and a `DocumentCard` (design system, `MessageBubble` kind `aiDocument`).
+- **Stream:** `aiStream.ts` parses `document`, `document_start`, `document_progress`, `document_done`, `document_failed` and `document_skipped`. `utils/aiDocument.ts` (pure) folds them into an `AiDocument`; `ai.active.document` holds it live (writing, "section 2 of 3").
+- **Stored as JSON:** `AiMessage.DOCUMENT` (migration 013); the reply stays in `TEXT`. A stop while writing keeps it as `partial` when the server had started it, else `failed`. A later ask sends the reply plus "(You wrote a document: "…".)" as history. The thread preview is "📄 <title>".
+- **Private ask:** the sheet keeps nothing, so a document answer is saved in a new Jewel AI chat (`saveSheetDocument`), and the sheet says so.
+- **Files:** `services/aiDocumentService.ts` fetches `page.html` and `source.md` through `POST /ai/documents/url` (5-minute signed GET) into `<documents>/aiDocs/<docId>/`. The asker's phone fetches both when the document is done; others on first open. S3 403/404 is `AiDocumentExpiredError` (card: "No longer available"); a copy on the phone still opens. Deleting an AI chat deletes its copies.
+- **Viewer:** `AiDocumentScreen` (route `AiDocument { document: json }`) shows the page in `react-native-webview`, with `theme-dark`/`theme-light` on `<html>`. The page's `postMessage` `copy` copies; `link` opens only web and mail links. The WebView never navigates. Header: Send to chat, Download PDF (`expo-print` system print dialog, "Save as PDF", the page's `print` look), Copy (title + Markdown as plain text).
+- **Send to chat:** a `ForwardMessage` `texts` item with `aiDocument`. `chatService.sendTextMessage` stores it in `ChatMessage.AI_DOCUMENT` (migration 013), with `AI_MODEL` and a body of "📄 <title>" for previews and older apps. The stanza carries `<aidoc xmlns="urn:jewelchat:ai" prefix kind title size status sections charts/>` next to `<jewelai/>` (`chatserver/jewelAi.ts`); live and MAM receivers read it only on a `<jewelai/>` message and only with a document prefix. `ChatDetailScreen` draws it as the sender's own card (Open only). What it cost is shown only to the asker.
+- **Wording:** cost in answers ("Uses 2 answers"); a failed document says "Answers given back"; no copy names how long documents are kept.
 
 ## Firebase App Check
 
@@ -433,12 +619,13 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Chat detail: `chat-detail.composer` (ChatInputBar), `chat-detail.messages`, `chat-detail.typing`,
   `chat-detail.message.<SENDER_MSG_ID>` (+ `.row`, `.jewel`, `.forwarded`, `.reactions`,
   `.reaction.<i>`, `.failed`, `.media-spinner`, and in selection mode `.selected`/`.unselected`
-  + `.select-toggle`), the chat-list action sheet
+  + `.select-toggle`; a pill is `.reaction.<i>` and is tappable), the reaction picker
+  `chat-detail.reaction-picker` (`.option.<0-5>`, in `QUICK_REACTIONS` order), the chat-list action sheet
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
   (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
-- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, `.avatar.initials` otherwise: a transparent marker over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
+- Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, which a tap opens in the viewer, `.avatar.initials` otherwise: a transparent box over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
   `group-info.member-sheet` (`.name`, `.phone`, `.remove`, `.make-owner`/`.remove-owner`, `.backdrop`).
@@ -446,14 +633,26 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   is `<row>.selected` / `<row>.unselected`; the labelled header button keeps the header-action id
   (`forward-message.header.action.forward` "Forward", `select-group-members.header.action.next`
   "Add" in add mode / "Next" when creating a group).
+- Contacts screen (`SelectContactScreen`): `select-contact.new-contact` (opens the full OS contact editor, blank, via `expo-intent-launcher` on Android, then re-syncs the phonebook), `select-contact.create-group`, `select-contact.search`.
 - Share into JewelChat: `share-to-chat.preview`, `share-to-chat.row.<jid-node>` (+ `.selected`/`.unselected`),
   `share-to-chat.header.action.send`.
-- Settings: `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
+- Profile picture: `profile.avatar` (Profile tab, opens the editor), `edit-profile-picture.change`, `edit-profile-picture.remove`.
+- Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`,
+  `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`).
+- Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
+  `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
+- Transaction history: `settings.transaction-history`; `transaction-history.list`, `transaction-history.row.<server purchase id>` (+ `.title`, `.order`, `.credited`/`.refunded`, `.test`), `transaction-history.empty`, `transaction-history.error` (+ `.action`), `transaction-history.retry`.
+- Jewel AI: `chat-list.row.jewel-ai`; `ai-threads.search`, `ai-threads.list`, `ai-threads.row.<thread _ID>` (+ `.item`, the ChatListItem), `ai-threads.divider.<pinned|today|yesterday|earlier>`, `ai-threads.new-chat`, `ai-threads.empty`/`.no-results`; `ai-thread-actions` (`.rename`, `.pin`/`.unpin`, `.delete`, `.backdrop`), `ai-rename` (`.input`, `.save`); `ai-chat.messages`, `ai-chat.empty`, `ai-chat.disclaimer`, `ai-chat.composer` (the design system's ChatInputBar: `.input`, `.send`, …), `ai-chat.cost`, `ai-chat.stop`, `ai-chat.message.<_ID>` (+ `.model`, `.typing`, `.failed`, `.retry`, `.out-of-answers`; `.row`, `.selected`/`.unselected`, `.select-toggle` while selecting), `ai-chat.selection` (MessageSelectionBar, as `chat-detail.selection`: long-press a question or finished answer selects it, taps add more; `.count`, `.cancel`, `.copy`, `.forward` to ForwardMessageScreen with `{ texts }`, `.share` to the system share sheet; answers keep their model so they draw rich in the chat they're forwarded to), `ai-chat.toast.done` (Forwarded to N chats); `ai-model-picker` (`.auto`, `.model.<key>`, `.win.<key>`, `.wallet`, `.backdrop`); `ai-out-of-answers` (`.answer-with`, `.win-more`, `.send-without-ai`, `.dismiss`); `ai-wallet.fast`/`.smart`/`.expiring`/`.none`, `ai-wallet.model.<key>` (+ `.left`), `ai-wallet.history.<id>`, `ai-wallet.history-empty`, `ai-wallet.retry`; `settings.ai-wallet`; in a chat: `chat-detail.selection.ask-ai`, `ai-private-ask` (`.translate`, `.explain`, `.reply`, `.question`, `.ask`, `.copy`, `.result.text`, `.result.choice.<i>`, `.error`, `.out-of-answers`), `chat-detail.catch-up` (`.run`, `.summary`, `.dismiss`), `chat-detail.ai-mention.on`/`.off`, `chat-detail.ai-ask` (`.held`, `.cancel`), `chat-detail.ai-no-answers` (all three in 1:1 and group chats), `chat-detail.toast.ai`, `chat-detail.message.<id>.ai-model`. AI thread ids are the local `_ID`: threads never leave the device, so there is no cross-device id.
+- Settings: `settings.name` and `settings.status` (each + `.count`, `.save-state`: autosaved via `hooks/useAutoSave.ts`, no Save button), `settings.privacy-policy`, `settings.terms`, `settings.delete-account`. Phone entry legal line: `phone-entry.legal`.
 - Auth: `phone-entry.phone`/`.next`, `otp.digit.<0-n>`/`.verify`/`.resend`, `profile-name.*`, `referral.*`,
   `onboarding.get-started`.
-- Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`), `game.gift.<gift id>`;
+- Game: `game.task.<task_id>`, `game.bomb.<task_id>` (+ `.timer`);
+  gifts: `game.gifts.tab.<ai|digital>` (+ `.selected`), `game.gifts.kind.<text|image|video|audio>` (+ `.selected`),
+  `game.gifts.loading`/`.empty`/`.error`, `game.gift.<gift id>` (+ `.tag` Open source/Closed, `.amount`/`.unit` on AI cards, `.set`, `.rarity`, `.owned` on story cards; no level or price ids);
   `task-detail.redeem`/`.locked`/`.timer`, `task-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`);
-  `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.won`/`.error`;
+  `gift-detail.redeem`/`.locked`/`.level-locked`/`.unavailable`/`.coming-soon`/`.already-won`/`.limit`/`.error`/`.not-found`,
+  `gift-detail.level` (+ `.ok`/`.missing`), `gift-detail.jewel.<jeweltype>` (+ `.ok`/`.missing`), `gift-detail.amount`,
+  `gift-detail.tag`, `gift-detail.rarity`, `gift-detail.quantity`;
   `factory.<factory_id>` (+ `.start`/`.locked`/`.stop`/`.stop-locked`/`.transfer`), `factory.store-full`;
   `jewel-store`, `jewel-store.total` (`.total.full` when full), `jewel-store.count.<jeweltype>`;
   overlays `task-celebration`, `task-explosion`. `task_id` is the catalog task id, the same on
@@ -474,17 +673,27 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
-`009_group_left.ts` (adds `Contact.IS_GROUP_LEFT`, see "Leaving a group"). `008_received_media_repair.ts`
+`012_ai_preview_repair.ts` (data only: rewrites chat-list previews whose last message is a Jewel AI
+answer as plain text; new ones are written that way by `updateLastMessagePreview`);
+`011_jewel_ai.ts` (`AiThread`, `AiMessage`, `ChatMessage.AI_MODEL`, see "Jewel AI");
+`010_reaction_target.ts` (rebuilds `MessageReaction` with `TARGET_CREATOR_JID`, see "Reactions");
+`009_group_left.ts` added `Contact.IS_GROUP_LEFT` (see "Leaving a group"). `008_received_media_repair.ts`
 was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).
 
 ## Conventions
+
+- **Transactions are queued.** expo-sqlite's `withTransactionAsync` is a bare BEGIN … COMMIT on the
+  one shared connection; two at once failed with "cannot start a transaction within a
+  transaction" and the ROLLBACK broke the other (a burst of new senders stayed "Unknown User").
+  `database/index.ts` (`serializeTransactions`) runs them one at a time. Never start a
+  transaction inside another one: it would wait for itself.
 
 - Path aliases (tsconfig + jest, Metro resolves tsconfig paths natively on SDK 57): `@assets`,
   `@database`, `@navigation`, `@gameserver`, `@chatserver`, `@services`, `@hooks`,
   `@notifications`, `@store`, `@components`, `@app-types` (not `@types` — that prefix is reserved by
   TypeScript's own `@types/*` package resolution and collides with it), `@config`.
 - redux-persist whitelist (`src/store/index.ts`) currently covers `theme`, `game`, `factory`,
-  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent` — each entry has an inline comment
+  `achievements`, `invitees`, `children`, `roster`, `jewelPool`, `consent`, `mediaVisibility`, `reactions` (not `ai`: catalog and wallet are refetched, and an answer in flight can't survive a restart) — each entry has an inline comment
   there explaining why it is (or, for slices like `chat`/`auth`, is not) persisted. Don't assume
   the list is just `['theme']`; check `store/index.ts` directly, it changes as features land.
 - `react-native-worklets` plugin is handled automatically by `babel-preset-expo` on Expo SDK 57 (design-system depends on

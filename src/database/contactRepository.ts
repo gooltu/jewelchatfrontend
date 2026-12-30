@@ -1,6 +1,7 @@
 import { getDatabase } from './index';
 import type { Contact } from '../types/chat';
 import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
+import { previewText } from '../utils/aiPreview';
 
 /** CRUD for the Contact table — also the source of the conversation list. */
 
@@ -52,6 +53,24 @@ export async function insertBareContactIfMissing(jid: string): Promise<void> {
     ON CONFLICT (JID) DO NOTHING;`,
     [jid],
   );
+}
+
+/**
+ * 1:1 chats whose sender was never resolved: a row with messages but no
+ * JEWELCHAT_ID and no name (the bare row a first message inserts). Normally
+ * resolved as the message is stored; these are the ones that failed then
+ * (offline, server error), for chatService to retry on the next connect.
+ */
+export async function getUnresolvedChatJids(): Promise<string[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ JID: string }>(
+    `SELECT JID FROM Contact
+      WHERE JID IS NOT NULL AND IFNULL(IS_GROUP, 0) = 0 AND JEWELCHAT_ID IS NULL
+        AND CONTACT_NAME IS NULL AND PHONEBOOK_CONTACT_NAME IS NULL
+        AND LAST_MSG_CREATED_TIME IS NOT NULL AND JID != ?;`,
+    [WELCOME_CONTACT_JID],
+  );
+  return rows.map((row) => row.JID);
 }
 
 /**
@@ -112,7 +131,12 @@ export async function getContactByNumber(contactNumber: number): Promise<Contact
   return row ?? null;
 }
 
-/** Insert a new contact, or update the mutable fields if the JID already exists. */
+/**
+ * Insert a new contact, or update the mutable fields if the JID already exists.
+ * JEWELCHAT_ID is set when given and kept when not: resolveUnknownSender's
+ * upsert onto a bare row is what marks it resolved (resolveSenderIfBare and
+ * getUnresolvedChatJids skip rows that have one).
+ */
 export async function upsertContact(
   contact: Omit<
     Contact,
@@ -134,6 +158,7 @@ export async function upsertContact(
       SMALL_IMAGE, IMAGE_PATH
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (JID) DO UPDATE SET
+      JEWELCHAT_ID = COALESCE(excluded.JEWELCHAT_ID, Contact.JEWELCHAT_ID),
       CONTACT_NAME = excluded.CONTACT_NAME,
       PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
       STATUS_MSG = excluded.STATUS_MSG,
@@ -166,25 +191,98 @@ export async function upsertContact(
   );
 }
 
-/**
- * Writes/refreshes a single device-phonebook entry. Deliberately narrow:
- * only touches PHONEBOOK_CONTACT_NAME/IS_PHONEBOOK_CONTACT, so a repeat
- * phonebook sync never clobbers JEWELCHAT_ID/JID/IS_REGIS resolved by a
- * prior contactSyncService.resolveContactOnTap call.
- */
-export async function upsertPhonebookContact(entry: {
+/** One phonebook number as the sync compares it: see getPhonebookEntries. */
+export interface PhonebookEntry {
   contactNumber: number;
   phonebookName: string;
-}): Promise<void> {
+}
+
+/**
+ * What a phonebook change means for the XMPP roster, for
+ * chatService.queueRosterChanges: JewelChat users no longer in the phonebook
+ * (remove from the roster, so they stop seeing our presence), and ones back in
+ * it (add and subscribe again).
+ */
+export interface PhonebookRosterEffects {
+  removedJids: string[];
+  restored: { jid: string; name: string }[];
+}
+
+/** Every number currently marked as in the phonebook, with its stored name. */
+export async function getPhonebookEntries(): Promise<PhonebookEntry[]> {
   const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO Contact (CONTACT_NUMBER, PHONEBOOK_CONTACT_NAME, IS_PHONEBOOK_CONTACT)
-    VALUES (?, ?, 1)
-    ON CONFLICT (CONTACT_NUMBER) DO UPDATE SET
-      PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
-      IS_PHONEBOOK_CONTACT = 1;`,
-    [entry.contactNumber, entry.phonebookName],
+  return db.getAllAsync<PhonebookEntry>(
+    `SELECT CONTACT_NUMBER AS contactNumber, PHONEBOOK_CONTACT_NAME AS phonebookName
+      FROM Contact WHERE IS_PHONEBOOK_CONTACT = 1 AND CONTACT_NUMBER IS NOT NULL;`,
   );
+}
+
+/**
+ * Applies one phonebook sync's differences in a single transaction (one
+ * commit, not one per contact). `upserts` add or rename numbers; they only
+ * touch PHONEBOOK_CONTACT_NAME/IS_PHONEBOOK_CONTACT, so a sync never clobbers
+ * JEWELCHAT_ID/JID/IS_REGIS resolved by contactSyncService.resolveContactOnTap,
+ * and a stranger's row that already has this number becomes a phonebook
+ * contact in place. `removedNumbers` are no longer in the phone's
+ * address book:
+ * - a row that is only a phonebook entry (no JID, no messages) is deleted;
+ * - any other row (resolved identity, or a conversation) is kept but stops
+ *   being a phonebook contact: it leaves the pickers, and its title falls back
+ *   to its own name or the number. A conversation is marked as answered
+ *   (IS_UNKNOWN_ACCEPTED), so an ongoing chat doesn't suddenly show the
+ *   unknown-sender prompt.
+ */
+export async function applyPhonebookChanges(changes: {
+  upserts: PhonebookEntry[];
+  removedNumbers: number[];
+}): Promise<PhonebookRosterEffects> {
+  const effects: PhonebookRosterEffects = { removedJids: [], restored: [] };
+  if (changes.upserts.length === 0 && changes.removedNumbers.length === 0) return effects;
+  const db = await getDatabase();
+  const resolvedRow = async (contactNumber: number) =>
+    (
+      await db.getAllAsync<{ JID: string | null; IS_PHONEBOOK_CONTACT: number | null; IS_BLOCKED: number | null }>(
+        'SELECT JID, IS_PHONEBOOK_CONTACT, IS_BLOCKED FROM Contact WHERE CONTACT_NUMBER = ?;',
+        [contactNumber],
+      )
+    )[0];
+  await db.withTransactionAsync(async () => {
+    for (const entry of changes.upserts) {
+      const before = await resolvedRow(entry.contactNumber);
+      await db.runAsync(
+        `INSERT INTO Contact (CONTACT_NUMBER, PHONEBOOK_CONTACT_NAME, IS_PHONEBOOK_CONTACT)
+        VALUES (?, ?, 1)
+        ON CONFLICT (CONTACT_NUMBER) DO UPDATE SET
+          PHONEBOOK_CONTACT_NAME = excluded.PHONEBOOK_CONTACT_NAME,
+          IS_PHONEBOOK_CONTACT = 1;`,
+        [entry.contactNumber, entry.phonebookName],
+      );
+      // A JewelChat user becoming a phonebook contact again (deleted and
+      // re-added, or a stranger saved to the phonebook) shares presence again.
+      if (before?.JID && before.IS_PHONEBOOK_CONTACT !== 1 && before.IS_BLOCKED !== 1) {
+        effects.restored.push({ jid: before.JID, name: entry.phonebookName });
+      }
+    }
+    for (const contactNumber of changes.removedNumbers) {
+      const before = await resolvedRow(contactNumber);
+      await db.runAsync(
+        `DELETE FROM Contact WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1
+          AND JID IS NULL AND LAST_MSG_CREATED_TIME IS NULL;`,
+        [contactNumber],
+      );
+      await db.runAsync(
+        `UPDATE Contact SET
+          IS_PHONEBOOK_CONTACT = 0,
+          PHONEBOOK_CONTACT_NAME = NULL,
+          IS_UNKNOWN_ACCEPTED = CASE WHEN LAST_MSG_CREATED_TIME IS NOT NULL THEN 1 ELSE IS_UNKNOWN_ACCEPTED END
+        WHERE CONTACT_NUMBER = ? AND IS_PHONEBOOK_CONTACT = 1;`,
+        [contactNumber],
+      );
+      // Only a row with a JID can be on the roster (rows without one are deleted above).
+      if (before?.JID && before.IS_PHONEBOOK_CONTACT === 1) effects.removedJids.push(before.JID);
+    }
+  });
+  return effects;
 }
 
 /**
@@ -244,15 +342,16 @@ export async function mergePhonebookContactIntoJid(jid: string, phone: number): 
   });
 }
 
-/** Updates the chat-list preview fields after a new message is sent/received. */
+/** Updates the chat-list preview fields after a new message is sent/received.
+ * `aiModel` marks a Jewel AI answer, whose Markdown is stored as plain text. */
 export async function updateLastMessagePreview(
   jid: string,
-  args: { msgText: string | null; msgType: number | null; createdTime: number },
+  args: { msgText: string | null; msgType: number | null; createdTime: number; aiModel?: string | null },
 ): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE Contact SET MSG_TEXT = ?, MSG_TYPE = ?, LAST_MSG_CREATED_TIME = ? WHERE JID = ?;`,
-    [args.msgText, args.msgType, args.createdTime, jid],
+    [previewText(args.msgText, args.aiModel), args.msgType, args.createdTime, jid],
   );
 }
 
@@ -308,6 +407,15 @@ export async function resetUnreadCount(jid: string): Promise<void> {
 export async function setBlocked(jid: string, isBlocked: boolean): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(`UPDATE Contact SET IS_BLOCKED = ? WHERE JID = ?;`, [isBlocked ? 1 : 0, jid]);
+}
+
+/** Every blocked 1:1 contact, by display name, for Settings › Blocked contacts. */
+export async function getBlockedContacts(): Promise<Contact[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<Contact>(
+    `SELECT * FROM Contact WHERE IS_BLOCKED = 1 AND JID IS NOT NULL AND IFNULL(IS_GROUP, 0) = 0
+     ORDER BY COALESCE(CONTACT_NAME, PHONEBOOK_CONTACT_NAME, CAST(CONTACT_NUMBER AS TEXT), JID) COLLATE NOCASE;`,
+  );
 }
 
 /** True if this JID's Contact row is blocked — checked before storing any incoming 1:1 stanza. */

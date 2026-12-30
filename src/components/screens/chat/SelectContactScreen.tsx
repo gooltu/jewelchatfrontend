@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
-import { Search } from 'lucide-react-native';
+import { RefreshCw, Search } from 'lucide-react-native';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -17,16 +17,17 @@ import { ContactAvatar } from '@components/shared/ContactAvatar';
 import { contactRowTestID } from '@components/shared/testIDs';
 import { useSelectableContacts } from '@hooks/useSelectableContacts';
 import { useGamebarStats } from '@hooks/useGamebarStats';
-import { resolveContactOnTap } from '@services/contactSyncService';
+import { presentCreateContactForm, resolveContactOnTap } from '@services/contactSyncService';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import type { Contact } from '@app-types/chat';
 
 export function SelectContactScreen({ navigation }: RootScreenProps<'SelectContact'>) {
   const styles = useStyles(makeStyles);
-  const { contacts, loading } = useSelectableContacts();
+  const { contacts, loading, refresh, refreshing } = useSelectableContacts();
   const [resolvingId, setResolvingId] = useState<number | null>(null);
   const [searchVisible, setSearchVisible] = useState(false);
   const [query, setQuery] = useState('');
+  const [creatingContact, setCreatingContact] = useState(false);
   const gamebar = useGamebarStats();
 
   useLayoutEffect(() => {
@@ -41,12 +42,21 @@ export function SelectContactScreen({ navigation }: RootScreenProps<'SelectConta
             active: searchVisible,
             onPress: () => setSearchVisible((v) => !v),
           },
+          {
+            // Re-reads the phonebook now (contacts also sync on their own).
+            key: 'refresh',
+            label: refreshing ? 'Refreshing contacts' : 'Refresh contacts',
+            icon: RefreshCw,
+            active: refreshing,
+            disabled: refreshing,
+            onPress: () => void refresh(),
+          },
         ],
         gamebar,
       },
     };
     navigation.setOptions(options);
-  }, [navigation, gamebar, searchVisible]);
+  }, [navigation, gamebar, searchVisible, refresh, refreshing]);
 
   const filtered =
     searchVisible && query.trim()
@@ -57,6 +67,19 @@ export function SelectContactScreen({ navigation }: RootScreenProps<'SelectConta
           return name.includes(q) || phone.includes(q.replace(/\D/g, '') || q);
         })
       : contacts;
+
+  // Same OS form as the unknown-sender prompt's "Add to contacts", blank here.
+  // Android's "saved" reply isn't reliable, so re-read the phonebook either way.
+  const handleNewContact = async () => {
+    if (creatingContact) return;
+    setCreatingContact(true);
+    try {
+      await presentCreateContactForm();
+      await refresh();
+    } finally {
+      setCreatingContact(false);
+    }
+  };
 
   const handlePress = async (contact: Contact) => {
     if (resolvingId !== null) return;
@@ -82,7 +105,13 @@ export function SelectContactScreen({ navigation }: RootScreenProps<'SelectConta
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <View style={styles.createGroupWrap}>
+      <View style={styles.actionsWrap}>
+        <ButtonPrimary
+          testID="select-contact.new-contact"
+          label="New contact"
+          disabled={creatingContact}
+          onPress={() => void handleNewContact()}
+        />
         <ButtonPrimary
           testID="select-contact.create-group"
           label="Create group"
@@ -158,7 +187,11 @@ export function SelectContactScreen({ navigation }: RootScreenProps<'SelectConta
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
-    createGroupWrap: { paddingHorizontal: spacing.marginMobile, paddingVertical: spacing.sm },
+    actionsWrap: {
+      paddingHorizontal: spacing.marginMobile,
+      paddingVertical: spacing.sm,
+      gap: spacing.sm,
+    },
     searchWrap: { paddingHorizontal: spacing.marginMobile, paddingVertical: spacing.sm },
     list: { flex: 1 },
     listContent: { paddingBottom: spacing.lg },

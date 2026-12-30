@@ -8,6 +8,10 @@ import * as m006 from './006_jewel_code';
 import * as m007 from './007_unknown_sender';
 import * as m008 from './008_received_media_repair';
 import * as m009 from './009_group_left';
+import * as m010 from './010_reaction_target';
+import * as m011 from './011_jewel_ai';
+import * as m012 from './012_ai_preview_repair';
+import * as m013 from './013_ai_documents';
 
 /**
  * Ordered list of migrations, applied sequentially against
@@ -24,4 +28,8 @@ export const migrations: { version: number; up: (db: SQLiteDatabase) => Promise<
   { version: m007.version, up: m007.up },
   { version: m008.version, up: m008.up },
   { version: m009.version, up: m009.up },
+  { version: m010.version, up: m010.up },
+  { version: m011.version, up: m011.up },
+  { version: m012.version, up: m012.up },
+  { version: m013.version, up: m013.up },
 ];

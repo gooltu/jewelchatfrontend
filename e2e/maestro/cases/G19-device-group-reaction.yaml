@@ -1,0 +1,50 @@
+# G19: the device reacts to a member's group message. The member gets it with
+# the message's author in the room's form; the room's echo of it doesn't
+# count it twice; another member's same reaction makes it 2.
+appId: net.jewelchat.app
+name: G19
+tags: [group]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: ${output.bot1Jid = output.bots[BOT1].jid}
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.main.node}" }
+- tapOn: { id: "chat-list.row.${output.rooms.main.node}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 15000
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@main", TEXT: "Group react ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- runFlow:
+    file: ../group/expect-text.yaml
+    env: { TEXT: "Group react ${output.runId}" }
+- runFlow:
+    file: ../group/react.yaml
+    env: { TEXT: "Group react ${output.runId}", OPTION: "2" }
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-group-reaction
+      BOT: "${BOT1}"
+      ROOM: "@main"
+      MSG_ID: "${output.msg}"
+      EMOJIS: "😂"
+      EXPECT_CREATOR: "${output.rooms.main.jid}/${output.bot1Jid}"
+      EXPECT_STORE: "true"
+# The echo has come back by now (the member got it from the room); still 1.
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "😂", COUNT: "1" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-react, BOT: "${BOT2}", ROOM: "@main", MSG_ID: "${output.msg}", EMOJIS: "😂", CREATOR: "${output.bot1Jid}" }
+- runFlow:
+    file: ../group/expect-reaction.yaml
+    env: { EMOJI: "😂", COUNT: "2" }

@@ -6,6 +6,6 @@ appId: net.jewelchat.app
 - runFlow: ../subflows/dismiss-logbox.yaml
 - extendedWaitUntil:
     visible:
-      id: "chat-list\\.row\\..*"
+      id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
       text: "(?i).*${GROUP}.*"
     timeout: 45000

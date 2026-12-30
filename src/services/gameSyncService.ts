@@ -9,7 +9,8 @@ import { syncGameTimeDelta } from './timeSyncService';
  * authService.scheduleChatHeaderRefresh); everything else here loads when a
  * screen that shows it is opened:
  * - Game tab, factory: gameScreenFocused; jewel store: refreshForJewelStore
- * - Profile tab: profileScreenFocused
+ * - Profile tab: profileScreenFocused (also /getGameState: it shows the
+ *   diamond and coin counts, which are 0 until a game state has arrived)
  *
  * Each set is stale at process start and again after every foreground
  * (handleForeground) or when a different account signs in, and is fetched
@@ -37,16 +38,18 @@ let focusedProfileScreens = 0;
 /**
  * Call on every background→foreground transition, instead of refetching:
  * marks everything stale, then once the chat sync is done fetches what's on
- * screen. A focused game screen gets its full refresh (which includes
- * /getGameState); otherwise only /getGameState, for the chat-list header.
+ * screen. A focused game or profile screen gets its full refresh (both
+ * include /getGameState); otherwise only /getGameState, for the chat-list header.
  */
 export function handleForeground(): void {
   gameStale = true;
   profileStale = true;
   void whenChatSynced().then(() => {
     if (focusedGameScreens > 0) void ensureGameDataFresh();
-    else void authService.refreshGameState();
     if (focusedProfileScreens > 0) void ensureProfileDataFresh();
+    if (focusedGameScreens === 0 && focusedProfileScreens === 0) {
+      void authService.refreshGameState();
+    }
   });
 }
 
@@ -101,13 +104,19 @@ export function refreshForJewelStore(): Promise<void> {
   return authService.flushPickedJewels().then(() => authService.refreshGameState());
 }
 
-/** Profile tab: the user's profile name and achievements. */
+/**
+ * Profile tab: the user's profile name, achievements, and the game state for
+ * its diamond and coin counts. Right after sign-up the chat-list header's
+ * deferred /getGameState may not have arrived yet, so the tab fetches it too.
+ */
 export function ensureProfileDataFresh(): Promise<void> {
   if (profileInFlight) return profileInFlight;
   if (!profileStale && profileUserId === currentUserId()) return Promise.resolve();
   profileStale = false;
   profileUserId = currentUserId();
   profileInFlight = Promise.all([
+    // Picks queued in chat first, so the counts include them.
+    authService.flushPickedJewels().then(() => authService.refreshGameState()),
     authService.refreshUserProfile(),
     authService.refreshAchievements(),
     authService.refreshUserAchievements(true),

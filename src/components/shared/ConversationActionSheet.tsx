@@ -1,6 +1,6 @@
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Pin, PinOff, Archive, ArchiveRestore, Trash2 } from 'lucide-react-native';
+import { Pin, PinOff, Archive, ArchiveRestore, Ban, CircleCheck, Trash2 } from 'lucide-react-native';
 import {
   useStyles,
   subTestID,
@@ -10,14 +10,16 @@ import {
   typography,
 } from '@components/design-system';
 import * as chatService from '@services/chatService';
+import * as unknownSenderService from '@services/unknownSenderService';
 import type { Conversation } from '@app-types/chat';
+import { conversationDisplayName, isWelcomeContact } from '../../utils/contactDisplay';
 
 interface ConversationActionSheetProps {
   visible: boolean;
   conversation: Conversation | null;
   onClose: () => void;
   /** Root id for the sheet; rows get `.pin`/`.unpin`, `.archive`/`.unarchive`,
-   * `.delete`, and the backdrop `.backdrop`. */
+   * `.block`/`.unblock` (1:1 only), `.delete`, and the backdrop `.backdrop`. */
   testID?: string;
 }
 
@@ -25,7 +27,8 @@ interface ConversationActionSheetProps {
  * Long-press menu for a single conversation row (ChatListScreen), or the
  * currently-open conversation's header "more" action (ChatDetailScreen) —
  * same Modal pattern as JewelStoreSheet. Pin/Unpin,
- * Archive/Unarchive, Delete conversation.
+ * Archive/Unarchive, Block/Unblock (a 1:1 chat, never Team Jewel Chat),
+ * Delete conversation.
  */
 export function ConversationActionSheet({
   visible,
@@ -46,6 +49,25 @@ export function ConversationActionSheet({
   const handleToggleArchive = async () => {
     await chatService.setConversationArchived(jid, !conversation.IS_ARCHIVED);
     onClose();
+  };
+
+  const canBlock = conversation.IS_GROUP !== 1 && !isWelcomeContact(conversation);
+  const isBlocked = conversation.IS_BLOCKED === 1;
+
+  const handleToggleBlock = () => {
+    onClose();
+    if (isBlocked) {
+      void unknownSenderService.unblockContact(jid);
+      return;
+    }
+    Alert.alert(
+      `Block ${conversationDisplayName(conversation)}?`,
+      "You won't get their messages, and they won't see your online status or profile photo. They aren't told.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Block', style: 'destructive', onPress: () => void unknownSenderService.blockContact(jid) },
+      ],
+    );
   };
 
   const handleDelete = () => {
@@ -77,6 +99,15 @@ export function ConversationActionSheet({
           label={conversation.IS_ARCHIVED ? 'Unarchive' : 'Archive'}
           onPress={() => void handleToggleArchive()}
         />
+        {canBlock && (
+          <ActionRow
+            testID={subTestID(testID, isBlocked ? 'unblock' : 'block')}
+            icon={isBlocked ? CircleCheck : Ban}
+            label={isBlocked ? 'Unblock' : 'Block'}
+            destructive={!isBlocked}
+            onPress={handleToggleBlock}
+          />
+        )}
         <ActionRow
           testID={subTestID(testID, 'delete')}
           icon={Trash2}

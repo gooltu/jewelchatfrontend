@@ -526,6 +526,61 @@
    "needs": "B01"
   },
   {
+   "id": "D28",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Device reacts, replaces, removes",
+   "description": "The device reacts to a bot's message from the selection bar's picker, replaces it, and removes it by tapping its own pill; the bot gets each full set, naming the message's author, with the archive hint. Tapping the bot's pill joins it (count 2) and tapping again leaves it.",
+   "edge": false,
+   "flow": "maestro/cases/D28-device-reaction.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D29",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Reaction on a shared message id",
+   "description": "The device's message and the bot's carry the same id. A reaction lands only on the message whose author it names, both from the bot and from the device.",
+   "edge": true,
+   "flow": "maestro/cases/D29-reaction-id-collision.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D30",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Reaction while in the background",
+   "description": "A reaction sent while the app is in the background reaches it only through the server archive, and shows when the app comes back.",
+   "edge": true,
+   "flow": "maestro/cases/D30-reaction-catchup.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D31",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Reaction made offline",
+   "description": "A reaction made in airplane mode shows at once and reaches the bot after reconnecting.",
+   "edge": true,
+   "flow": "maestro/cases/D31-reaction-offline.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
@@ -732,6 +787,20 @@
    "description": "Three group messages selected out of order are forwarded to a 1:1 bot in written order; two are then deleted for this device and the third stays.",
    "edge": false,
    "flow": "maestro/cases/G18-group-multi-select.yaml",
+   "needs": "G01"
+  },
+  {
+   "id": "G19",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Device reacts in a group",
+   "description": "The device reacts to a member's group message; the member gets it with the author in the room's form, the room's echo doesn't count it twice, and another member's same reaction makes it 2.",
+   "edge": false,
+   "flow": "maestro/cases/G19-device-group-reaction.yaml",
    "needs": "G01"
   },
   {
@@ -981,8 +1050,8 @@
     "emu",
     "ios"
    ],
-   "title": "Win a gift",
-   "description": "This device's admin test gift is locked while its jewels are missing, is won once they're held (jewel spent, then shown as won), and leaves the list when disabled.",
+   "title": "Win digital gifts",
+   "description": "On the Digital gifts tab, this device's 5-diamond pack is locked while its jewel is missing and is won once it's held (jewel spent, diamonds credited); a story card is then won with 2 of those diamonds and shows as owned. Both leave the list when disabled.",
    "edge": false,
    "flow": "maestro/cases/M10-gift.yaml",
    "needs": "B01"
@@ -996,7 +1065,7 @@
     "ios"
    ],
    "title": "Profile game section",
-   "description": "The Profile tab shows the player's level (as the server holds it) and the Win game diamonds checklist, and opens Referrals.",
+   "description": "The Profile tab shows the player's level (as the server holds it) and the Win game diamonds checklist, has no Buy Jewels buttons, and opens Referrals.",
    "edge": false,
    "flow": "maestro/cases/M11-profile-game.yaml",
    "needs": "B01"
@@ -1010,7 +1079,7 @@
     "ios"
    ],
    "title": "Fourteen profile pictures on an empty cache",
-   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. Each of the 14 chat-list rows shows its picture within 15 s; a 15th chat from a contact with no picture keeps its initials. Load times go to avatar-metrics.jsonl.",
+   "description": "14 crowd bots upload pictures (256 px to 768 px, about 3 KB to 900 KB) and message the device after its avatar cache is wiped and the app relaunched. The 5 in the phonebook show their picture within 15 s; the 9 strangers keep initials, since the app only fetches the photo of someone who shares their presence with it (roster subscription), and so does a 15th chat from a contact with no picture. Load times go to avatar-metrics.jsonl.",
    "edge": false,
    "flow": "maestro/cases/I01-avatars-first-load.yaml",
    "needs": "B01"
@@ -1024,7 +1093,7 @@
     "ios"
    ],
    "title": "Pictures after fast scrolling",
-   "description": "The chat list is flung to the bottom and back three times, remounting rows; every picture shows again from the cache within 4 s and the no-picture contact keeps its initials.",
+   "description": "The chat list is flung to the bottom and back three times, remounting rows; every picture shows again from the cache within 4 s; the no-picture contact and the strangers keep initials.",
    "edge": true,
    "flow": "maestro/cases/I02-avatars-scroll.yaml",
    "needs": "I01"
@@ -1038,7 +1107,7 @@
     "ios"
    ],
    "title": "Pictures from cache after relaunch",
-   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row. The cache is keyed by the hour, so a run crossing the hour after I01 downloads them again.",
+   "description": "After a kill and relaunch every picture shows from the disk cache within 4 s of its row, and the strangers still show initials. Cached pictures are trusted for a day, so none is downloaded.",
    "edge": false,
    "flow": "maestro/cases/I03-avatars-relaunch.yaml",
    "needs": "I01"
@@ -1051,7 +1120,7 @@
     "emu"
    ],
    "title": "Pictures with no network",
-   "description": "In airplane mode a relaunched app still shows all 14 pictures from its disk cache within 4 s, and the no-picture contact shows initials.",
+   "description": "In airplane mode a relaunched app still shows all 5 pictures from its disk cache within 4 s, and the no-picture contact and the strangers show initials.",
    "edge": true,
    "flow": "maestro/cases/I04-avatars-offline.yaml",
    "needs": "I01"
@@ -1221,6 +1290,28 @@
    "description": "The emulator forwards the simulator's GIF back into their 1:1 chat; both apps show it with the Forwarded label.",
    "edge": false,
    "needs": "X13"
+  },
+  {
+   "id": "X15",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Blocking hides both profile photos; unblocking brings them back",
+   "description": "Each app sets a profile photo through its gallery picker, and each chat list shows the other's. The emulator blocks the simulator from the chat's menu: the roster remove cancels the presence subscription both ways, so both chat lists drop to initials. Unblocking from Settings › Blocked contacts re-subscribes, the simulator's app accepts (the emulator is in its phonebook), and both photos come back within a minute.",
+   "edge": false
+  },
+  {
+   "id": "X16",
+   "suite": "cross-app",
+   "tier": "emulator",
+   "platforms": [
+    "cross"
+   ],
+   "title": "Reactions across apps",
+   "description": "The emulator reacts to the simulator's message and the simulator shows the pill; the simulator taps it to join (both show 2), then the emulator removes its own and both show 1.",
+   "edge": false
   },
   {
    "id": "P01",

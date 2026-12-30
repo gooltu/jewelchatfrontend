@@ -41,6 +41,11 @@ describe('messageSelection', () => {
     expect(selectionCopyText([c, a, b])).toBe('first\nsecond\nthird');
   });
 
+  it('copies a Jewel AI answer as plain text', () => {
+    const answer = { ...b, MSG_TEXT: '### Title', AI_MODEL: 'deepseek' };
+    expect(selectionCopyText([a, answer], (md) => md.replace('### ', ''))).toBe('first\nTitle');
+  });
+
   it('offers copy only when everything selected is text', () => {
     expect(canCopySelection([a, b])).toBe(true);
     expect(canCopySelection([a, msg({ MSG_TYPE: MSG_TYPE.IMAGE })])).toBe(false);

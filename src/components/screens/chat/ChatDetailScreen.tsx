@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, CircleCheck, Download, MoreVertical, Phone } from 'lucide-react-native';
+import { Circle, CircleCheck, Download, Hourglass, MoreVertical, Phone } from 'lucide-react-native';
 import {
   ActivityIndicator,
   Alert,
@@ -47,18 +47,19 @@ import {
 import { useMessages } from '@hooks/useMessages';
 import { useMessageReactions } from '@hooks/useMessageReactions';
 import { useMediaPicker } from '@hooks/useMediaPicker';
-import { useAvatarSource } from '@hooks/useAvatarSource';
+import { useAvatarSource, useRefreshProfilePicOnOpen } from '@hooks/useAvatarSource';
 import { useContact } from '@hooks/useContact';
 import { useDisplayName } from '@hooks/useDisplayName';
 import { setTransientBackgroundExpected } from '@hooks/useAppState';
 import { useCanPickJewel } from '@hooks/useCanPickJewel';
-import { useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
+import { useResolvedMedia, useResolvedMediaUri } from '@hooks/useResolvedMediaUri';
 import { useCachedMediaUri } from '@hooks/useCachedMediaUri';
 import { useVoicePlayback } from '@hooks/useVoicePlayback';
 import { useAppSelector } from '@store/hooks';
 import { typingSelectors, presenceSelectors } from '@store/slices/chatSlice';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
+import * as gameService from '@services/gameService';
 import * as unknownSenderService from '@services/unknownSenderService';
 import {
   checkMediaCaps,
@@ -71,11 +72,14 @@ import {
 } from '@media/mediaUploadService';
 import { deriveMessageStatus, getMessageById } from '@database/messageRepository';
 import { toQuotedContent } from '../../../utils/quotedContent';
+import { isSingleEmoji } from '../../../utils/singleEmoji';
 import type { RootScreenProps, AppStackOptions } from '@navigation/types';
 import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
+import { QuickReactionBar } from '@components/shared/QuickReactionBar';
+import { EmojiStickerBubble } from '@components/shared/EmojiStickerBubble';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import {
   BlockedBanner,
@@ -86,8 +90,23 @@ import {
   UNKNOWN_SENDER_LABEL,
   conversationDisplayName,
   isUnknownSender,
+  isWelcomeContact,
   needsUnknownSenderPrompt,
 } from '../../../utils/contactDisplay';
+import {
+  CatchUpCard,
+  ChatAskBanner,
+  JewelAiMentionToggle,
+  PrivateAskSheet,
+} from '@components/shared/ai/ChatAiPanels';
+import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
+import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
+import { aiDocumentContent } from '@components/shared/ai/AiDocumentContent';
+import { isDocumentExpired } from '@services/aiDocumentService';
+import { parseDocument } from '../../../utils/aiDocument';
+import { useJewelAi } from '@hooks/useJewelAi';
+import * as aiService from '@services/aiService';
+import type { AiContextLine } from '@app-types/ai';
 import {
   allStarred,
   canCopySelection,
@@ -124,6 +143,21 @@ const JEWEL_ICON_BY_TYPE: Partial<Record<number, SVGIconName>> = {
  */
 const TRANSPARENT_PIXEL_URI =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+/**
+ * Voice notes: AAC in .m4a, mono, 22.05 kHz, 32 kbps (~0.24 MB a minute).
+ * expo-audio's HIGH_QUALITY preset (stereo, 44.1 kHz, 128 kbps) is 4x larger
+ * for no audible gain on speech, and every voice note is stored in S3 and
+ * auto-downloaded by every recipient. Same container and codec as before, so
+ * playback of older notes and on other devices is unchanged.
+ */
+const VOICE_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 22050,
+  numberOfChannels: 1,
+  bitRate: 32000,
+  web: { ...RecordingPresets.HIGH_QUALITY.web, bitsPerSecond: 32000 },
+};
 
 /** Vertical gap between consecutive list items — bubbles, dividers, all of it. */
 function ItemSeparator() {
@@ -270,6 +304,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const dismissForwardedToast = useCallback(() => setForwardedToast(null), []);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const dismissMediaError = useCallback(() => setMediaError(null), []);
+  // Set while a picked video is re-encoded smaller, which takes a few seconds before its row appears.
+  const [compressingVideo, setCompressingVideo] = useState(false);
   // The message currently being composed as a reply (swipe-to-reply or the
   // long-press menu's "Reply" action) — cleared once sent or cancelled.
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
@@ -322,6 +358,59 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const showUnknownSenderPrompt = !isGroup && !!contact && needsUnknownSenderPrompt(contact);
   const isBlocked = !isGroup && contact?.IS_BLOCKED === 1;
   const hasLeftGroup = isGroup && contact?.IS_GROUP_LEFT === 1;
+  // Reacting is offered with exactly one message selected, and only where we
+  // could also send a message (not while blocked, left, or before answering
+  // the unknown-sender prompt).
+  const reactionTarget =
+    selectedMessages.length === 1 &&
+    selectedMessages[0].SENDER_MSG_ID &&
+    !hasLeftGroup &&
+    !isBlocked &&
+    !showUnknownSenderPrompt
+      ? selectedMessages[0]
+      : null;
+  const reactionTargetReactions = useMessageReactions(
+    chatRoomJid,
+    reactionTarget?.SENDER_MSG_ID ?? null,
+    reactionTarget?.CREATOR_JID ?? null,
+  );
+  const ownReactionEmoji =
+    (myJid && reactionTargetReactions.find((r) => r.reactorJids.includes(myJid))?.emoji) || null;
+  const handlePickReaction = useCallback(
+    (emoji: string) => {
+      if (!reactionTarget) return;
+      void chatService.setMessageReaction(
+        reactionTarget,
+        emoji === ownReactionEmoji ? null : emoji,
+      );
+      clearSelection();
+    },
+    [reactionTarget, ownReactionEmoji, clearSelection],
+  );
+  const canReact = !hasLeftGroup && !isBlocked && !showUnknownSenderPrompt;
+  // Jewel AI in this chat: never in blocked chats, unknown senders, left
+  // groups or Team Jewel Chat, and only while the server has it on.
+  const jewelAi = useJewelAi();
+  const canUseAi =
+    jewelAi.enabled && canReact && !(contact && isWelcomeContact(contact));
+  const [privateAsk, setPrivateAsk] = useState<{ quoted: AiContextLine; context: AiContextLine[] } | null>(null);
+  const [aiMentionOn, setAiMentionOn] = useState(false);
+  const [chatAskFailure, setChatAskFailure] = useState<{ text: string; failure: aiService.AiFailure } | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  // Who an ＠Jewel AI ask goes to, in its banner and cards.
+  const aiPeerName = title ?? 'them';
+  const aiSentTo = isGroup ? 'the group' : aiPeerName;
+  // A busy group offers a catch-up, once per open, with the unread count the
+  // chat list had (opening the chat resets it).
+  const [catchUpUnread, setCatchUpUnread] = useState<number | null>(() =>
+    isGroup && (route.params.unreadCount ?? 0) >= aiService.CATCH_UP_MIN_UNREAD
+      ? (route.params.unreadCount ?? null)
+      : null,
+  );
+  const openGameTab = useCallback(() => {
+    gameService.showAiGifts();
+    navigation.navigate('App', { screen: 'GameTab' });
+  }, [navigation]);
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
   const resolveRequestedRef = useRef(false);
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real
@@ -339,7 +428,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const replyingToSenderName = useDisplayName(
     isGroup && replyingTo && replyingTo.CREATOR_JID !== myJid ? replyingTo.CREATOR_JID : null,
   );
-  const voiceRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const voiceRecorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
   // Hands the finalized recording off from onRecordingStop to
   // onSendVoiceNote — ChatInputBar's mock only carries duration/waveform
   // through that callback, not the real file, so this is the one place the
@@ -354,6 +443,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // 1:1 only — a group header represents the whole room, not one person;
   // group photo is out of scope here (see profile-picture-upload-and-display plan).
   const headerAvatarSource = useAvatarSource(isGroup ? null : chatRoomJid);
+  useRefreshProfilePicOnOpen(isGroup ? null : chatRoomJid);
 
   useEffect(() => {
     chatService.setActiveConversation(chatRoomJid);
@@ -438,7 +528,16 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       },
     };
     navigation.setOptions(options);
-  }, [navigation, title, isPeerTyping, presence, isGroup, chatRoomJid, headerAvatarSource, selecting]);
+  }, [
+    navigation,
+    title,
+    isPeerTyping,
+    presence,
+    isGroup,
+    chatRoomJid,
+    headerAvatarSource,
+    selecting,
+  ]);
 
   const handleForwardSelected = () => {
     if (selectedMessages.length === 0) return;
@@ -451,8 +550,24 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     clearSelection();
   };
 
+  // Ask AI about one text message, privately (canvas screen 10).
+  const askAiTarget =
+    canUseAi && selectedMessages.length === 1 && selectedMessages[0].MSG_TYPE === MSG_TYPE.TEXT && !!selectedMessages[0].MSG_TEXT
+      ? selectedMessages[0]
+      : null;
+  const handleAskAiSelected = async () => {
+    if (!askAiTarget) return;
+    const target = askAiTarget;
+    clearSelection();
+    const [quoted, context] = await Promise.all([
+      aiService.quotedLine(target, { isGroup, peerName: title }),
+      aiService.contextLines(chatRoomJid, { isGroup, peerName: title, limit: 10 }),
+    ]);
+    setPrivateAsk({ quoted, context });
+  };
+
   const handleCopySelected = async () => {
-    await Clipboard.setStringAsync(selectionCopyText(selectedMessages));
+    await Clipboard.setStringAsync(selectionCopyText(selectedMessages, aiAnswerPlainText));
     clearSelection();
   };
 
@@ -487,8 +602,32 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // upstream in @nocturnalflow/design-system, the same way onSendVoiceNote
   // etc. are seams into ChatInputBar's internal state.
 
+  /** ＠Jewel AI in a 1:1 or group chat: the question and answer go out together once it's done (aiService.askInChat). */
+  const askJewelAiInChat = async (text: string) => {
+    if (!myJid) return;
+    const asked = aiService.hasJewelAiMention(text) ? text.trim() : `${aiService.JEWEL_AI_MENTION} ${text.trim()}`;
+    setAiMentionOn(false);
+    setChatAskFailure(null);
+    const result = await aiService.askInChat({
+      chatRoomJid,
+      isGroup,
+      peerName: isGroup ? null : title,
+      text: asked,
+      senderJid: myJid,
+      senderName: null,
+    });
+    const failure = aiService.failureOf(result);
+    if (failure?.kind === 'no_balance') setChatAskFailure({ text: asked, failure });
+    else if (failure) setAiNotice(aiService.describeAiFailure(failure));
+  };
+
   const handleSend = async (text: string) => {
     if (!myJid || !text.trim()) return;
+    if (canUseAi && (aiMentionOn || aiService.hasJewelAiMention(text))) {
+      setReplyingTo(null);
+      await askJewelAiInChat(text);
+      return;
+    }
     await chatService.sendTextMessage({
       chatRoomJid,
       isGroupMsg: isGroup,
@@ -566,7 +705,8 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     }
     // Resume from pause, but restart from 0 once playback has run out —
     // otherwise a finished preview's play button would look inert.
-    const finished = previewStatus.duration > 0 && previewStatus.currentTime >= previewStatus.duration;
+    const finished =
+      previewStatus.duration > 0 && previewStatus.currentTime >= previewStatus.duration;
     if (finished) previewPlayer.seekTo(0);
     previewPlayer.play();
   };
@@ -649,7 +789,13 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
 
     try {
       if (asset.type === 'video') {
-        const prepared = await prepareVideoForUpload(asset);
+        setCompressingVideo(true);
+        let prepared;
+        try {
+          prepared = await prepareVideoForUpload(asset);
+        } finally {
+          setCompressingVideo(false);
+        }
         await chatService.sendVideoMessage({
           chatRoomJid,
           isGroupMsg: isGroup,
@@ -686,6 +832,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           onToggleStar={() => void handleToggleStarSelected()}
           onCopy={() => void handleCopySelected()}
           onDelete={handleDeleteSelected}
+          onAskAi={askAiTarget ? () => void handleAskAiSelected() : undefined}
           onReply={
             selectedMessages.length === 1
               ? () => {
@@ -694,6 +841,13 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
                 }
               : undefined
           }
+        />
+      ) : null}
+      {reactionTarget ? (
+        <QuickReactionBar
+          testID="chat-detail.reaction-picker"
+          selectedEmoji={ownReactionEmoji}
+          onPick={handlePickReaction}
         />
       ) : null}
       <Animated.FlatList
@@ -756,6 +910,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               onToggleSelected={toggleSelected}
               highlighted={highlightedId === item.message._ID}
               onJumpToMessage={jumpToMessage}
+              canReact={canReact}
             />
           );
         }}
@@ -803,6 +958,19 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         </View>
       ) : null}
 
+      {compressingVideo ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.compressing-video"
+            variant="success"
+            icon={Hourglass}
+            persist
+            title="Compressing video…"
+            description="It will send in a moment."
+          />
+        </View>
+      ) : null}
+
       {mediaError ? (
         <View style={styles.toastWrap}>
           <Toast
@@ -811,6 +979,52 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             title="Can't send that"
             description={mediaError}
             onDismiss={dismissMediaError}
+          />
+        </View>
+      ) : null}
+
+      {aiNotice ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.ai"
+            variant="warning"
+            title="Jewel AI"
+            description={aiNotice}
+            onDismiss={() => setAiNotice(null)}
+          />
+        </View>
+      ) : null}
+
+      {canUseAi && catchUpUnread !== null ? (
+        <CatchUpCard
+          chatRoomJid={chatRoomJid}
+          unreadCount={catchUpUnread}
+          onDismiss={() => setCatchUpUnread(null)}
+          onWinMore={openGameTab}
+        />
+      ) : null}
+      <ChatAskBanner chatRoomJid={chatRoomJid} sentTo={aiSentTo} />
+      {chatAskFailure ? (
+        <View style={styles.aiCardWrap}>
+          <OutOfAnswersCard
+            testID="chat-detail.ai-no-answers"
+            failedChoice={chatAskFailure.failure.kind === 'no_balance' ? chatAskFailure.failure.model : 'auto'}
+            wallet={jewelAi.wallet}
+            models={jewelAi.models}
+            variant="chat"
+            sentTo={aiSentTo}
+            onWinMore={() => {
+              setChatAskFailure(null);
+              openGameTab();
+            }}
+            onSendWithoutAi={() => {
+              const plain = aiService.stripJewelAiMention(chatAskFailure.text);
+              setChatAskFailure(null);
+              if (plain && myJid) {
+                void chatService.sendTextMessage({ chatRoomJid, isGroupMsg: isGroup, text: plain, senderJid: myJid, senderName: null });
+              }
+            }}
+            onDismiss={() => setChatAskFailure(null)}
           />
         </View>
       ) : null}
@@ -852,6 +1066,16 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           }
         />
       ) : (
+        <>
+        {canUseAi ? (
+          <JewelAiMentionToggle
+            audience={isGroup ? undefined : `You and ${aiPeerName} see the answer`}
+            on={aiMentionOn}
+            onToggle={() => setAiMentionOn((v) => !v)}
+            disabled={!!jewelAi.active}
+            costText={aiService.costLabel(aiService.modelForChoice(jewelAi.wallet, 'auto'))}
+          />
+        ) : null}
         <ChatInputBar
           testID="chat-detail.composer"
           keyboardOffset={keyboardOffset}
@@ -885,7 +1109,19 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               }
             : {})}
         />
+        </>
       )}
+
+      <PrivateAskSheet
+        quoted={privateAsk?.quoted ?? null}
+        context={privateAsk?.context}
+        onClose={() => setPrivateAsk(null)}
+        onWinMore={() => {
+          setPrivateAsk(null);
+          openGameTab();
+        }}
+        onOpenDocument={(document) => navigation.navigate('AiDocument', { document })}
+      />
 
       <ConversationActionSheet
         testID="conversation-actions"
@@ -912,6 +1148,7 @@ function MessageBubbleRow({
   onToggleSelected,
   highlighted,
   onJumpToMessage,
+  canReact,
 }: {
   message: ChatMessage;
   navigation: RootScreenProps<'ChatDetail'>['navigation'];
@@ -932,9 +1169,22 @@ function MessageBubbleRow({
   highlighted: boolean;
   /** Scrolls to a message by local `_ID` (the quote's REPLY_PARENT). */
   onJumpToMessage: (messageId: number) => void;
+  /** Tapping a reaction pill toggles ours (off while blocked or left). */
+  canReact: boolean;
 }) {
   const styles = useStyles(makeStyles);
-  const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
+  // A Jewel AI answer in a group (posted by the asker's phone, marked
+  // <jewelai/>) reads as Jewel AI's, on the incoming side, for everyone
+  // including the asker.
+  // A forwarded Jewel AI answer keeps the model too (forwardTexts), so it
+  // draws the same rich way, but it's the forwarder's own message.
+  const isAiText = !!message.AI_MODEL && message.MSG_TYPE === MSG_TYPE.TEXT;
+  // A Jewel AI document someone sent into the chat (`<aidoc/>`): their own
+  // message, drawn as the document's card.
+  const aiDocument = useMemo(() => (isAiText ? parseDocument(message.AI_DOCUMENT) : null), [isAiText, message.AI_DOCUMENT]);
+  const isAiAnswer = isAiText && !message.IS_FORWARD && !aiDocument;
+  const isMine = message.CREATOR_JID === myJid;
+  const direction = isMine && !isAiAnswer ? 'outgoing' : 'incoming';
   const status = deriveMessageStatus(message);
   // Group sender names resolve via the game server, never a raw JID (see
   // useDisplayName/identityService.ts), falling back to the stored
@@ -945,12 +1195,15 @@ function MessageBubbleRow({
   // "Sticker from 1797-…". Incoming 1:1 messages are from the chat's peer,
   // so they take its display name; our own pass none.
   const resolvedSenderName = useDisplayName(isGroup ? message.CREATOR_JID : null);
-  const bubbleSenderName = isGroup
+  const bubbleSenderName = isAiAnswer
+    ? `${aiService.JEWEL_AI_NAME} · asked by ${isMine ? 'you' : isGroup ? (resolvedSenderName ?? message.SENDER_NAME ?? 'a member') : (peerName ?? 'them')}`
+    : isGroup
     ? (resolvedSenderName ?? message.SENDER_NAME ?? undefined)
     : direction === 'incoming'
       ? peerName
       : undefined;
-  const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID);
+  const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID, message.CREATOR_JID);
+  const ownReaction = myJid ? reactions.find((r) => r.reactorJids.includes(myJid)) : undefined;
   // MessageBubble's status prop models pending/sent/delivered/seen
   // (outgoing-only) — 'pending' (not yet submitted to the server) draws a
   // clock glyph in place of the ticks. 'failed' isn't a DeliveryState at
@@ -981,13 +1234,24 @@ function MessageBubbleRow({
   const resolvedImageUri = useCachedMediaUri(
     message.MSG_TYPE === MSG_TYPE.IMAGE ? message.MEDIA_CLOUD : null,
   );
-  const resolvedThumbUri = useResolvedMediaUri(
+  const resolvedThumb = useResolvedMedia(
     message.MSG_TYPE === MSG_TYPE.VIDEO ? message.MEDIA_CLOUD_THUMBNAIL : null,
   );
-  const resolvedVoiceUri = useResolvedMediaUri(
+  const resolvedThumbUri = resolvedThumb.uri;
+  const resolvedVoice = useResolvedMedia(
     message.MSG_TYPE === MSG_TYPE.VOICE ? message.MEDIA_CLOUD : null,
   );
+  const resolvedVoiceUri = resolvedVoice.uri;
   const voicePlayback = useVoicePlayback(message._ID, resolvedVoiceUri);
+  // Gone from the server (expired) and never downloaded here: nothing to
+  // play, so say why instead of doing nothing.
+  const toggleVoice = resolvedVoice.expired
+    ? () =>
+        Alert.alert(
+          'Voice message expired',
+          'It is no longer available. Ask the sender to send it again.',
+        )
+    : voicePlayback.toggle;
   // In-bubble reply quote — looked up by local _ID (REPLY_PARENT always
   // points at this device's own copy, see stropheEvents.ts's resolution on
   // receipt), not a hook, so it's a small local fetch-on-change effect
@@ -1014,7 +1278,9 @@ function MessageBubbleRow({
     replyParentMessage?.MSG_TYPE === MSG_TYPE.IMAGE ? replyParentMessage.MEDIA_CLOUD : null,
   );
   const replyParentThumbUri = useResolvedMediaUri(
-    replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL : null,
+    replyParentMessage?.MSG_TYPE === MSG_TYPE.VIDEO
+      ? replyParentMessage.MEDIA_CLOUD_THUMBNAIL
+      : null,
   );
   const replyParentMediaUri = replyParentImageUri ?? replyParentThumbUri;
   const replyParentSenderName = useDisplayName(
@@ -1048,14 +1314,21 @@ function MessageBubbleRow({
   // which resolvedImageUri/resolvedThumbUri/resolvedVoiceUri already track.
   const isDownloadingMedia =
     direction === 'incoming' &&
-    ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null) ||
-      (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null));
+    ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null && !resolvedThumb.expired) ||
+      (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null && !resolvedVoice.expired));
   const showMediaSpinner = isUploadingMedia || isDownloadingMedia;
   // A received photo that hasn't been opened yet: a download badge instead
   // of a spinner, since nothing is downloading until the user taps it.
   const showMediaDownload =
     !isUploadingMedia && message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null;
   const testID = messageTestID(message);
+  // A text message that is just one emoji draws large with no bubble, like a
+  // sticker. A reply keeps the normal bubble, which carries the quote.
+  const isEmojiSticker =
+    message.MSG_TYPE === MSG_TYPE.TEXT &&
+    !message.IS_REPLY &&
+    !isAiText &&
+    isSingleEmoji(message.MSG_TEXT);
   const openMedia =
     selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
       ? undefined
@@ -1077,7 +1350,7 @@ function MessageBubbleRow({
       style={[
         // A sticker has no bubble fill, so its timestamp would otherwise sit
         // 4px (ItemSeparator) from the next bubble and read as that one's.
-        message.MSG_TYPE === MSG_TYPE.STICKER ? styles.stickerRow : undefined,
+        message.MSG_TYPE === MSG_TYPE.STICKER || isEmojiSticker ? styles.stickerRow : undefined,
         selectionMode ? styles.selectableRow : undefined,
         selected || highlighted ? styles.selectedRow : undefined,
       ]}
@@ -1140,75 +1413,102 @@ function MessageBubbleRow({
               Forwarded
             </Text>
           ) : null}
-          <MessageBubble
-            testID={testID}
-            direction={direction}
-            context={isGroup ? 'group' : 'direct'}
-            senderName={bubbleSenderName}
-            // Long-press selects the message (radio on the left, actions in
-            // the selection bar), for one message as for several.
-            onLongPress={() => onToggleSelected(message)}
-            // Photos/videos open from the bubble's own press, not the
-            // content's `onPress`/`onPlay`: those make the media an inner
-            // Pressable that takes the touch, so the bubble's long-press
-            // (selection) never fired on media messages.
-            onPress={openMedia}
-            onSwipeReply={selectionMode ? undefined : () => onReply(message)}
-            replyTo={
-              message.IS_REPLY && message.REPLY_PARENT
-                ? {
-                    senderName:
-                      replyParentMessage?.CREATOR_JID === myJid
-                        ? 'You'
-                        : // 1:1: anything not ours is the peer's. Its SENDER_NAME
-                          // is the sender's XMPP resource (e.g.
-                          // "1797-807439-606468-17d5…"), never a name.
-                          (isGroup
-                            ? replyParentSenderName ?? replyParentMessage?.SENDER_NAME
-                            : peerName) ?? 'Unknown',
-                    content: toQuotedContent(replyParentMessage, replyParentMediaUri),
-                    onPress: selectionMode
-                      ? undefined
-                      : () => onJumpToMessage(message.REPLY_PARENT!),
-                  }
-                : undefined
-            }
-            content={
-              message.MSG_TYPE === MSG_TYPE.STICKER
-                ? { kind: 'sticker', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
-                : message.MSG_TYPE === MSG_TYPE.GIF
-                  ? { kind: 'gif', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
-                  : message.MSG_TYPE === MSG_TYPE.IMAGE
-                    ? {
-                        kind: 'image',
-                        source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
-                        aspectRatio: mediaAspectRatio,
-                      }
-                    : message.MSG_TYPE === MSG_TYPE.VIDEO
+          {isEmojiSticker ? (
+            <EmojiStickerBubble
+              testID={testID}
+              emoji={message.MSG_TEXT!.trim()}
+              direction={direction}
+              senderName={(isGroup || isAiAnswer) && direction === 'incoming' ? bubbleSenderName : undefined}
+              timestamp={formatTime(message.CREATED_TIME)}
+              status={direction === 'outgoing' ? bubbleStatus : undefined}
+              onLongPress={() => onToggleSelected(message)}
+              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
+            />
+          ) : (
+            <MessageBubble
+              testID={testID}
+              direction={direction}
+              // A 1:1 Jewel AI answer takes the group context too: it is
+              // the only one that draws the "Jewel AI · asked by …" header.
+              context={isGroup || isAiAnswer ? 'group' : 'direct'}
+              senderName={bubbleSenderName}
+              // Long-press selects the message (radio on the left, actions in
+              // the selection bar), for one message as for several.
+              onLongPress={() => onToggleSelected(message)}
+              // Photos/videos open from the bubble's own press, not the
+              // content's `onPress`/`onPlay`: those make the media an inner
+              // Pressable that takes the touch, so the bubble's long-press
+              // (selection) never fired on media messages.
+              onPress={openMedia}
+              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
+              replyTo={
+                message.IS_REPLY && message.REPLY_PARENT
+                  ? {
+                      senderName:
+                        replyParentMessage?.CREATOR_JID === myJid
+                          ? 'You'
+                          : // 1:1: anything not ours is the peer's. Its SENDER_NAME
+                            // is the sender's XMPP resource (e.g.
+                            // "1797-807439-606468-17d5…"), never a name.
+                            ((isGroup
+                              ? (replyParentSenderName ?? replyParentMessage?.SENDER_NAME)
+                              : peerName) ?? 'Unknown'),
+                      content: toQuotedContent(replyParentMessage, replyParentMediaUri),
+                      onPress: selectionMode
+                        ? undefined
+                        : () => onJumpToMessage(message.REPLY_PARENT!),
+                    }
+                  : undefined
+              }
+              content={
+                message.MSG_TYPE === MSG_TYPE.STICKER
+                  ? {
+                      kind: 'sticker',
+                      source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI },
+                    }
+                  : message.MSG_TYPE === MSG_TYPE.GIF
+                    ? { kind: 'gif', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
+                    : message.MSG_TYPE === MSG_TYPE.IMAGE
                       ? {
-                          kind: 'video',
-                          thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
-                          duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                          kind: 'image',
+                          source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
                           aspectRatio: mediaAspectRatio,
                         }
-                      : message.MSG_TYPE === MSG_TYPE.VOICE
+                      : message.MSG_TYPE === MSG_TYPE.VIDEO
                         ? {
-                            kind: 'voice',
+                            kind: 'video',
+                            thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
                             duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
-                            playing: voicePlayback.playing,
-                            progress: voicePlayback.progress,
-                            onTogglePlay: voicePlayback.toggle,
+                            aspectRatio: mediaAspectRatio,
                           }
-                        : {
-                            kind: 'text',
-                            text: message.MSG_TEXT ?? '',
-                            defaultExpanded: expandedMessageIds.has(message._ID),
-                            onExpand: () => expandedMessageIds.add(message._ID),
-                          }
-            }
-            timestamp={formatTime(message.CREATED_TIME)}
-            status={direction === 'outgoing' ? bubbleStatus : undefined}
-          />
+                        : message.MSG_TYPE === MSG_TYPE.VOICE
+                          ? {
+                              kind: 'voice',
+                              duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                              playing: voicePlayback.playing,
+                              progress: voicePlayback.progress,
+                              onTogglePlay: toggleVoice,
+                            }
+                          : aiDocument
+                            ? aiDocumentContent('', aiDocument, {
+                                expired: isDocumentExpired(aiDocument),
+                                onOpen: selectionMode
+                                  ? undefined
+                                  : () => navigation.navigate('AiDocument', { document: message.AI_DOCUMENT ?? '' }),
+                              })
+                          : isAiText
+                            ? aiAnswerContent(message.MSG_TEXT ?? '')
+                            : {
+                              kind: 'text',
+                              text: message.MSG_TEXT ?? '',
+                              defaultExpanded: expandedMessageIds.has(message._ID),
+                              onExpand: () => expandedMessageIds.add(message._ID),
+                            }
+              }
+              timestamp={formatTime(message.CREATED_TIME)}
+              status={direction === 'outgoing' ? bubbleStatus : undefined}
+            />
+          )}
           {showMediaSpinner ? (
             <View
               testID={subTestID(testID, 'media-spinner')}
@@ -1242,12 +1542,29 @@ function MessageBubbleRow({
                   testID={subTestID(testID, 'reaction', i)}
                   emoji={r.emoji}
                   count={r.count}
+                  active={r === ownReaction}
+                  // Ours: remove it. Someone else's: react the same (it
+                  // replaces ours, one per person).
+                  onPress={
+                    canReact
+                      ? () =>
+                          void chatService.setMessageReaction(
+                            message,
+                            r === ownReaction ? null : r.emoji,
+                          )
+                      : undefined
+                  }
                 />
               ))}
             </View>
           ) : null}
         </View>
       </View>
+      {isAiText ? (
+        <Text testID={subTestID(testID, 'ai-model')} style={styles.aiCaption}>
+          {aiDocument ? 'Jewel AI document · AI can be wrong' : `${aiService.modelName(message.AI_MODEL)} · AI answers can be wrong`}
+        </Text>
+      ) : null}
       {status === 'failed' ? (
         <FailedCaption
           testID={subTestID(testID, 'failed')}
@@ -1350,6 +1667,13 @@ function formatTime(epochMs: number | null): string {
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
+    aiCardWrap: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+    aiCaption: {
+      ...typography.labelSm,
+      color: colors.onSurfaceVariant,
+      marginTop: spacing.xs,
+      marginHorizontal: spacing.sm,
+    },
     // Floats over the message list rather than sitting in-flow (was between
     // the list and ChatInputBar) so showing/dismissing it never shifts
     // ChatInputBar or the list's scroll position.

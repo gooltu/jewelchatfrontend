@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Copy, Forward, Reply, Star, StarOff, Trash2, X } from 'lucide-react-native';
+import { Copy, Forward, Reply, Share2, Sparkles, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import {
   IconButton,
   useStyles,
@@ -13,18 +13,24 @@ import {
 interface MessageSelectionBarProps {
   count: number;
   /** Every selected message is starred, so the star action unstars. */
-  allStarred: boolean;
+  allStarred?: boolean;
   /** Copy shows only when every selected message is text. */
   canCopy: boolean;
   onCancel: () => void;
   onForward: () => void;
-  onToggleStar: () => void;
+  /** Star and Delete show when set; a Jewel AI chat has neither. */
+  onToggleStar?: () => void;
   onCopy: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
+  /** Set to offer Share (the system share sheet); a Jewel AI chat has it. */
+  onShare?: () => void;
   /** Set only while exactly one message is selected: Reply shows then. */
   onReply?: () => void;
+  /** Set only while exactly one text message is selected and Jewel AI can be
+   * asked here: opens the private Ask AI sheet. */
+  onAskAi?: () => void;
   /** Root id; children `.count`, `.cancel`, `.reply`, `.forward`,
-   * `.star`/`.unstar`, `.copy`, `.delete`. */
+   * `.star`/`.unstar`, `.copy`, `.share`, `.delete`, `.ask-ai`. */
   testID?: string;
 }
 
@@ -32,7 +38,8 @@ interface MessageSelectionBarProps {
  * Stands in for the conversation header while ChatDetailScreen is in
  * selection mode, which a long-press on any message starts (there is no
  * separate per-message menu): Reply with one message selected, plus Star,
- * Copy, Forward and Delete for one or many. The screen hides the
+ * Copy, Forward and Delete for one or many. AiChatScreen uses it too, with
+ * Copy, Forward and Share. The screen hides the
  * navigator's header meanwhile.
  * App-local, composed from the design system's IconButton: `Header` has no
  * leading-icon override (its leading control is always the back arrow) and
@@ -48,7 +55,9 @@ export function MessageSelectionBar({
   onToggleStar,
   onCopy,
   onDelete,
+  onShare,
   onReply,
+  onAskAi,
   testID,
 }: MessageSelectionBarProps) {
   const styles = useStyles(makeStyles);
@@ -66,6 +75,14 @@ export function MessageSelectionBar({
           {count}
         </Text>
         <View style={styles.actions}>
+          {onAskAi ? (
+            <IconButton
+              testID={subTestID(testID, 'ask-ai')}
+              icon={Sparkles}
+              label="Ask AI"
+              onPress={onAskAi}
+            />
+          ) : null}
           {onReply ? (
             <IconButton
               testID={subTestID(testID, 'reply')}
@@ -74,12 +91,14 @@ export function MessageSelectionBar({
               onPress={onReply}
             />
           ) : null}
-          <IconButton
-            testID={subTestID(testID, allStarred ? 'unstar' : 'star')}
-            icon={allStarred ? StarOff : Star}
-            label={allStarred ? 'Unstar' : 'Star'}
-            onPress={onToggleStar}
-          />
+          {onToggleStar ? (
+            <IconButton
+              testID={subTestID(testID, allStarred ? 'unstar' : 'star')}
+              icon={allStarred ? StarOff : Star}
+              label={allStarred ? 'Unstar' : 'Star'}
+              onPress={onToggleStar}
+            />
+          ) : null}
           {canCopy ? (
             <IconButton
               testID={subTestID(testID, 'copy')}
@@ -94,12 +113,22 @@ export function MessageSelectionBar({
             label="Forward"
             onPress={onForward}
           />
-          <IconButton
-            testID={subTestID(testID, 'delete')}
-            icon={Trash2}
-            label="Delete"
-            onPress={onDelete}
-          />
+          {onShare ? (
+            <IconButton
+              testID={subTestID(testID, 'share')}
+              icon={Share2}
+              label="Share"
+              onPress={onShare}
+            />
+          ) : null}
+          {onDelete ? (
+            <IconButton
+              testID={subTestID(testID, 'delete')}
+              icon={Trash2}
+              label="Delete"
+              onPress={onDelete}
+            />
+          ) : null}
         </View>
       </View>
     </View>

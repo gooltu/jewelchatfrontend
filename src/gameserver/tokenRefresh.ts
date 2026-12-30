@@ -27,6 +27,11 @@ function doRefresh(): Promise<string> {
   return refreshPromise;
 }
 
+/** The same single-flight refresh, for requests outside axios (gameserver/aiStream.ts). */
+export function refreshAccessToken(): Promise<string> {
+  return doRefresh();
+}
+
 type RetryableRequestConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 
 export async function attemptRefreshAndRetry(error: AxiosError): Promise<unknown> {

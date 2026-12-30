@@ -26,11 +26,15 @@ export function canCopySelection(messages: readonly Pick<ChatMessage, 'MSG_TYPE'
   return messages.length > 0 && messages.every((m) => m.MSG_TYPE === MSG_TYPE.TEXT);
 }
 
-/** The selected texts in chat order, one message per line. */
-export function selectionCopyText(messages: readonly ChatMessage[]): string {
+/** The selected texts in chat order, one message per line. A Jewel AI
+ * answer (AI_MODEL set) is Markdown: `aiPlainText` turns it into plain text. */
+export function selectionCopyText(
+  messages: readonly ChatMessage[],
+  aiPlainText: (markdown: string) => string = (t) => t,
+): string {
   return sortInChatOrder(messages)
     .filter((m) => m.MSG_TYPE === MSG_TYPE.TEXT)
-    .map((m) => m.MSG_TEXT ?? '')
+    .map((m) => (m.AI_MODEL ? aiPlainText(m.MSG_TEXT ?? '') : (m.MSG_TEXT ?? '')))
     .join('\n');
 }
 

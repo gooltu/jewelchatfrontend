@@ -41,8 +41,19 @@ const jewelPoolSlice = createSlice({
     jewelFetchAttempted(state) {
       state.lastFetchedAt = Date.now();
     },
+    /**
+     * Drops a pool whose batch code the server no longer accepts (see
+     * jewelPoolService.discardStalePool) and clears `lastFetchedAt`, so a fresh
+     * /getJewels is allowed at once instead of after the 15-minute cooldown.
+     */
+    jewelPoolDiscarded(state) {
+      state.pool = [];
+      state.code = null;
+      state.lastFetchedAt = null;
+    },
   },
 });
 
-export const { jewelBatchReceived, jewelTaken, jewelFetchAttempted } = jewelPoolSlice.actions;
+export const { jewelBatchReceived, jewelTaken, jewelFetchAttempted, jewelPoolDiscarded } =
+  jewelPoolSlice.actions;
 export default jewelPoolSlice.reducer;

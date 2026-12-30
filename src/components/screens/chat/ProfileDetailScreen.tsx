@@ -12,7 +12,7 @@ import {
   spacing,
   typography,
 } from '@components/design-system';
-import { useAvatarSource } from '@hooks/useAvatarSource';
+import { useAvatarSource, useRefreshProfilePicOnOpen } from '@hooks/useAvatarSource';
 import { useGamebarStats } from '@hooks/useGamebarStats';
 import { useUserProfile } from '@hooks/useUserProfile';
 import { initialsFor } from '../../../utils/initials';
@@ -30,6 +30,7 @@ export function ProfileDetailScreen({ route, navigation }: RootScreenProps<'Prof
   const userId = Number(Strophe.getNodeFromJid(chatRoomJid));
   const { user, jewels, loading } = useUserProfile(Number.isFinite(userId) ? userId : null);
   const avatarSource = useAvatarSource(chatRoomJid);
+  useRefreshProfilePicOnOpen(chatRoomJid);
   const gamebar = useGamebarStats();
 
   useLayoutEffect(() => {

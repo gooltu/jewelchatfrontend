@@ -16,6 +16,8 @@ tags: [game]
     visible: "(?i)Win game diamonds"
     timeout: 15000
 - assertVisible: "Level 0*${output.game.scores.level}"
+# Diamonds and coins are won on the Game tab now, not bought.
+- assertNotVisible: { id: "profile.buy-jewels.*" }
 - tapOn: "Referrals"
 - extendedWaitUntil:
     visible: { id: "referrals.header.*" }

@@ -1,78 +1,113 @@
-import { checkGiftTaskCompletion as checkGiftTaskCompletionApi } from '../gameserver/checkGiftTaskCompletionApi';
-import { getGiftTaskElements } from '../gameserver/giftTaskElementsApi';
-import { getGiftTaskLevel as getGiftTaskLevelApi } from '../gameserver/giftTaskLevelApi';
-import { getGiftTasks } from '../gameserver/giftTasksApi';
-import { redeemGiftTask as redeemGiftTaskApi, type RedeemGiftTaskResult } from '../gameserver/redeemGiftTaskApi';
+import { getGiftCatalog } from '../gameserver/giftCatalogApi';
+import { redeemGift as redeemGiftApi } from '../gameserver/redeemGiftApi';
 import { store } from '../store';
 import {
-  giftTaskElementsReceived,
-  giftTasksPageFailed,
-  giftTasksPageLoading,
-  giftTasksPageReceived,
-} from '../store/slices/giftTasksSlice';
-import type { GiftTaskUser, ProfileSummary } from '@app-types/game';
+  giftCatalogFailed,
+  giftCatalogLoading,
+  giftCatalogReceived,
+  giftModalitySelected,
+  giftTabSelected,
+  giftWon,
+} from '../store/slices/giftCatalogSlice';
+import { newRedeemRequestId } from '../utils/giftCatalog';
+import { refreshGameState } from './authService';
+import { refreshAiWallet } from './aiService';
+import type { AiModality, Gift, GiftTab, RedeemGiftResult } from '@app-types/gifts';
+import type { ProfileSummary } from '@app-types/game';
 
 /**
  * Mediates the Game/Profile tabs' access to game data that isn't owned by
- * authService. Gift tasks are real (`gameserver/giftTasksApi.ts` and
- * siblings, cached in `store/slices/giftTasksSlice.ts`); the profile
- * summary is still static mock data. Task data, wallet counts
- * (jewels/diamonds/coins), and the achievement checklist are all real too
- * (see `gameserver/tasksApi.ts`/`taskElementsApi.ts`, `useGameTasks.ts`/
- * `useTaskElements.ts`, `useWalletCounts.ts`, `useAchievementChecklist.ts`).
+ * authService: the Game tab's gift catalog (`gameserver/giftCatalogApi.ts`,
+ * cached in `store/slices/giftCatalogSlice.ts`) and winning a gift. The
+ * profile summary is still static mock data.
  */
 
-async function fetchGiftTasksPage(page: number): Promise<void> {
-  store.dispatch(giftTasksPageLoading());
-  try {
-    const tasks = await getGiftTasks(page);
-    if (tasks) {
-      store.dispatch(giftTasksPageReceived({ page, tasks }));
-    } else {
-      if (__DEV__) console.log(`[gameService] getGiftTasks(${page}) returned error:true`);
-      store.dispatch(giftTasksPageFailed());
-    }
-  } catch (err) {
-    if (__DEV__) console.log(`[gameService] getGiftTasks(${page}) failed`, err);
-    store.dispatch(giftTasksPageFailed());
-  }
+let catalogInFlight: Promise<void> | null = null;
+
+/**
+ * Best-effort: re-fetches the gift catalog. No-ops if not signed in; one
+ * fetch at a time; a failure keeps the last list.
+ */
+export function refreshGiftCatalog(): Promise<void> {
+  if (store.getState().auth.status !== 'signedIn') return Promise.resolve();
+  if (catalogInFlight) return catalogInFlight;
+  store.dispatch(giftCatalogLoading());
+  catalogInFlight = getGiftCatalog()
+    .then((gifts) => {
+      store.dispatch(gifts ? giftCatalogReceived(gifts) : giftCatalogFailed());
+    })
+    .catch((err: unknown) => {
+      if (__DEV__) console.log('[gameService] getGiftCatalog failed', err);
+      store.dispatch(giftCatalogFailed());
+    })
+    .finally(() => {
+      catalogInFlight = null;
+    });
+  return catalogInFlight;
+}
+
+export function selectGiftTab(tab: GiftTab): void {
+  store.dispatch(giftTabSelected(tab));
+}
+
+export function selectGiftModality(modality: AiModality): void {
+  store.dispatch(giftModalitySelected(modality));
+}
+
+/** Opens the Game tab on its AI credits tab next time it shows (e.g. from "Win more answers"). */
+export function showAiGifts(modality: AiModality = 'text'): void {
+  store.dispatch(giftTabSelected('ai'));
+  store.dispatch(giftModalitySelected(modality));
+}
+
+type RedeemFailure = Extract<RedeemGiftResult, { ok: false }>;
+
+const REDEEM_MESSAGES: Record<RedeemFailure['code'], string> = {
+  level_too_low: "You haven't reached the level for this gift yet.",
+  missing_jewels: "You don't have all the jewels for this gift yet.",
+  sold_out: 'This gift is out of stock.',
+  already_won: 'You already won this gift.',
+  weekly_limit: "You've won this gift as often as you can this week.",
+  not_available: "This gift can't be won yet.",
+  not_found: 'This gift is no longer available.',
+  network: "Couldn't reach JewelChat. Check your connection and try again.",
+  unknown: "Couldn't win this gift. Please try again.",
+};
+
+/** The text to show for a failed win. */
+export function redeemErrorMessage(result: RedeemFailure): string {
+  return REDEEM_MESSAGES[result.code];
 }
 
 /**
- * Best-effort: re-fetches the first page of gift tasks, replacing whatever
- * is loaded. No-ops if not signed in; swallows failures — same
- * fire-and-forget treatment as authService.refreshTasks.
+ * Wins `gift`. One request id per call: the retry after a network failure
+ * reuses it, so a lost response never spends twice. On success the game
+ * state (jewels, diamonds, coins), the catalog and, for an AI gift, the AI
+ * wallet are refreshed in the background.
  */
-export async function refreshGiftTasks(): Promise<void> {
-  if (store.getState().auth.status !== 'signedIn') return;
-  await fetchGiftTasksPage(0);
-}
+export async function redeemGift(gift: Gift): Promise<RedeemGiftResult> {
+  const requestId = newRedeemRequestId();
+  let result: RedeemGiftResult;
+  try {
+    result = await redeemGiftApi(gift.id, requestId);
+    if (!result.ok && result.code === 'network') result = await redeemGiftApi(gift.id, requestId);
+  } catch (err) {
+    if (__DEV__) console.log('[gameService] redeemGift failed', err);
+    result = { ok: false, code: 'unknown', message: '' };
+  }
 
-/** Best-effort: appends the next page of gift tasks. Skipped if the last page was short or a page is already in flight. */
-export async function loadMoreGiftTasks(): Promise<void> {
-  const { auth, giftTasks } = store.getState();
-  if (auth.status !== 'signedIn' || !giftTasks.hasMore || giftTasks.loadingPage) return;
-  await fetchGiftTasksPage(giftTasks.nextPage);
-}
-
-/** Fetches a gift task's jewel requirements into the giftTasks cache. Throws on network failure (see useGiftTaskElements.ts). */
-export async function fetchGiftTaskElements(giftTaskId: number): Promise<void> {
-  const elements = await getGiftTaskElements(giftTaskId);
-  if (elements) store.dispatch(giftTaskElementsReceived({ giftTaskId, elements }));
-}
-
-/** The user's target-level record for this gift task in the current weekly cycle (created server-side on first call). */
-export function getGiftTaskLevel(giftTaskId: number): Promise<GiftTaskUser | null> {
-  return getGiftTaskLevelApi(giftTaskId);
-}
-
-/** `id` is the GiftTaskUser record's id, `giftTaskId` the GiftTask's. */
-export function redeemGiftTask(id: number, giftTaskId: number): Promise<RedeemGiftTaskResult> {
-  return redeemGiftTaskApi(id, giftTaskId);
-}
-
-export function checkGiftTaskCompletion(id: number, giftTaskId: number): Promise<GiftTaskUser | null> {
-  return checkGiftTaskCompletionApi(id, giftTaskId);
+  if (result.ok) {
+    store.dispatch(
+      giftWon({ giftId: gift.id, owned: result.owned, setOwnedCount: result.setOwnedCount }),
+    );
+    void refreshGameState();
+    void refreshGiftCatalog();
+    if (gift.kind === 'ai_credit') void refreshAiWallet();
+  } else if (result.code !== 'network') {
+    // The server's view changed (level, stock, cap): show it.
+    void refreshGiftCatalog();
+  }
+  return result;
 }
 
 export function getProfileSummary(): ProfileSummary {

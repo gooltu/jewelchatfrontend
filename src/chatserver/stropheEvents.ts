@@ -26,6 +26,11 @@ import {
 import { upsertReceipt, getReceipts } from '../database/messageReceiptRepository';
 import { replaceReactorReactions } from '../database/reactionRepository';
 import {
+  readReactionsElement,
+  resolveReactionTargetCreator,
+  type ReactionPayload,
+} from './reactions';
+import {
   incrementUnreadCount,
   updateLastMessagePreview,
   getContactByJid,
@@ -45,6 +50,7 @@ import {
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
 import { parseAffiliationUsers } from './muclight';
 import { recordGroupExit } from './groupLeave';
+import { isGenuineRosterPush, readRosterItems, type RosterItem } from './roster';
 import {
   firstChildByTagName,
   firstChildByTagNameNs,
@@ -56,9 +62,8 @@ import { resolveReplyParentId } from './replyParent';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
+import { readAiDocument, readJewelAiModel } from './jewelAi';
 
-/** XEP-0444 Message Reactions. */
-const REACTIONS_NS = 'urn:xmpp:reactions:0';
 /** XEP-0085 Chat State Notifications. */
 const CHAT_STATES_NS = 'http://jabber.org/protocol/chatstates';
 const CHAT_STATE_TAGS = ['composing', 'paused', 'active', 'inactive', 'gone'];
@@ -73,6 +78,8 @@ export interface StropheEventCallbacks {
   onGroupRosterChanged?: (groupJid: string) => void;
   onPresenceChanged?: (jid: string, isOnline: boolean) => void;
   onSubscriptionRequest?: (fromJid: string) => void;
+  /** A roster push: the server changed these items (a subscription accepted, cancelled, or removed). */
+  onRosterPush?: (items: RosterItem[]) => void;
 }
 
 /**
@@ -138,7 +145,26 @@ export function registerStanzaHandlers(
     null,
   );
 
-  return [messageHandler, presenceHandler];
+  // Roster pushes (RFC 6121 §2.1.6): every change to our roster, e.g. a
+  // contact accepting our subscription. Ignored unless they come from our
+  // own account. Not answered here: react-native-strophe's bundled roster
+  // plugin already sends the required result for every push.
+  const rosterPushHandler = connection.addHandler(
+    (stanza) => {
+      if (isGenuineRosterPush(stanza, myJid)) {
+        const items = readRosterItems(stanza);
+        if (items.length > 0) callbacks.onRosterPush?.(items);
+      }
+      return true;
+    },
+    Strophe.NS.ROSTER,
+    'iq',
+    'set',
+    null,
+    null,
+  );
+
+  return [messageHandler, presenceHandler, rosterPushHandler];
 }
 
 /**
@@ -257,16 +283,9 @@ async function handleMessageStanza(
   const creatorJid = isGroupMsg ? from : chatRoomJid;
   const senderName = Strophe.getResourceFromJid(from);
 
-  const reactionsElem = firstChildByTagNameNs(stanza, 'reactions', REACTIONS_NS);
-  if (reactionsElem) {
-    await handleReactionStanza(
-      chatRoomJid,
-      isGroupMsg,
-      creatorJid,
-      senderName,
-      reactionsElem,
-      callbacks,
-    );
+  const reaction = readReactionsElement(stanza);
+  if (reaction) {
+    await handleReactionStanza(chatRoomJid, isGroupMsg, from, myJid, reaction, callbacks);
     return;
   }
 
@@ -366,7 +385,12 @@ async function handleMessageStanza(
   }
 
   const now = Date.now();
-  const jewel = creatorJid === myJid ? null : takeJewel();
+  // A Jewel AI answer (`<jewelai/>`) is stored with its model and gets no
+  // jewel: it was made by a model, not typed by a person (see jewelAi.ts).
+  const aiModel = readJewelAiModel(stanza);
+  // A Jewel AI document sent into the chat (`<aidoc/>`, see jewelAi.ts).
+  const aiDocument = aiModel ? readAiDocument(stanza) : null;
+  const jewel = creatorJid === myJid || aiModel ? null : takeJewel();
   await insertIncomingMessage({
     IS_GROUP_MSG: isGroupMsg ? 1 : 0,
     MSG_TYPE: msgType,
@@ -397,10 +421,12 @@ async function handleMessageStanza(
     MEDIA_DURATION_MS: mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: aiModel,
+    AI_DOCUMENT: aiDocument,
   });
 
   await incrementUnreadCount(chatRoomJid);
-  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now });
+  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now, aiModel });
 
   // Send a delivery receipt back unconditionally, matching this server's
   // own unconditional-receipt behavior (no <request/> needed on either
@@ -738,42 +764,45 @@ async function handleGroupConfigurationNotification(
 /**
  * XEP-0444 reaction stanzas carry the *full* current set of the reactor's
  * emoji on the target message — not a diff — so this maps 1:1 onto
- * reactionRepository's replace-set-on-update semantics.
+ * reactionRepository's replace-set-on-update semantics. See reactions.ts for
+ * the wire format and how the target message is identified.
  */
 async function handleReactionStanza(
   chatRoomJid: string,
   isGroupMsg: boolean,
-  authorJid: string,
-  reactorName: string | null,
-  reactionsElem: Element,
+  from: string,
+  myJid: string,
+  reaction: ReactionPayload,
   callbacks: StropheEventCallbacks,
 ): Promise<void> {
-  const targetSenderMsgId = reactionsElem.getAttribute('id');
-  if (!targetSenderMsgId) return;
+  // Reactors are bare JIDs: the peer in 1:1, the occupant's MUC-Light
+  // resource (the member's bare JID) in a group.
+  const reactorJid = isGroupMsg ? Strophe.getResourceFromJid(from) : chatRoomJid;
+  if (!reactorJid) return;
+  // The room reflects our own reactions back to us. They were stored when we
+  // sent them, and a late echo would undo a newer change made since.
+  if (reactorJid.toLowerCase() === myJid.toLowerCase()) return;
 
-  const emojis: string[] = [];
-  const reactionNodes = reactionsElem.getElementsByTagName('reaction');
-  for (let i = 0; i < reactionNodes.length; i += 1) {
-    const text = reactionNodes[i]?.textContent;
-    if (text) emojis.push(text);
-  }
-
-  // For 1-1 chats the reactor is the message author (authorJid === chatRoomJid);
-  // for group chats the reactor is whoever sent this particular reaction stanza,
-  // which may differ from the target message's author.
-  const reactorJid = isGroupMsg ? authorJid : chatRoomJid;
+  const targetCreatorJid = await resolveReactionTargetCreator({
+    chatRoomJid,
+    isGroupMsg,
+    myJid,
+    payload: reaction,
+  });
+  if (!targetCreatorJid) return;
 
   await replaceReactorReactions({
     chatRoomJid,
-    senderMsgId: targetSenderMsgId,
+    senderMsgId: reaction.targetId,
+    targetCreatorJid,
     isGroupMsg,
     reactorJid,
-    reactorName,
-    emojis,
+    reactorName: null,
+    emojis: reaction.emojis,
     reactedTime: Date.now(),
   });
 
-  callbacks.onReactionsChanged?.(chatRoomJid, targetSenderMsgId);
+  callbacks.onReactionsChanged?.(chatRoomJid, reaction.targetId);
 }
 
 function firstChatStateTagName(stanza: Element): string | null {

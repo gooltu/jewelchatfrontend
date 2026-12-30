@@ -19,7 +19,7 @@ interface JewelRequirementRowProps {
 }
 
 /**
- * One "Collect jewels" row on TaskDetailScreen/GiftTaskDetailScreen: up to
+ * One "Collect jewels" row on TaskDetailScreen/GiftDetailScreen: up to
  * three copies of the jewel's icon (plus the full count when it's large),
  * and a check/cross for whether the user owns enough. Icons go through
  * resolveJewelIcon, since gift requirements can include diamonds

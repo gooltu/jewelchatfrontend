@@ -6,6 +6,7 @@ import {
   ensureProfileDataFresh,
   gameScreenFocused,
   handleForeground,
+  profileScreenFocused,
   refreshForJewelStore,
   resetGameSyncForTests,
 } from './gameSyncService';
@@ -65,6 +66,26 @@ describe('gameSyncService', () => {
     expect(auth.flushPickedJewels).toHaveBeenCalledTimes(1);
     expect(auth.refreshGameState).toHaveBeenCalledTimes(1);
     expect(auth.refreshTasks).not.toHaveBeenCalled();
+  });
+
+  it('profile tab fetches the game state for its diamond and coin counts', async () => {
+    const blur = profileScreenFocused();
+    await flush();
+    expect(auth.flushPickedJewels).toHaveBeenCalledTimes(1);
+    expect(auth.refreshGameState).toHaveBeenCalledTimes(1);
+    expect(auth.refreshUserProfile).toHaveBeenCalledTimes(1);
+    blur();
+  });
+
+  it('on foreground with the profile tab open, fetches the game state once', async () => {
+    const blur = profileScreenFocused();
+    await flush();
+    jest.clearAllMocks();
+    handleForeground();
+    await flush();
+    expect(auth.refreshGameState).toHaveBeenCalledTimes(1);
+    expect(auth.refreshUserAchievements).toHaveBeenCalledTimes(1);
+    blur();
   });
 
   it('refetches for a different account', async () => {

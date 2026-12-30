@@ -50,7 +50,7 @@ describe('buildAchievementChecklist', () => {
       playerLevel: 1,
     });
     expect(item.progress).toBe(1);
-    expect(item.reward).toEqual({ kind: 'level', required: 2 });
+    expect(item.reward).toEqual({ kind: 'level', required: 2, amount: 2 });
   });
 
   test('a locked row still shows total_count against its level max', () => {
@@ -60,7 +60,7 @@ describe('buildAchievementChecklist', () => {
       playerLevel: 1,
     });
     expect(item.progress).toBe(0.25);
-    expect(item.reward).toEqual({ kind: 'level', required: 2 });
+    expect(item.reward).toEqual({ kind: 'level', required: 2, amount: 2 });
   });
 
   test('the same row offers its diamonds once the player reaches that level', () => {
@@ -81,7 +81,7 @@ describe('buildAchievementChecklist', () => {
 
   test('rows stay locked until the player level has loaded', () => {
     const [item] = build({ userAchievements: [row(11, 4, 2)], playerLevel: null });
-    expect(item.reward).toEqual({ kind: 'level', required: 2 });
+    expect(item.reward).toEqual({ kind: 'level', required: 2, amount: 2 });
   });
 
   test('achievement 2 counts every referral jewel ever collected (total_count)', () => {

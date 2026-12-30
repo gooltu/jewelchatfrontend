@@ -9,11 +9,15 @@ import * as contactSyncService from './contactSyncService';
  * ChatDetailScreen. Profile lookup (phone number) is
  * chatService.resolveUnknownSender; the avatar comes from useAvatarSource.
  *
- * Blocking is device-side only. MongooseIM here runs no mod_blocking or
- * mod_privacy, so the server still delivers a blocked peer's stanzas and the
- * peer is never told. stropheEvents.handleMessageStanza (live) and
- * chatService.persistArchivedMessage (MAM catch-up) drop them before they are
- * stored or receipted.
+ * Blocking works on any 1:1 contact, phonebook or not (the unknown-sender
+ * prompt, a chat's "more" menu, their profile), and is undone from the
+ * chat's banner or Settings › Blocked contacts. MongooseIM here runs no
+ * mod_blocking or mod_privacy, so the server still delivers a blocked peer's
+ * stanzas and the peer is never told. stropheEvents.handleMessageStanza
+ * (live) and chatService.persistArchivedMessage (MAM catch-up) drop them
+ * before they are stored or receipted. What does reach the server is a
+ * roster remove, which cancels the presence subscription both ways: they
+ * stop seeing our online status and profile photo, and we theirs.
  */
 
 /** "Continue": keep chatting without saving them; the prompt stops showing. */
@@ -24,6 +28,8 @@ export async function acceptUnknownSender(jid: string): Promise<void> {
 
 export async function blockContact(jid: string): Promise<void> {
   await contactRepository.setBlocked(jid, true);
+  // Queued, so it still goes out if we're offline now (see queueRosterChanges).
+  chatService.queueRosterChanges([{ jid, change: { op: 'remove' } }]);
   chatService.notifyRoom(jid);
 }
 
@@ -33,6 +39,12 @@ export async function blockContact(jid: string): Promise<void> {
 export async function unblockContact(jid: string): Promise<void> {
   await contactRepository.setBlocked(jid, false);
   await contactRepository.setUnknownAccepted(jid);
+  // Only a phonebook contact goes back on the roster, as for anyone else.
+  const contact = await contactRepository.getContactByJid(jid);
+  if (contact?.IS_PHONEBOOK_CONTACT === 1) {
+    const name = contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? undefined;
+    chatService.queueRosterChanges([{ jid, change: { op: 'add', name } }]);
+  }
   chatService.notifyRoom(jid);
 }
 

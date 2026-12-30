@@ -12,7 +12,6 @@ import {
   Avatar,
   ProgressBar,
   SVGImageIcon,
-  type SVGIconName,
   spacing,
   radius,
   states,
@@ -28,9 +27,18 @@ import * as authService from '@services/authService';
 import * as gameService from '@services/gameService';
 import * as gameSyncService from '@services/gameSyncService';
 import { withLoading } from '@services/loadingService';
+import * as purchaseService from '@services/purchaseService';
 import { initialsFor } from '../../../utils/initials';
 import type { ProfileScreenProps, AppTabOptions } from '@navigation/types';
 import type { DiamondChecklistItem } from '@app-types/game';
+
+const NAME_MAX_CHARS = 15;
+
+/** Cuts the name to NAME_MAX_CHARS characters (emoji-safe) and adds "..." when longer. */
+function truncateName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length > NAME_MAX_CHARS ? `${chars.slice(0, NAME_MAX_CHARS).join('')}...` : name;
+}
 
 const crateIcon = require('../../../../assets/jewelbox.png');
 const gemIcon = require('../../../../assets/factory.png');
@@ -41,25 +49,6 @@ interface QuickAction {
   icon: LucideIcon;
   onPress?: () => void;
 }
-
-interface BuyJewelOption {
-  key: string;
-  label: string;
-  icon: SVGIconName;
-}
-
-const BUY_JEWEL_ROWS: BuyJewelOption[][] = [
-  [
-    { key: 'diamond-1', label: 'Buy 1 Diamond', icon: 'diamond' },
-    { key: 'diamond-5', label: 'Buy 5 Diamonds', icon: 'diamond' },
-    { key: 'diamond-10', label: 'Buy 10 Diamonds', icon: 'diamond' },
-  ],
-  [
-    { key: 'coin-50', label: 'Buy 50 Coins', icon: 'coin' },
-    { key: 'coin-100', label: 'Buy 100 Coins', icon: 'coin' },
-    { key: 'coin-500', label: 'Buy 500 Coins', icon: 'coin' },
-  ],
-];
 
 export function ProfileScreen({ navigation }: ProfileScreenProps) {
   const styles = useStyles(makeStyles);
@@ -77,6 +66,9 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
       if (authService.isUnsetName(displayName)) {
         void authService.refreshUserProfile();
       }
+      // Diamonds and coins are no longer sold, but a purchase made just before
+      // this update may still be unconsumed in Play: credit it.
+      void purchaseService.recoverUnfinishedPurchases();
       // Profile name + achievements load on first open after launch/foreground.
       return gameSyncService.profileScreenFocused();
     }, [displayName]),
@@ -134,17 +126,17 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.statRow}>
           <View style={styles.statPill}>
-            <SVGImageIcon icon="diamond" size={22} />
+            <SVGImageIcon icon="diamond" size={34} />
             <Text style={styles.statValue}>{wallet.diamonds}</Text>
           </View>
           <View style={styles.identity}>
-            <Pressable onPress={() => navigation.navigate('EditProfilePicture')} hitSlop={8}>
+            <Pressable testID="profile.avatar" onPress={() => navigation.navigate('EditProfilePicture')} hitSlop={8}>
               <Avatar source={avatarSource} initials={initialsFor(username)} size={72} />
             </Pressable>
-            <Text style={styles.username}>{username}</Text>
+            <Text style={styles.username}>{truncateName(username)}</Text>
           </View>
           <View style={styles.statPill}>
-            <SVGImageIcon icon="coin" size={22} />
+            <SVGImageIcon icon="coin" size={34} />
             <Text style={styles.statValue}>{wallet.coins}</Text>
           </View>
         </View>
@@ -165,29 +157,6 @@ export function ProfileScreen({ navigation }: ProfileScreenProps) {
               </Pressable>
             );
           })}
-        </View>
-
-        <Text style={styles.sectionTitle}>Buy Jewels</Text>
-        <View style={styles.buyJewelsGrid}>
-          {BUY_JEWEL_ROWS.map((row, rowIndex) => (
-            <View key={rowIndex} style={styles.buyJewelsRow}>
-              {row.map((option) => (
-                <Pressable
-                  key={option.key}
-                  testID={`profile.buy-jewels.${option.key}`}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.buyJewelButton,
-                    pressed && { opacity: states.pressedOpacity },
-                  ]}
-                  onPress={() => {}}
-                >
-                  <SVGImageIcon icon={option.icon} size={24} />
-                  <Text style={styles.buyJewelLabel}>{option.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ))}
         </View>
 
         <Text style={styles.sectionTitle}>Win game diamonds</Text>
@@ -230,19 +199,14 @@ function ChecklistRow({
       </View>
       <View style={styles.checklistReward}>
         {item.reward.kind === 'diamonds' ? (
-          <>
-            <View style={styles.checklistDiamond}>
-              <Text style={styles.checklistDiamondValue}>{item.reward.amount}</Text>
-              <SVGImageIcon icon="diamond" size={16} />
-            </View>
-            <ButtonGhost
-              label="Win"
-              disabled={!complete || redeeming}
-              onPress={() => void onRedeem(item.userAchievementId)}
-            />
-          </>
+          <ButtonGhost
+            label={String(item.reward.amount)}
+            icon="diamond"
+            disabled={!complete || redeeming}
+            onPress={() => void onRedeem(item.userAchievementId)}
+          />
         ) : (
-          <ButtonGhost label={`Level ${item.reward.required}`} disabled />
+          <ButtonGhost label={`Level ${item.reward.required} · ${item.reward.amount}`} icon="diamond" disabled />
         )}
       </View>
     </View>
@@ -278,31 +242,6 @@ const makeStyles = (colors: ThemeColors) =>
       paddingVertical: spacing.md,
     },
     quickActionLabel: { ...typography.labelSm, color: colors.onPrimaryContainer },
-    buyJewelsGrid: {
-      paddingHorizontal: spacing.md,
-      gap: spacing.sm,
-    },
-    buyJewelsRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    buyJewelButton: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      backgroundColor: colors.surfaceContainer,
-      borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.outlineVariant,
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.xs,
-    },
-    buyJewelLabel: {
-      ...typography.labelSm,
-      color: colors.onSurface,
-      textAlign: 'center',
-    },
     sectionTitle: {
       ...typography.labelSm,
       color: colors.onSurfaceVariant,
@@ -325,6 +264,4 @@ const makeStyles = (colors: ThemeColors) =>
     checklistTextRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     checklistText: { ...typography.bodyMd, color: colors.onSurface, flexShrink: 1 },
     checklistReward: { alignItems: 'center', gap: spacing.xs },
-    checklistDiamond: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    checklistDiamondValue: { ...typography.bodyMd, color: colors.onSurface },
   });

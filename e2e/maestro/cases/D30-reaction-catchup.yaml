@@ -1,0 +1,33 @@
+# D30: a reaction the bot sends while the app is in the background (no live
+# session, so it is only in the server archive) shows when the app returns.
+appId: net.jewelchat.app
+name: D30
+tags: [direct, edge]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Away react ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- pressKey: Home
+- waitForAnimationToEnd: { timeout: 3000 }
+# As the app sends it: author named, archive hint on.
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: react
+      BOT: "${BOT1}"
+      MSG_ID: "${output.msg}"
+      EMOJIS: "😮"
+      CREATOR: "${output.device.jid}"
+      STORE: "true"
+- launchApp: { stopApp: false }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.msg}.reaction.0", text: ".*😮.*" }
+    timeout: 30000

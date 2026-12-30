@@ -1,0 +1,15 @@
+# Step: the chat-list row of ${NODE} (the JID's user id) shows its profile
+# photo (STATE=image) or initials (STATE=initials) within 60 s. The photo
+# follows the roster subscription, so a change on the other device takes a
+# server round trip to show here.
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/to-chat-list.yaml
+# On iOS a row showing a photo exposes only `<row>.pressable`, not the row.
+- runFlow:
+    file: ../avatars/find-row.yaml
+    env: { ROW: "chat-list\\.row\\.${NODE}(\\.pressable)?" }
+- extendedWaitUntil:
+    visible: { id: "chat-list.row.${NODE}.avatar.${STATE}" }
+    timeout: 60000

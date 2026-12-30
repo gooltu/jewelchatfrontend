@@ -5,6 +5,7 @@ import {
   deleteMessagesForMe,
   forwardMessage,
   forwardMessages,
+  forwardTexts,
   setMessagesStarred,
   subscribeToRoom,
 } from './chatService';
@@ -100,6 +101,32 @@ const recomputeLastMessagePreview = messageRepository.recomputeLastMessagePrevie
 describe('bulk message actions', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  describe('forwardTexts', () => {
+    it('sends each text to each target in order, an answer with its model', async () => {
+      await forwardTexts(
+        [
+          { text: 'Show a table', aiModel: null },
+          { text: '| a | b |', aiModel: 'deepseek' },
+        ],
+        [OTHER, GROUP],
+      );
+
+      const rows = insertOutgoingMessage.mock.calls.map(([row]) => row);
+      expect(rows.map((r) => [r.CHAT_ROOM_JID, r.MSG_TEXT, r.IS_FORWARD, r.IS_GROUP_MSG, r.AI_MODEL])).toEqual([
+        [OTHER, 'Show a table', 1, 0, null],
+        [OTHER, '| a | b |', 1, 0, 'deepseek'],
+        [GROUP, 'Show a table', 1, 1, null],
+        [GROUP, '| a | b |', 1, 1, 'deepseek'],
+      ]);
+      expect(enqueueOutgoingMessage).toHaveBeenCalledTimes(4);
+    });
+
+    it('skips empty texts', async () => {
+      await forwardTexts([{ text: '  ', aiModel: null }], [OTHER]);
+      expect(insertOutgoingMessage).not.toHaveBeenCalled();
+    });
+  });
+
   describe('forwardMessages', () => {
     // Selected in tap order: third, first, second.
     const third = msg({ _ID: 3, SEQUENCE: 30, CREATED_TIME: 3_000, MSG_TEXT: 'three' });
@@ -122,6 +149,11 @@ describe('bulk message actions', () => {
       MEDIA_HEIGHT: 480,
       IS_REPLY: 1,
       REPLY_PARENT: 1,
+    });
+
+    it('keeps a Jewel AI answer\'s model, so it still draws rich', async () => {
+      await forwardMessages([msg({ _ID: 5, MSG_TEXT: '| a |', AI_MODEL: 'llama' })], [OTHER]);
+      expect(insertOutgoingMessage.mock.calls[0][0]).toMatchObject({ AI_MODEL: 'llama', IS_FORWARD: 1 });
     });
 
     it('sends to each target in chat order, not tap order', async () => {

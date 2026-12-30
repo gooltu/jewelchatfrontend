@@ -74,6 +74,11 @@ CREATE TABLE if not exists GroupMembers (
 );
 `;
 
+/**
+ * v1 DDL only. Migration 010 rebuilds this table with TARGET_CREATOR_JID
+ * (the reacted-to message's author) in the row and its UNIQUE key, since
+ * SENDER_MSG_ID is only unique per author. See reactionRepository.ts.
+ */
 export const CREATE_MESSAGE_REACTION_TABLE = `
 CREATE TABLE if not exists MessageReaction (
   _ID INTEGER PRIMARY KEY AUTOINCREMENT,

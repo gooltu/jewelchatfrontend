@@ -18,8 +18,13 @@ import {
 import { startFactory as startFactoryApi } from '../gameserver/startFactoryApi';
 import { stopFactory as stopFactoryApi } from '../gameserver/stopFactoryApi';
 import { transferJewelsFromFactory as transferJewelsFromFactoryApi } from '../gameserver/transferJewelsFromFactoryApi';
-import { setAuthTokenProvider, setUnauthorizedHandler, setRefreshHandler } from '../gameserver/client';
-import { attemptRefreshAndRetry } from '../gameserver/tokenRefresh';
+import {
+  setAuthTokenProvider,
+  setUnauthorizedHandler,
+  setRefreshHandler,
+  setTokenRefresher,
+} from '../gameserver/client';
+import { attemptRefreshAndRetry, refreshAccessToken } from '../gameserver/tokenRefresh';
 import { store } from '../store';
 import { achievementsReceived } from '../store/slices/achievementsSlice';
 import {
@@ -36,6 +41,7 @@ import { userAchievementsReceived } from '../store/slices/userAchievementsSlice'
 import { userFactoriesReceived, factoryStarted, factoryStopped } from '../store/slices/userFactorySlice';
 import { getGameServerTimeDelta, parseServerTimestamp } from './timeSyncService';
 import * as chatService from './chatService';
+import * as aiService from './aiService';
 
 export const COUNTRY_CODE = '91';
 
@@ -129,6 +135,7 @@ export function configureGameserverAuth(): void {
     void logout();
   });
   setRefreshHandler(attemptRefreshAndRetry);
+  setTokenRefresher(refreshAccessToken);
 }
 
 /**
@@ -344,9 +351,11 @@ export async function transferJewelsFromFactory(factoryId: number): Promise<bool
  * Best-effort: flushes any queued game.pickedJewels to POST /bulkPickJewelVerified.
  * No-ops if the queue is empty or not signed in, so every call site (leaving
  * ChatDetailScreen, backgrounding, foregrounding) can call this
- * unconditionally. On success, clears the queue and re-fetches game state so
- * game.jewels reflects the newly-picked counts; on failure the queue is left
- * in place, retried the next time any trigger fires.
+ * unconditionally. Whenever the server answers, the sent picks leave the queue:
+ * credited ones re-fetch game state so game.jewels reflects the new counts;
+ * refused ones (`error:true` or an HTTP error) are dropped, so one bad batch
+ * never blocks later picks. Only when no answer came back (offline, timeout,
+ * 401, gateway error; see bulkPickJewel) does the queue stay for the next trigger.
  */
 let flushInFlight: Promise<void> | null = null;
 
@@ -367,22 +376,23 @@ export function flushPickedJewels(): Promise<void> {
 }
 
 async function doFlushPickedJewels(): Promise<void> {
+  if (store.getState().auth.status !== 'signedIn') return;
   const picked = store.getState().game.pickedJewels ?? [];
-  if (picked.length === 0 || store.getState().auth.status !== 'signedIn') return;
+  if (picked.length === 0) return;
   if (__DEV__) console.log('[flushPickedJewels] flushing', picked);
   try {
-    const ok = await bulkPickJewel(picked);
-    if (ok) {
-      if (__DEV__) console.log('[flushPickedJewels] succeeded, clearing sent picks and refreshing game state');
-      // Only what was sent: a jewel picked during the request stays queued.
-      store.dispatch(pickedJewelsFlushed(picked.length));
+    const outcome = await bulkPickJewel(picked);
+    // Only what was sent, either way: a jewel picked during the request stays queued.
+    store.dispatch(pickedJewelsFlushed(picked.length));
+    if (outcome === 'credited') {
+      if (__DEV__) console.log('[flushPickedJewels] credited, cleared sent picks, refreshing game state');
       void refreshGameState();
     } else if (__DEV__) {
-      console.log('[flushPickedJewels] server returned error:true, leaving queue in place');
+      console.log('[flushPickedJewels] server refused the batch, dropped the sent picks');
     }
   } catch (err) {
-    // best-effort — queue stays put, retried on the next trigger
-    if (__DEV__) console.log('[flushPickedJewels] request failed', err);
+    // No answer from the server: the picks stay queued, retried on the next trigger.
+    if (__DEV__) console.log('[flushPickedJewels] no response, keeping queue', err);
   }
 }
 
@@ -557,6 +567,11 @@ export async function saveProfileName(name: string): Promise<void> {
   store.dispatch(displayNameUpdated(trimmed));
 }
 
+/** Saves the signed-in user's status line (shown to others on their profile). Empty clears it. */
+export async function saveProfileStatus(status: string): Promise<void> {
+  await phoneAuthApi.updateProfileStatus(status.trim());
+}
+
 /**
  * First-time users only. /initialDetails overwrites `name` with whatever it's
  * sent, so the name saved on the previous screen is sent again alongside the
@@ -606,6 +621,7 @@ let logoutPromise: Promise<void> | null = null;
 export function logout(): Promise<void> {
   if (!logoutPromise) {
     logoutPromise = (async () => {
+      aiService.resetForLogout();
       await chatService.teardownForLogout();
       welcomeSeed = null; // the next account seeds its own welcome chat
       await clearSession();

@@ -1,0 +1,41 @@
+# Step: set this account's profile photo through the app (Profile tab → avatar →
+# Change Photo), picking the newest photo in the gallery. The runner adds a
+# generated one first (adb push / simctl addmedia).
+appId: net.jewelchat.app
+---
+- launchApp: { stopApp: false }
+- runFlow: ../subflows/to-chat-list.yaml
+- tapOn: { id: "tabbar.tab.ProfileTab" }
+- extendedWaitUntil:
+    visible: { id: "profile.avatar" }
+    timeout: 15000
+- tapOn: { id: "profile.avatar" }
+- tapOn: { id: "edit-profile-picture.change" }
+- waitForAnimationToEnd: { timeout: 5000 }
+# Android's photo picker lists newest first and wants Done after a pick.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: { text: "Photo taken on.*", index: 0 }
+      - runFlow:
+          when:
+            visible: "Done"
+          commands:
+            - tapOn: "Done"
+# iOS's picker labels this year's photos without a year (older ones have
+# one); the time is separated from AM/PM by a narrow no-break space. A pick
+# returns at once.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: { text: "Photo, [0-9]+ [A-Za-z]+, [0-9:]+.[AP]M", index: 0 }
+- extendedWaitUntil:
+    visible: "Profile picture updated."
+    timeout: 30000
+    optional: true
+- assertNotVisible: "(?i).*Couldn't upload.*"
+# Only shown while the account has a photo.
+- assertVisible: { id: "edit-profile-picture.remove" }
+- runFlow: ../subflows/to-chat-list.yaml

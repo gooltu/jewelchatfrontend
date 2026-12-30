@@ -16,8 +16,11 @@
 //   /game-wait        { jewel, count|atLeast, pickableAtLeast, level, pointsAtLeast,
 //                       taskDone, task+bombStatus, timeoutMs }
 //                                  -> polls /game-state until every given condition holds (408 on timeout)
-//   /game-gift-setup  { jewels, qty }  creates/updates this device's "E2E test gift NN", enabled
-//   /game-gift-off                 disables it
+//   /game-gift-setup  { giftKind, jewels, qty }
+//                                  creates/updates this device's "E2E test gift NN" (giftKind
+//                                  currency: 5 diamonds, the default) or "E2E test gift NN card"
+//                                  (story_card), enabled; qty "unlimited" = no stock limit
+//   /game-gift-off                 disables both
 
 const TEST_NUMBER = /^90000000\d\d$/;
 export const TEST_GIFT_PREFIX = 'E2E test gift';
@@ -144,7 +147,7 @@ export function gameRoutes({ cfg, getDevice, HttpError, log }) {
 
   async function testGifts() {
     const { gifts } = await admin('GET', '/gifts');
-    return gifts.filter((g) => g.productname === giftName);
+    return gifts.filter((g) => g.productname === giftName || g.productname === `${giftName} card`);
   }
 
   return {
@@ -189,28 +192,35 @@ export function gameRoutes({ cfg, getDevice, HttpError, log }) {
     },
 
     'POST /game-gift-setup': async (b) => {
+      const kind = b.giftKind ?? 'currency';
+      if (kind !== 'currency' && kind !== 'story_card') throw new HttpError(400, 'giftKind must be currency or story_card');
       const jewels = jewelList(b.jewels ?? '3:1').map((j) => ({ jeweltype_id: j.jeweltype_id, count: j.count }));
-      const qty = Number(b.qty ?? 1);
-      const { gifts } = await admin('GET', '/gifts');
-      const picture = gifts.find((g) => g.product_pic)?.product_pic;
-      if (!picture) throw new HttpError(500, 'no existing gift picture to reuse');
+      const qty = b.qty === 'unlimited' ? null : Number(b.qty ?? 1);
+      const name = kind === 'currency' ? giftName : `${giftName} card`;
+      const suffix = cfg.devicePhone.slice(-2);
+      const reward =
+        kind === 'currency'
+          ? { currency: 'diamond', amount: 5 }
+          : { cardId: `e2e-card-${suffix}`, name, setId: `e2e-${suffix}`, setName: 'E2E', setSize: 8, rarity: 'common' };
       const input = {
-        productname: giftName,
-        productdetail: 'Automated test gift. Not a real prize.',
-        product_pic: picture,
+        kind,
+        productname: name,
+        reward,
+        about: 'Automated test gift. Not a real prize.',
+        min_level: 0,
         priority: 0,
-        plus_level: 0,
         total_qty: qty,
         current_qty: qty,
         enabled: true,
         jewels,
       };
-      const existing = gifts.find((g) => g.productname === giftName);
+      const { gifts } = await admin('GET', '/gifts');
+      const existing = gifts.find((g) => g.productname === name && g.kind === kind);
       const { gift } = existing
         ? await admin('PUT', `/gifts/${existing.id}`, { ...input, expected_current_qty: existing.current_qty })
         : await admin('POST', '/gifts', input);
-      log('game', 'test gift', gift.id, 'enabled, qty', qty, JSON.stringify(jewels));
-      return { gift, id: gift.id, name: giftName };
+      log('game', 'test gift', gift.id, kind, 'enabled, qty', qty ?? 'unlimited', JSON.stringify(jewels));
+      return { gift, id: gift.id, name };
     },
 
     'POST /game-gift-off': async () => {

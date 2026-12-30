@@ -1,5 +1,7 @@
-# The control row (a contact with no profile picture) keeps its initials:
-# given a few seconds to load one, it still shows `.avatar.initials`.
+# Rows that must show initials: the control row (a contact with no profile
+# picture) and every stranger row (a picture, but not someone you know, so the
+# app never fetches it). The control gets a few seconds to load one first;
+# by then a stranger's would have loaded too, had it been fetched.
 appId: net.jewelchat.app
 ---
 - runFlow:
@@ -11,3 +13,15 @@ appId: net.jewelchat.app
     optional: true
 - assertVisible: { id: "${output.controlRow}.avatar.initials" }
 - assertNotVisible: { id: "${output.controlRow}.avatar.image" }
+- evalScript: ${output.si = 0}
+- repeat:
+    while:
+      true: ${output.si < output.strangerRows.length}
+    commands:
+      - evalScript: ${output.strangerRow = output.strangerRows[output.si]}
+      - runFlow:
+          file: find-row.yaml
+          env: { ROW: "${output.strangerRow}" }
+      - assertVisible: { id: "${output.strangerRow}.avatar.initials" }
+      - assertNotVisible: { id: "${output.strangerRow}.avatar.image" }
+      - evalScript: ${output.si = output.si + 1}

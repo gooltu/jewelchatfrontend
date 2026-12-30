@@ -90,7 +90,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Play reviews every declared sensitive permission, so drop the unused one.
     blockedPermissions: ['android.permission.WRITE_CONTACTS'],
     adaptiveIcon: {
-      backgroundColor: '#E6F4FE',
+      backgroundColor: '#FAF9F7',
       foregroundImage: './assets/android-icon-foreground.png',
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
@@ -106,6 +106,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // gameserver/client.ts). After changing anything here, run
     // `expo prebuild --clean`.
     ...(NO_FIREBASE ? [] : ['@react-native-firebase/app', '@react-native-firebase/app-check']),
+    // Google Play Billing for the Profile tab's diamond/coin packs
+    // (purchaseService.ts). Adds com.android.vending.BILLING; Play Console only
+    // lets you create products once a build with it is on a track. Pinned to
+    // Play: unpinned, a debug build follows the connected device's store.
+    ['expo-iap', { android: { store: 'play' } }],
     'expo-font',
     'expo-asset',
     'expo-sqlite',
@@ -159,7 +164,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-notifications',
       {
-        icon: './assets/android-icon-monochrome.png',
+        icon: './assets/notification-icon.png',
         color: '#6D28D9',
         defaultChannel: 'messages',
       },

@@ -15,7 +15,20 @@ import {
   fetchArchivedMessages,
   fetchArchivedRoomMessages,
   type ArchivedMessage,
+  type ArchivedReaction,
 } from '../chatserver/messageArchive';
+import {
+  buildReactionStanza,
+  newReactionStanzaId,
+  resolveReactionTargetCreator,
+} from '../chatserver/reactions';
+import {
+  deleteReactionsForMessages,
+  deleteReactionsInRoom,
+  replaceReactorReactions,
+  type ReactionTarget,
+} from '../database/reactionRepository';
+import { reactionQueued, reactionSent } from '../store/slices/reactionsSlice';
 import { resolveReplyParentId } from '../chatserver/replyParent';
 import { cancelOwnGroupExit, expectOwnGroupExit, recordGroupExit } from '../chatserver/groupLeave';
 import {
@@ -54,6 +67,7 @@ import {
   upsertContact,
   incrementUnreadCount,
   getContactByJid,
+  getUnresolvedChatJids,
   getContactByNumber,
   getGroupContacts,
   insertBareContactIfMissing,
@@ -84,10 +98,18 @@ import {
   connectionStatusChanged,
   typingReceived,
   presenceReceived,
+  presenceCleared,
   type XmppConnectionStatus,
 } from '../store/slices/chatSlice';
 import { jewelPicked } from '../store/slices/gameSlice';
-import { backfillMarkedComplete } from '../store/slices/rosterSlice';
+import {
+  backfillMarkedComplete,
+  rosterChangeQueued,
+  rosterChangeSent,
+  rosterFetched,
+  rosterItemsPushed,
+  type RosterChange,
+} from '../store/slices/rosterSlice';
 import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { MAX_JEWEL_CAPACITY, sumPickableJewels } from '../types/game';
 import { sortInChatOrder } from '../utils/messageSelection';
@@ -120,6 +142,11 @@ export function subscribeToAllRooms(listener: RoomListener): () => void {
   return () => {
     allRoomsListeners.delete(listener);
   };
+}
+
+/** Refreshes every list view of the Contact table (chat list, pickers) after a change not tied to one room, e.g. a phonebook sync. */
+export function notifyAllRooms(): void {
+  allRoomsListeners.forEach((listener) => listener());
 }
 
 export function notifyRoom(jid: string): void {
@@ -190,6 +217,9 @@ function registerStanzaHandlersForSession(myJid: string): void {
     onSubscriptionRequest: (fromJid) => {
       void handleIncomingSubscriptionRequest(fromJid);
     },
+    onRosterPush: (items) => {
+      store.dispatch(rosterItemsPushed(items));
+    },
   });
 }
 
@@ -216,7 +246,10 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
     // dropped meanwhile, and Strophe throws on a send over a closed socket.
     if (!isConnected()) return;
 
-    if (!existing) {
+    // A row alone isn't enough: a stranger who messaged us, or a contact
+    // since deleted from the phonebook, has one too. Nor is a phonebook
+    // contact we blocked: blocking cancels the subscription both ways.
+    if (existing?.IS_PHONEBOOK_CONTACT !== 1 || existing.IS_BLOCKED === 1) {
       roster.sendPresenceUnsubscribed(connection, fromJid);
       return;
     }
@@ -258,6 +291,44 @@ export function addToRosterAndSubscribe(jid: string, name?: string): void {
   if (!connection || !isConnected()) return;
   roster.sendRosterAdd(connection, jid, name);
   roster.sendPresenceSubscribe(connection, jid);
+}
+
+/**
+ * Roster changes the phonebook sync decided on: a number deleted from the
+ * phonebook is removed from the roster, which cancels the presence
+ * subscription both ways (they stop seeing our presence, we stop seeing
+ * theirs); a number added back is re-added and re-subscribed. Unlike
+ * addToRosterAndSubscribe, these are queued (persisted, rosterSlice) and sent
+ * now if connected, else on the next `connected`, because a missed removal
+ * would leave a deleted contact watching our online status indefinitely.
+ */
+export function queueRosterChanges(changes: { jid: string; change: RosterChange }[]): void {
+  if (changes.length === 0) return;
+  for (const change of changes) store.dispatch(rosterChangeQueued(change));
+  flushRosterChanges();
+}
+
+/** Sends every queued roster change; a no-op while disconnected. */
+export function flushRosterChanges(): void {
+  const pending = store.getState().roster.pendingChanges ?? {};
+  for (const [jid, change] of Object.entries(pending)) {
+    const connection = getConnection();
+    if (!connection || !isConnected()) return;
+    try {
+      if (change.op === 'remove') {
+        roster.sendRosterRemove(connection, jid);
+        store.dispatch(presenceCleared(jid));
+      } else {
+        roster.sendRosterAdd(connection, jid, change.name);
+        roster.sendPresenceSubscribe(connection, jid);
+      }
+      store.dispatch(rosterChangeSent({ jid, change }));
+    } catch (error) {
+      // Strophe throws on a send over a socket that just closed: keep it queued.
+      if (__DEV__) console.log('[chatService] flushRosterChanges failed:', error);
+      return;
+    }
+  }
 }
 
 /**
@@ -312,6 +383,36 @@ export async function resolveSenderIfBare(jid: string): Promise<void> {
   }
 }
 
+/**
+ * Fetches our roster's subscription states on each connect (pushes keep them
+ * current while connected). profilePicService shows a photo only for someone
+ * whose item is `to`/`both`. A failure keeps the last known states.
+ */
+async function syncRosterSubscriptions(): Promise<void> {
+  const connection = getConnection();
+  if (!connection || !isConnected()) return;
+  try {
+    store.dispatch(rosterFetched(await roster.fetchRoster(connection)));
+  } catch (error) {
+    if (__DEV__) console.log('[chatService] syncRosterSubscriptions failed:', error);
+  }
+}
+
+/**
+ * Retries every 1:1 sender whose lookup failed when their message arrived
+ * (getUnresolvedChatJids), on each connect. One at a time: a backlog is
+ * usually short, and it keeps a reconnect from firing a burst of requests.
+ */
+async function resolveUnresolvedSenders(): Promise<void> {
+  try {
+    for (const jid of await getUnresolvedChatJids()) {
+      await resolveUnknownSender(jid);
+    }
+  } catch (error) {
+    if (__DEV__) console.log('[chatService] resolveUnresolvedSenders failed:', error);
+  }
+}
+
 async function resolveUnknownSenderOnce(jid: string): Promise<void> {
   const userId = Number(Strophe.getNodeFromJid(jid));
   if (!Number.isFinite(userId)) return;
@@ -353,7 +454,7 @@ async function resolveUnknownSenderOnce(jid: string): Promise<void> {
       await mergePhonebookContactIntoJid(jid, phone);
       const merged = await getContactByJid(jid);
       if (merged?.PHONEBOOK_CONTACT_NAME) {
-        addToRosterAndSubscribe(jid, merged.PHONEBOOK_CONTACT_NAME);
+        if (merged.IS_BLOCKED !== 1) addToRosterAndSubscribe(jid, merged.PHONEBOOK_CONTACT_NAME);
       } else {
         // A stranger: keep their number so the unknown-sender prompt and
         // the chat list can show it, and "Add to contacts" can pre-fill it.
@@ -483,6 +584,10 @@ export function connect(jid: string, password: string): void {
           );
         }
         void backfillRosterSubscriptions();
+        void syncRosterSubscriptions();
+        void resolveUnresolvedSenders();
+        flushRosterChanges();
+        flushPendingReactions();
         // Send the read markers a chat opened while offline held back.
         const activeJid = store.getState().chat.activeConversationJid;
         if (activeJid) void markConversationRead(activeJid);
@@ -755,13 +860,21 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
   if (startMs === null || !myJid) return null;
 
   const archived: ArchivedMessage[] = [];
-  await fetchArchivedMessages(startMs, myJid, (message) => archived.push(message));
+  const archivedReactions: ArchivedReaction[] = [];
+  const onReaction = (reaction: ArchivedReaction) => archivedReactions.push(reaction);
+  await fetchArchivedMessages(startMs, myJid, (message) => archived.push(message), onReaction);
 
   const groups = await getGroupContacts();
   for (const group of groups) {
     if (!group.JID) continue;
     try {
-      await fetchArchivedRoomMessages(startMs, group.JID, myJid, (message) => archived.push(message));
+      await fetchArchivedRoomMessages(
+        startMs,
+        group.JID,
+        myJid,
+        (message) => archived.push(message),
+        onReaction,
+      );
     } catch (error) {
       if (__DEV__) console.log(`[history] room MAM query failed for ${group.JID}:`, error);
     }
@@ -770,6 +883,10 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
   const touchedRooms = new Set<string>();
   for (const message of archived) {
     if (await persistArchivedMessage(message, myJid)) touchedRooms.add(message.chatRoomJid);
+  }
+  // In archive order, so each reactor ends on their latest set.
+  for (const reaction of archivedReactions) {
+    if (await persistArchivedReaction(reaction, myJid)) touchedRooms.add(reaction.chatRoomJid);
   }
   touchedRooms.forEach((roomJid) => notifyRoom(roomJid));
   // Caught-up messages land in the open chat without passing through
@@ -781,6 +898,37 @@ async function downloadHistorySinceBackground(fromMs?: number): Promise<number |
     console.log(`[history] since ${startMs}: ${archived.length} archived message(s) found`);
   }
   return startMs;
+}
+
+/**
+ * Applies one archived reaction (see reactions.ts). Our own are skipped: they
+ * were stored when we made them, and replaying an older one from the overlap
+ * window would undo a newer change still waiting in the outbox.
+ */
+async function persistArchivedReaction(
+  reaction: ArchivedReaction,
+  myJid: string,
+): Promise<boolean> {
+  if (reaction.reactorJid.toLowerCase() === myJid.toLowerCase()) return false;
+  if (!reaction.isGroupMsg && (await isBlockedJid(reaction.chatRoomJid))) return false;
+  const targetCreatorJid = await resolveReactionTargetCreator({
+    chatRoomJid: reaction.chatRoomJid,
+    isGroupMsg: reaction.isGroupMsg,
+    myJid,
+    payload: reaction.reaction,
+  });
+  if (!targetCreatorJid) return false;
+  await replaceReactorReactions({
+    chatRoomJid: reaction.chatRoomJid,
+    senderMsgId: reaction.reaction.targetId,
+    targetCreatorJid,
+    isGroupMsg: reaction.isGroupMsg,
+    reactorJid: reaction.reactorJid,
+    reactorName: null,
+    emojis: reaction.reaction.emojis,
+    reactedTime: reaction.timestampMs,
+  });
+  return true;
 }
 
 /**
@@ -829,7 +977,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     void resolveSenderIfBare(message.chatRoomJid);
   }
 
-  const jewel = isOwnSentMessage ? null : takeJewel();
+  // A Jewel AI answer in a group carries no jewel (see chatserver/jewelAi.ts).
+  const jewel = isOwnSentMessage || message.aiModel ? null : takeJewel();
   // Same resolution as live receive. The archive returns a room's (and the
   // 1:1 archive's) messages oldest first and they're stored in that order, so
   // a parent sent in the same gap is already stored when its reply comes.
@@ -870,6 +1019,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_DURATION_MS: message.mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: message.aiModel ?? null,
+    AI_DOCUMENT: message.aiDocument ?? null,
   });
 
   if (!isOwnSentMessage) await incrementUnreadCount(message.chatRoomJid);
@@ -894,6 +1045,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     msgText: message.msgText,
     msgType: message.msgType,
     createdTime: message.timestampMs,
+    aiModel: message.aiModel,
   });
   return true;
 }
@@ -1129,6 +1281,10 @@ export async function markConversationRead(chatRoomJid: string): Promise<void> {
  * persists IS_JEWEL_PICKED so it never resurfaces, even across reloads.
  * Re-checks the MAX_JEWEL_CAPACITY cap defensively — the UI (useCanPickJewel)
  * already gates the press, this is just a race-safety backstop.
+ * A jewel received before the server's 2026-12-24 jewel-code audience change carries
+ * a code it now refuses; it is still queued here, and the server refuses the batch it
+ * is flushed in. flushPickedJewels then drops that whole batch, so that jewel (and
+ * any picks sent with it) are lost; later batches are unaffected.
  */
 export async function pickJewel(message: ChatMessage): Promise<void> {
   if (!message.JEWEL_TYPE || !message.JEWEL_CODE || !message.CHAT_ROOM_JID) return;
@@ -1147,6 +1303,43 @@ export async function pickJewel(message: ChatMessage): Promise<void> {
  */
 export function forwardMessage(message: ChatMessage, targetJids: string[]): Promise<void> {
   return forwardMessages([message], targetJids);
+}
+
+/** A text to forward that has no chat message behind it: a question or an
+ * answer from a Jewel AI chat. `aiModel` marks an answer, which then draws
+ * rich in the chat it goes to. */
+export interface ForwardTextItem {
+  text: string;
+  aiModel: string | null;
+  /** A Jewel AI document sent as its card (AiDocument JSON); `text` is then its "📄 title" line. */
+  aiDocument?: string | null;
+}
+
+/**
+ * Sends each item to each target room as a new forwarded text message, in
+ * the order given (syncService sends its queue serially). A chat message
+ * goes through forwardMessages instead.
+ */
+export async function forwardTexts(items: ForwardTextItem[], targetJids: string[]): Promise<void> {
+  const myJid = store.getState().auth.jid;
+  const toSend = items.filter((i) => i.text.trim());
+  if (!myJid || toSend.length === 0) return;
+  for (const targetJid of targetJids) {
+    const targetContact = await getContactByJid(targetJid);
+    for (const item of toSend) {
+      await sendTextMessage({
+        chatRoomJid: targetJid,
+        isGroupMsg: targetContact?.IS_GROUP === 1,
+        text: item.text,
+        senderJid: myJid,
+        senderName: null,
+        aiModel: item.aiModel,
+        aiDocument: item.aiDocument ?? null,
+        // A document is sent as a card, not marked forwarded.
+        isForward: !item.aiDocument,
+      });
+    }
+  }
 }
 
 /**
@@ -1201,6 +1394,10 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
         MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
         MEDIA_MIME: message.MEDIA_MIME,
+        // A Jewel AI answer stays one when forwarded again, so it keeps
+        // drawing rich (the stanza carries <jewelai/>).
+        AI_MODEL: message.AI_MODEL ?? null,
+        AI_DOCUMENT: message.AI_DOCUMENT ?? null,
       });
       enqueueOutgoingMessage(forwarded);
       last = { message, createdTime: now };
@@ -1211,6 +1408,7 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         msgText: last.message.MSG_TEXT,
         msgType: last.message.MSG_TYPE,
         createdTime: last.createdTime,
+        aiModel: last.message.AI_MODEL,
       });
     }
     notifyRoom(targetJid);
@@ -1240,6 +1438,7 @@ export async function setConversationPinned(jid: string, pinned: boolean): Promi
 export async function deleteConversation(jid: string): Promise<void> {
   const contact = await getContactByJid(jid);
   await deleteAllMessagesInRoom(jid);
+  await deleteReactionsInRoom(jid);
   if (contact?.IS_GROUP === 1 && contact.IS_GROUP_LEFT === 1) {
     await deleteContact(jid);
   } else {
@@ -1276,6 +1475,7 @@ export async function setMessagesStarred(messages: ChatMessage[], starred: boole
  */
 export async function deleteMessageForMe(message: ChatMessage): Promise<void> {
   await deleteMessage(message._ID);
+  await deleteReactionsForMessages(reactionTargetsOf([message]));
   if (message.CHAT_ROOM_JID) {
     await recomputeLastMessagePreview(message.CHAT_ROOM_JID);
     notifyRoom(message.CHAT_ROOM_JID);
@@ -1291,9 +1491,86 @@ export async function deleteMessageForMe(message: ChatMessage): Promise<void> {
 export async function deleteMessagesForMe(messages: ChatMessage[]): Promise<void> {
   if (messages.length === 0) return;
   await deleteMessages(messages.map((m) => m._ID));
+  await deleteReactionsForMessages(reactionTargetsOf(messages));
   for (const jid of roomsOf(messages)) {
     await recomputeLastMessagePreview(jid);
     notifyRoom(jid);
+  }
+}
+
+function reactionTargetsOf(messages: ChatMessage[]): ReactionTarget[] {
+  return messages.flatMap((m) =>
+    m.CHAT_ROOM_JID && m.SENDER_MSG_ID && m.CREATOR_JID
+      ? [
+          {
+            chatRoomJid: m.CHAT_ROOM_JID,
+            senderMsgId: m.SENDER_MSG_ID,
+            targetCreatorJid: m.CREATOR_JID,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Sets our reaction on a message: one emoji, or none (`null`). Like most
+ * chat apps, a person has at most one reaction per message here, so picking
+ * another replaces it (the wire format allows a set; we receive sets fine).
+ * Stored at once, then sent now or, offline, on the next `connected`
+ * (reactionsSlice outbox). Reactions are only ever sent, never retried per
+ * stanza: the latest set per message is what goes out.
+ */
+export async function setMessageReaction(
+  message: ChatMessage,
+  emoji: string | null,
+): Promise<void> {
+  const myJid = store.getState().auth.jid;
+  const chatRoomJid = message.CHAT_ROOM_JID;
+  const targetId = message.SENDER_MSG_ID;
+  const creator = message.CREATOR_JID;
+  if (!myJid || !chatRoomJid || !targetId || !creator) return;
+  const isGroupMsg = message.IS_GROUP_MSG === 1;
+  const emojis = emoji ? [emoji] : [];
+
+  await replaceReactorReactions({
+    chatRoomJid,
+    senderMsgId: targetId,
+    targetCreatorJid: creator,
+    isGroupMsg,
+    reactorJid: myJid,
+    reactorName: null,
+    emojis,
+    reactedTime: Date.now(),
+  });
+  notifyRoom(chatRoomJid);
+
+  store.dispatch(reactionQueued({ chatRoomJid, isGroupMsg, targetId, creator, emojis }));
+  flushPendingReactions();
+}
+
+/** Sends every queued reaction change; a no-op while disconnected. */
+export function flushPendingReactions(): void {
+  const pending = Object.values(store.getState().reactions.pending);
+  for (const reaction of pending) {
+    const connection = getConnection();
+    if (!connection || !isConnected()) return;
+    try {
+      connection.send(
+        buildReactionStanza({
+          to: reaction.chatRoomJid,
+          isGroupMsg: reaction.isGroupMsg,
+          stanzaId: newReactionStanzaId(),
+          targetId: reaction.targetId,
+          creator: reaction.creator,
+          emojis: reaction.emojis,
+        }).tree(),
+      );
+      store.dispatch(reactionSent(reaction));
+    } catch (error) {
+      // Strophe throws on a send over a socket that just closed: keep it queued.
+      if (__DEV__) console.log('[chatService] flushPendingReactions failed:', error);
+      return;
+    }
   }
 }
 
@@ -1310,6 +1587,15 @@ export interface SendTextMessageParams {
   senderJid: string;
   senderName: string | null;
   replyParent?: number | null;
+  /**
+   * A Jewel AI answer sent to a 1:1 or group chat (services/aiService.askInChat): the
+   * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
+   */
+  aiModel?: string | null;
+  /** A Jewel AI document sent into the chat (AiDocument JSON): the stanza carries `<aidoc/>`. */
+  aiDocument?: string | null;
+  /** Shown with the "Forwarded" label (forwardText). */
+  isForward?: boolean;
 }
 
 /**
@@ -1338,18 +1624,21 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     MEDIA_CLOUD_THUMBNAIL: null,
     IS_REPLY: params.replyParent ? 1 : 0,
     REPLY_PARENT: params.replyParent ?? null,
-    IS_FORWARD: 0,
+    IS_FORWARD: params.isForward ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,
     MEDIA_DURATION_MS: null,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: params.aiModel ?? null,
+    AI_DOCUMENT: params.aiDocument ?? null,
   });
 
   await updateLastMessagePreview(params.chatRoomJid, {
     msgText: params.text,
     msgType: 0,
     createdTime: now,
+    aiModel: params.aiModel,
   });
   notifyRoom(params.chatRoomJid);
 
