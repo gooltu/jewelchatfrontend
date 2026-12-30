@@ -11,18 +11,32 @@ appId: net.jewelchat.app
     id: "chat-list.new-message"
 - waitForAnimationToEnd:
     timeout: 3000
+# The contacts disclosure, usually not up (`notVisible` first: see "Fast
+# checks" in e2e/README.md).
+- evalScript: ${output.disclosureUp = true}
 - runFlow:
     when:
-      visible: "Find friends on Jewel Chat"
+      notVisible: "Find friends on Jewel Chat"
+    commands:
+      - evalScript: ${output.disclosureUp = false}
+- runFlow:
+    when:
+      true: ${output.disclosureUp}
     commands:
       - tapOn: "Continue"
 - runFlow: ../subflows/allow-contacts.yaml
 # allow-contacts may have restarted the app (iOS kills it when contacts
 # access is granted): if Select Contact isn't showing, open it again.
+- evalScript: ${output.contactsListUp = false}
 - runFlow:
     when:
-      notVisible:
+      visible:
         id: "select-contact.list"
+    commands:
+      - evalScript: ${output.contactsListUp = true}
+- runFlow:
+    when:
+      true: ${!output.contactsListUp}
     commands:
       - runFlow: ../subflows/to-chat-list.yaml
       - tapOn:

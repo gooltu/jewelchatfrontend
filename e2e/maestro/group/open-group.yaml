@@ -8,11 +8,20 @@ appId: net.jewelchat.app
 - runFlow: ../subflows/dismiss-logbox.yaml
 # The row can be below the fold (newer rooms above it), so look further down
 # the list each round too.
-- repeat:
-    while:
-      notVisible:
+# (A `notVisible` loop condition waits 7 s when the row is already there,
+# the usual case: check `visible` once and keep a flag. See "Fast checks" in
+# e2e/README.md.)
+- evalScript: ${output.groupRowShown = false}
+- runFlow:
+    when:
+      visible:
         id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
         text: "(?i).*${GROUP}.*"
+    commands:
+      - evalScript: ${output.groupRowShown = true}
+- repeat:
+    while:
+      true: ${!output.groupRowShown}
     times: 5
     commands:
       - extendedWaitUntil:
@@ -45,6 +54,13 @@ appId: net.jewelchat.app
             - swipe: { direction: DOWN, duration: 300 }
             - swipe: { direction: DOWN, duration: 300 }
             - swipe: { direction: DOWN, duration: 300 }
+      - runFlow:
+          when:
+            visible:
+              id: "chat-list\\.row\\.[^.]+(\\.pressable)?"
+              text: "(?i).*${GROUP}.*"
+          commands:
+            - evalScript: ${output.groupRowShown = true}
 # Last resort, both ways: a long list can still hide it above or below
 # (a repeat round can also end on a row that only flashed past mid-swipe).
 - scrollUntilVisible:

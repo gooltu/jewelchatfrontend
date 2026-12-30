@@ -2,21 +2,38 @@
 #  - the full-screen log inspector ("Log 1 of N", after a console.error), and
 #  - the "Open debugger to view warnings." toast, which sits over the composer.
 # A release build has neither; see e2e/README.md.
+#
+# Speed: Maestro looks for an element that isn't there for up to 7 s after the
+# last tap/launch (its optional-lookup timeout), so a plain `when: visible:` on
+# a missing LogBox cost ~7 s in every step. A `notVisible` check of something
+# that isn't there answers at once: check that first, and only look closer
+# when some LogBox text is up. See "Fast checks" in e2e/README.md.
 appId: net.jewelchat.app
 ---
-- repeat:
-    while:
-      visible:
-        text: "Log \\d+ of \\d+"
-    times: 10
-    commands:
-      - tapOn:
-          text: "Dismiss"
+- evalScript: ${output.logboxUp = true}
 - runFlow:
     when:
-      visible:
-        text: "Open debugger to view warnings."
+      notVisible:
+        text: "Log \\d+ of \\d+|Open debugger to view warnings\\."
     commands:
-      # The toast's ✕ has no element of its own; it's at the toast's right end.
-      - tapOn:
-          point: "92%,92%"
+      - evalScript: ${output.logboxUp = false}
+- runFlow:
+    when:
+      true: ${output.logboxUp}
+    commands:
+      - repeat:
+          while:
+            visible:
+              text: "Log \\d+ of \\d+"
+          times: 10
+          commands:
+            - tapOn:
+                text: "Dismiss"
+      - runFlow:
+          when:
+            visible:
+              text: "Open debugger to view warnings."
+          commands:
+            # The toast's ✕ has no element of its own; it's at the toast's right end.
+            - tapOn:
+                point: "92%,92%"

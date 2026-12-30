@@ -52,10 +52,80 @@ require_devices() { # require_devices emu ios pixel samsung
   for who in "$@"; do
     [[ "$who" == ios ]] || adb -s "$(dev_of "$who")" reverse tcp:8081 tcp:8081 >/dev/null
   done
+  [[ " $* " == *" emu "* ]] && warn_software_gpu "$(dev_of emu)"
+  [[ " $* " == *" ios "* ]] && ios_plain_keyboard "$(dev_of ios)"
+  return 0
+}
+
+# The simulator's keyboard with autocorrect, predictions and smart punctuation
+# off. With them on, the first tap after typing went to the keyboard (it
+# committed a correction) instead of the send button, and could drop a
+# trailing "." from the message (X02). SpringBoard restarts, which also
+# relaunches the app, only when a setting actually changed (first run).
+ios_plain_keyboard() { # ios_plain_keyboard <simulator udid>
+  local udid="$1" k changed=""
+  for k in KeyboardAutocorrection KeyboardPrediction KeyboardAutocapitalization KeyboardCheckSpelling \
+           KeyboardShowPredictionBar KeyboardInlinePrediction SmartQuotesEnabled SmartDashesEnabled KeyboardPeriodShortcut; do
+    if [[ "$(xcrun simctl spawn "$udid" defaults read com.apple.Preferences "$k" 2>/dev/null </dev/null)" != 0 ]]; then
+      xcrun simctl spawn "$udid" defaults write com.apple.Preferences "$k" -bool NO </dev/null; changed=1
+    fi
+  done
+  if [[ -n "$changed" ]]; then
+    echo "▸ $udid: keyboard autocorrect/predictions turned off (restarting SpringBoard)"
+    xcrun simctl spawn "$udid" launchctl stop com.apple.SpringBoard </dev/null 2>/dev/null || true
+    sleep 8
+  fi
+}
+
+# An emulator started without a host GPU renders with SwiftShader (software).
+# The app then draws an animated GIF at ~4 fps, and every Maestro command on a
+# screen with one waits 10–30 s for the view hierarchy (X14 timed out on it).
+warn_software_gpu() { # warn_software_gpu <emulator serial>
+  if adb -s "$1" shell dumpsys SurfaceFlinger 2>/dev/null </dev/null | grep -q 'GLES:.*SwiftShader'; then
+    echo "⚠ $1 renders with SwiftShader (software GPU): GIF screens will be very slow and may time out."
+    echo "  Restart it with the host GPU: emulator -avd <name> -no-boot-anim -gpu host (see e2e/README.md)."
+  fi
 }
 
 dev_of() { case "$1" in emu) echo "$DEV_EMU";; ios) echo "$DEV_IOS";; pixel) echo "$DEV_PIXEL";; samsung) echo "$DEV_SAMSUNG";; esac; }
 phone_of() { case "$1" in emu) echo "$PHONE_EMU";; ios) echo "$PHONE_IOS";; pixel) echo "$PHONE_PIXEL";; samsung) echo "$PHONE_SAMSUNG";; esac; }
+
+# ---- running a flow ---------------------------------------------------------
+# maestro_run <device id> <output dir> <log file> <flow.yaml> [-e K=V ...]
+# Runs one flow in a Maestro session that stays open for the whole script
+# (e2e/scripts/maestro-session.mjs around `maestro mcp`): a fresh
+# `maestro test` per flow spent 13–30 s (emulator) / 9–21 s (simulator)
+# reconnecting before every flow. Started on first use, one per script (its
+# `$$`), and it exits with the script. Screenshots go to <output dir>; on a
+# failure also failure.jpg and failure-hierarchy.txt.
+# E2E_MAESTRO=cli runs `maestro test` per flow instead (Maestro's full
+# per-command log in <output dir>, for debugging one flow).
+MAESTRO_SESSION_PORT_FILE=""
+maestro_session_start() {
+  local dir="${OUT:-${E2E_OUT:-e2e/.out}}/.maestro-session"
+  mkdir -p "$dir"
+  MAESTRO_SESSION_PORT_FILE="$dir/port.$$"
+  rm -f "$MAESTRO_SESSION_PORT_FILE"
+  node e2e/scripts/maestro-session.mjs serve --port-file "$MAESTRO_SESSION_PORT_FILE" \
+    --workdir "$dir/work.$$" --parent $$ >"$dir/session.$$.log" 2>&1 </dev/null &
+  local _
+  for _ in $(seq 1 50); do [[ -s "$MAESTRO_SESSION_PORT_FILE" ]] && return 0; sleep 0.2; done
+  echo "maestro-session didn't start — see $dir/session.$$.log"; exit 1
+}
+maestro_run() {
+  local dev="$1" out="$2" log="$3" flow="$4"; shift 4
+  # Every flow learns its device and the script's bot server, so
+  # subflows/paste-text.yaml can have the bot put text on this device's
+  # clipboard (a flow's own -e BOT_URL, passed after these, wins).
+  set -- -e DEVICE_ID="$dev" ${PORT:+-e BOT_URL="http://127.0.0.1:$PORT"} "$@"
+  if [[ "${E2E_MAESTRO:-session}" == cli ]]; then
+    maestro --device "$dev" test --no-reinstall-driver "$@" --test-output-dir "$out" "$flow" >"$log" 2>&1 </dev/null
+    return
+  fi
+  [[ -n "$MAESTRO_SESSION_PORT_FILE" && -s "$MAESTRO_SESSION_PORT_FILE" ]] || maestro_session_start
+  node e2e/scripts/maestro-session.mjs run --port-file "$MAESTRO_SESSION_PORT_FILE" \
+    --device "$dev" --out "$out" "$@" "$flow" >"$log" 2>&1 </dev/null
+}
 
 STEP=0
 step() { # step <device> <flow> [KEY=VALUE ...]
@@ -67,7 +137,10 @@ step() { # step <device> <flow> [KEY=VALUE ...]
   STEP=$((STEP + 1))
   local label; label=$(printf '%02d-%s-%s' "$STEP" "$who" "$flow")
   echo "▸ [$who] $flow $*"
-  if ! maestro --device "$dev" test ${args[@]+"${args[@]}"} --test-output-dir "$OUT/$label" "$FLOWS/$flow.yaml" >"$OUT/$label.log" 2>&1 </dev/null; then
+  local t0=$SECONDS
+  if maestro_run "$dev" "$OUT/$label" "$OUT/$label.log" "$FLOWS/$flow.yaml" ${args[@]+"${args[@]}"}; then
+    echo "  ($((SECONDS - t0))s)"
+  else
     echo "✗ step $label failed — see $OUT/$label.log and $OUT/$label/"; tail -20 "$OUT/$label.log"
     case_fail "$label" "$OUT/$label.log" "$OUT/$label"
     exit 1
@@ -87,9 +160,15 @@ case_end() {
   _record "$CASE_ID" --status passed --duration $(( ($(date +%s) - CASE_START) * 1000 ))
   DONE_CASES="$DONE_CASES$CASE_ID "; echo "  ✓ $CASE_ID"; CASE_ID=""
 }
+# The screen a failed flow ended on (maestro-session's failure.jpg), else the
+# flow's last screenshot.
+last_shot() { # last_shot <maestro output dir>
+  [[ -n "$1" && -f "$1/failure.jpg" ]] && { echo "$1/failure.jpg"; return; }
+  [[ -n "$1" ]] && find "$1" -name '*.png' 2>/dev/null </dev/null | sort | tail -1
+}
 case_fail() { # case_fail <step label> <log> <maestro output dir>
   [[ -n "$CASE_ID" ]] || return 0
-  local shot; shot=$(find "$3" -name '*.png' 2>/dev/null | sort | tail -1)
+  local shot; shot=$(last_shot "$3")
   _record "$CASE_ID" --status failed --duration $(( ($(date +%s) - CASE_START) * 1000 )) \
     --log "$2" ${shot:+--shot "$shot"} --note "step $1 failed"
   DONE_CASES="$DONE_CASES$CASE_ID "
