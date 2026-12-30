@@ -36,7 +36,7 @@ interface GiftBase {
 }
 
 export type AiModality = 'text' | 'image' | 'video' | 'audio';
-export type AiAmountUnit = 'answers' | 'images' | 'videos' | 'minutes';
+export type AiAmountUnit = 'answers' | 'images' | 'videos' | 'minutes' | 'songs';
 
 export interface AiCreditReward {
   modelId: string;

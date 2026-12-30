@@ -45,8 +45,9 @@ function parseAiReward(r: Record<string, unknown>): AiCreditReward | null {
     modality,
     license: r.license === 'closed' ? 'closed' : 'open',
     amount: r.amount,
-    // The unit always follows the modality (CLAUDE.md "Wording for AI amounts").
-    unit: AI_UNITS[modality],
+    // The unit follows the modality (CLAUDE.md "Wording for AI amounts"); the
+    // server's text is only trusted to pick songs (music) over minutes (speech).
+    unit: modality === 'audio' && r.unit === 'songs' ? 'songs' : AI_UNITS[modality],
     unitDetail: optStr(r.unitDetail),
     logoUrl: optStr(r.logoUrl),
     monogram: str(r.monogram) ? r.monogram : r.name.slice(0, 1),

@@ -23,6 +23,7 @@ import * as gameService from '@services/gameService';
 import { withLoading } from '@services/loadingService';
 import {
   formatGiftAmount,
+  giftAboutTitle,
   giftLevel,
   giftReadiness,
   licenseTag,
@@ -143,6 +144,15 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
           ) : null}
         </View>
 
+        {gift.kind === 'ai_credit' && gift.about ? (
+          <>
+            <Text style={styles.sectionTitle}>{giftAboutTitle(gift)}</Text>
+            <Text testID="gift-detail.about" style={[styles.infoText, styles.block]}>
+              {gift.about}
+            </Text>
+          </>
+        ) : null}
+
         <Text style={styles.sectionTitle}>Available</Text>
         <Text testID="gift-detail.quantity" style={[styles.infoText, styles.block]}>
           {stockDetail(gift)}
@@ -166,10 +176,12 @@ export function GiftDetailScreen({ route, navigation }: RootScreenProps<'GiftDet
           </>
         ) : null}
 
-        {gift.about ? (
+        {gift.kind !== 'ai_credit' && gift.about ? (
           <>
-            <Text style={styles.sectionTitle}>About</Text>
-            <Text style={[styles.infoText, styles.block]}>{gift.about}</Text>
+            <Text style={styles.sectionTitle}>{giftAboutTitle(gift)}</Text>
+            <Text testID="gift-detail.about" style={[styles.infoText, styles.block]}>
+              {gift.about}
+            </Text>
           </>
         ) : null}
 
