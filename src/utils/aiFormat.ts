@@ -64,6 +64,8 @@ export function describeLedgerEntry(entry: AiLedgerEntry): string {
       switch (entry.purpose) {
         case 'group_ask':
           return 'Answer in a group';
+        case 'direct_ask':
+          return 'Answer in a chat';
         case 'private_ask':
           return 'Asked about a message';
         case 'catch_up':

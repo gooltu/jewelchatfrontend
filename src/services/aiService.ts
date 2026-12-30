@@ -38,6 +38,7 @@ import type {
   AiModel,
   AiModelBalance,
   AiModelChoice,
+  AiHoldPurpose,
   AiTurn,
   AiThread,
   AiMessage,
@@ -763,6 +764,25 @@ export function stripJewelAiMention(text: string): string {
  * (DELETE when the server never took the answer; otherwise the server gives
  * it back itself).
  */
+/**
+ * POST /ai/holds for a chat ask. A server from before `direct_ask` refuses it
+ * with a 400; the 1:1 ask then holds (and answers) as `group_ask`, which those
+ * servers accept. Returns the hold and the purpose it was taken for.
+ */
+async function holdForChat(requestId: string, choice: AiModelChoice, purpose: AiHoldPurpose) {
+  try {
+    return { hold: await createAiHold(requestId, choice, purpose), purpose };
+  } catch (err) {
+    const oldServer =
+      purpose === 'direct_ask' &&
+      err instanceof AiRequestError &&
+      err.status === 400 &&
+      (err.code === 'bad_purpose' || err.code === 'bad_input');
+    if (!oldServer) throw err;
+    return { hold: await createAiHold(requestId, choice, 'group_ask'), purpose: 'group_ask' as const };
+  }
+}
+
 export async function askInChat(args: {
   chatRoomJid: string;
   isGroup: boolean;
@@ -783,11 +803,14 @@ export async function askInChat(args: {
   );
   if (!requestId) return { ok: false, failure: { kind: 'in_flight' } };
 
+  let purpose: AiHoldPurpose = args.isGroup ? 'group_ask' : 'direct_ask';
   let holdId: string | null = null;
   let serverTookIt = false;
   try {
     try {
-      const hold = await createAiHold(requestId, choice);
+      const held = await holdForChat(requestId, choice, purpose);
+      const hold = held.hold;
+      purpose = held.purpose;
       holdId = hold.holdId;
       store.dispatch(aiAnswerPhase({ requestId, phase: 'streaming', holdId: hold.holdId, model: hold.model }));
     } catch (err) {
@@ -800,8 +823,7 @@ export async function askInChat(args: {
     const { started, result } = await runStream(requestId, {
       requestId: newRequestId(),
       model: choice,
-      // The server's one held-answer purpose; it covers 1:1 chats too.
-      purpose: 'group_ask',
+      purpose,
       holdId,
       question,
       context: { messages: context },

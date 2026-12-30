@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 import { gameserverClient } from './client';
-import type { AiHold, AiLedgerEntry, AiModel, AiModelBalance, AiModelChoice, AiWallet } from '../types/ai';
+import type { AiHold, AiHoldPurpose, AiLedgerEntry, AiModel, AiModelBalance, AiModelChoice, AiWallet } from '../types/ai';
 
 /**
  * Jewel AI REST calls (ServerProjextX `routes/ai.js`, CLAUDE.md "Jewel AI").
@@ -88,11 +88,13 @@ export async function getAiWalletHistory(before?: number): Promise<AiHistoryPage
   return { entries: Array.isArray(data.entries) ? data.entries : [], hasMore: data.hasMore === true };
 }
 
-/** POST /ai/holds: holds 1 answer for a group ask (5 minutes). 402 `no_balance` when there's none. */
-export async function createAiHold(requestId: string, model: AiModelChoice): Promise<AiHold> {
-  return call(() =>
-    gameserverClient.post<AiHold>('/ai/holds', { requestId, purpose: 'group_ask', model }),
-  );
+/** POST /ai/holds: holds 1 answer for a group or 1:1 ask (5 minutes). 402 `no_balance` when there's none. */
+export async function createAiHold(
+  requestId: string,
+  model: AiModelChoice,
+  purpose: AiHoldPurpose,
+): Promise<AiHold> {
+  return call(() => gameserverClient.post<AiHold>('/ai/holds', { requestId, purpose, model }));
 }
 
 /** DELETE /ai/holds/:id: the asker backed out; the answer goes back. Returns the new balances. */
