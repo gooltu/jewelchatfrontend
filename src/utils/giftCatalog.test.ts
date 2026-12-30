@@ -4,6 +4,7 @@ import {
   digitalGifts,
   formatAiAmount,
   formatGiftAmount,
+  giftAboutTitle,
   giftLevel,
   giftReadiness,
   newRedeemRequestId,
@@ -91,11 +92,13 @@ describe('formatAiAmount', () => {
   it('is singular for 1, and can name the model', () => {
     expect(formatAiAmount(1, 'answers')).toBe('1 answer');
     expect(formatAiAmount(1, 'minutes', 'of voice')).toBe('1 minute of voice');
+    expect(formatAiAmount(1, 'songs')).toBe('1 song');
+    expect(formatAiAmount(2, 'songs', undefined, 'Lyria 4')).toBe('2 Lyria 4 songs');
     expect(formatAiAmount(1000, 'answers', undefined, 'Llama')).toBe('1,000 Llama answers');
   });
 
   it('never says replies, credits, clips or min', () => {
-    const units = ['answers', 'images', 'videos', 'minutes'] as const;
+    const units = ['answers', 'images', 'videos', 'minutes', 'songs'] as const;
     for (const unit of units) {
       for (const n of [1, 2, 100]) {
         expect(formatAiAmount(n, unit)).not.toMatch(/repl|credit|clip|\bmin\b/i);
@@ -105,6 +108,13 @@ describe('formatAiAmount', () => {
 });
 
 describe('gift labels', () => {
+  it('heads an AI gift\'s About text "What it can do", other gifts "About"', () => {
+    expect(giftAboutTitle(ai(1))).toBe('What it can do');
+    expect(giftAboutTitle(card(2))).toBe('About');
+    expect(giftAboutTitle(pack(3, 'coin'))).toBe('About');
+  });
+
+
   it('formats each kind', () => {
     expect(formatGiftAmount(ai(1))).toBe('100 answers');
     expect(formatGiftAmount(pack(2, 'diamond', 1))).toBe('1 diamond');

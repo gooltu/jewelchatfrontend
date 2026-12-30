@@ -19,14 +19,15 @@ const SINGULAR: Record<AiAmountUnit, string> = {
   images: 'image',
   videos: 'video',
   minutes: 'minute',
+  songs: 'song',
 };
 
 const numberFormat = new Intl.NumberFormat('en-IN');
 
 /**
  * The one place an AI amount becomes text: "100 answers", "1 answer",
- * "20 images", "3 videos", "30 minutes of speech to text". The unit always
- * follows the modality and is never "credits", "replies", "clips" or "min".
+ * "20 images", "3 videos", "30 minutes of speech to text", "1 song". The unit
+ * follows the modality (audio is minutes of speech, or songs for music) and is never "credits", "replies", "clips" or "min".
  * `modelName` goes between the number and the unit: "1,000 Llama answers".
  */
 export function formatAiAmount(
@@ -76,6 +77,15 @@ export function stockDetail(gift: Gift): string {
   const left = gift.quantityLeft;
   if (left === null || left <= 0 || gift.totalQuantity === null) return stockLabel(gift);
   return `${numberFormat.format(left)} of ${numberFormat.format(gift.totalQuantity)} left`;
+}
+
+/**
+ * The heading of a gift's About text on its details page. An AI gift's text
+ * says what its model can do, so it gets its own heading and sits right under
+ * "You win"; other gifts keep "About" at the bottom.
+ */
+export function giftAboutTitle(gift: Gift): string {
+  return gift.kind === 'ai_credit' ? 'What it can do' : 'About';
 }
 
 /** What a gift gives, as a card or "You win" line: "100 answers", "50 diamonds", "Hanuman's Leap". */

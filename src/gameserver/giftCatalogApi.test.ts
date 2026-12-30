@@ -65,6 +65,13 @@ describe('parseGift', () => {
     expect(audio?.kind === 'ai_credit' && audio.reward.unit).toBe('minutes');
   });
 
+  it('counts a music gift in songs, and songs only for audio', () => {
+    const song = parseGift({ ...row, reward: { ...row.reward, modality: 'audio', unit: 'songs' } });
+    expect(song?.kind === 'ai_credit' && song.reward.unit).toBe('songs');
+    const text = parseGift({ ...row, reward: { ...row.reward, modality: 'text', unit: 'songs' } });
+    expect(text?.kind === 'ai_credit' && text.reward.unit).toBe('answers');
+  });
+
   it('parses story cards with progress and currency packs', () => {
     const card = parseGift({
       ...row,
