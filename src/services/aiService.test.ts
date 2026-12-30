@@ -253,9 +253,9 @@ describe('retryAnswer', () => {
   });
 });
 
-describe('askInGroup', () => {
+describe('askInChat', () => {
   const ROOM = 'r1@muclight.jewelchat.net';
-  const ASK = { chatRoomJid: ROOM, text: '@Jewel AI plan the picnic', senderJid: '7@jewelchat.net', senderName: null };
+  const ASK = { chatRoomJid: ROOM, isGroup: true, text: '@Jewel AI plan the picnic', senderJid: '7@jewelchat.net', senderName: null };
 
   beforeEach(() => {
     (getMessagesPage as jest.Mock).mockResolvedValue({
@@ -270,7 +270,7 @@ describe('askInGroup', () => {
     (createAiHold as jest.Mock).mockResolvedValue({ holdId: 'h1', model: 'llama' });
     streams([META, { type: 'delta', t: 'Sunday at 11' }, DONE]);
 
-    await expect(aiService.askInGroup(ASK)).resolves.toMatchObject({ ok: true });
+    await expect(aiService.askInChat(ASK)).resolves.toMatchObject({ ok: true });
 
     expect(createAiHold).toHaveBeenCalledWith(expect.stringMatching(/^[A-Za-z0-9]{24}$/), 'auto');
     expect(stream.mock.calls[0][0]).toMatchObject({
@@ -288,9 +288,30 @@ describe('askInGroup', () => {
     expect(cancelAiHold).not.toHaveBeenCalled();
   });
 
+  it('in a 1:1 chat, sends the question and the marked answer to the other person', async () => {
+    const PEER = '8@jewelchat.net';
+    (createAiHold as jest.Mock).mockResolvedValue({ holdId: 'h5', model: 'llama' });
+    streams([META, { type: 'delta', t: 'Sunday at 11' }, DONE]);
+
+    await expect(
+      aiService.askInChat({ ...ASK, chatRoomJid: PEER, isGroup: false, peerName: 'Ravi' }),
+    ).resolves.toMatchObject({ ok: true });
+
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      purpose: 'group_ask',
+      holdId: 'h5',
+      context: { messages: [{ sender: 'You', text: 'Hi all' }, { sender: 'Ravi', text: 'Sunday?' }] },
+    });
+    const sends = (sendTextMessage as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(sends).toEqual([
+      expect.objectContaining({ chatRoomJid: PEER, isGroupMsg: false, text: '@Jewel AI plan the picnic' }),
+      expect.objectContaining({ chatRoomJid: PEER, isGroupMsg: false, text: 'Sunday at 11', aiModel: 'llama' }),
+    ]);
+  });
+
   it('sends nothing when the hold is refused for no answers', async () => {
     (createAiHold as jest.Mock).mockRejectedValue(new AiRequestError(402, 'no_balance', 'none', { model: 'auto', smartModels: [] }));
-    const result = await aiService.askInGroup(ASK);
+    const result = await aiService.askInChat(ASK);
     expect(aiService.failureOf(result)).toMatchObject({ kind: 'no_balance' });
     expect(stream).not.toHaveBeenCalled();
     expect(sendTextMessage).not.toHaveBeenCalled();
@@ -302,7 +323,7 @@ describe('askInGroup', () => {
       aiService.cancelActiveAnswer();
       throw new Error('Aborted');
     });
-    await expect(aiService.askInGroup(ASK)).resolves.toEqual({ ok: false, cancelled: true });
+    await expect(aiService.askInChat(ASK)).resolves.toEqual({ ok: false, cancelled: true });
     expect(sendTextMessage).not.toHaveBeenCalled();
     expect(cancelAiHold).toHaveBeenCalledWith('h2');
   });
@@ -310,19 +331,19 @@ describe('askInGroup', () => {
   it('a failure after the answer started sends nothing and leaves the hold to the server', async () => {
     (createAiHold as jest.Mock).mockResolvedValue({ holdId: 'h3', model: 'llama' });
     streams([META, { type: 'error', code: 'model_unavailable', refunded: true }]);
-    const result = await aiService.askInGroup(ASK);
+    const result = await aiService.askInChat(ASK);
     expect(aiService.failureOf(result)).toEqual({ kind: 'resting' });
     expect(sendTextMessage).not.toHaveBeenCalled();
     expect(cancelAiHold).not.toHaveBeenCalled();
   });
 
-  it('backgrounding the app cancels a group ask', async () => {
+  it('backgrounding the app cancels a chat ask', async () => {
     (createAiHold as jest.Mock).mockResolvedValue({ holdId: 'h4', model: 'llama' });
     stream.mockImplementationOnce(async () => {
       aiService.handleAppBackground();
       throw new Error('Aborted');
     });
-    await expect(aiService.askInGroup(ASK)).resolves.toEqual({ ok: false, cancelled: true });
+    await expect(aiService.askInChat(ASK)).resolves.toEqual({ ok: false, cancelled: true });
     expect(sendTextMessage).not.toHaveBeenCalled();
   });
 });

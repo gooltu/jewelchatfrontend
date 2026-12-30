@@ -95,7 +95,7 @@ import {
 } from '../../../utils/contactDisplay';
 import {
   CatchUpCard,
-  GroupAskBanner,
+  ChatAskBanner,
   JewelAiMentionToggle,
   PrivateAskSheet,
 } from '@components/shared/ai/ChatAiPanels';
@@ -395,8 +395,11 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     jewelAi.enabled && canReact && !(contact && isWelcomeContact(contact));
   const [privateAsk, setPrivateAsk] = useState<{ quoted: AiContextLine; context: AiContextLine[] } | null>(null);
   const [aiMentionOn, setAiMentionOn] = useState(false);
-  const [groupAskFailure, setGroupAskFailure] = useState<{ text: string; failure: aiService.AiFailure } | null>(null);
+  const [chatAskFailure, setChatAskFailure] = useState<{ text: string; failure: aiService.AiFailure } | null>(null);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  // Who an ＠Jewel AI ask goes to, in its banner and cards.
+  const aiPeerName = title ?? 'them';
+  const aiSentTo = isGroup ? 'the group' : aiPeerName;
   // A busy group offers a catch-up, once per open, with the unread count the
   // chat list had (opening the chat resets it).
   const [catchUpUnread, setCatchUpUnread] = useState<number | null>(() =>
@@ -599,23 +602,30 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // upstream in @nocturnalflow/design-system, the same way onSendVoiceNote
   // etc. are seams into ChatInputBar's internal state.
 
-  /** ＠Jewel AI in a group: the question and answer go out together once it's done (aiService.askInGroup). */
-  const askJewelAiInGroup = async (text: string) => {
+  /** ＠Jewel AI in a 1:1 or group chat: the question and answer go out together once it's done (aiService.askInChat). */
+  const askJewelAiInChat = async (text: string) => {
     if (!myJid) return;
     const asked = aiService.hasJewelAiMention(text) ? text.trim() : `${aiService.JEWEL_AI_MENTION} ${text.trim()}`;
     setAiMentionOn(false);
-    setGroupAskFailure(null);
-    const result = await aiService.askInGroup({ chatRoomJid, text: asked, senderJid: myJid, senderName: null });
+    setChatAskFailure(null);
+    const result = await aiService.askInChat({
+      chatRoomJid,
+      isGroup,
+      peerName: isGroup ? null : title,
+      text: asked,
+      senderJid: myJid,
+      senderName: null,
+    });
     const failure = aiService.failureOf(result);
-    if (failure?.kind === 'no_balance') setGroupAskFailure({ text: asked, failure });
+    if (failure?.kind === 'no_balance') setChatAskFailure({ text: asked, failure });
     else if (failure) setAiNotice(aiService.describeAiFailure(failure));
   };
 
   const handleSend = async (text: string) => {
     if (!myJid || !text.trim()) return;
-    if (isGroup && canUseAi && (aiMentionOn || aiService.hasJewelAiMention(text))) {
+    if (canUseAi && (aiMentionOn || aiService.hasJewelAiMention(text))) {
       setReplyingTo(null);
-      await askJewelAiInGroup(text);
+      await askJewelAiInChat(text);
       return;
     }
     await chatService.sendTextMessage({
@@ -993,27 +1003,28 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           onWinMore={openGameTab}
         />
       ) : null}
-      {isGroup ? <GroupAskBanner chatRoomJid={chatRoomJid} /> : null}
-      {groupAskFailure ? (
+      <ChatAskBanner chatRoomJid={chatRoomJid} sentTo={aiSentTo} />
+      {chatAskFailure ? (
         <View style={styles.aiCardWrap}>
           <OutOfAnswersCard
             testID="chat-detail.ai-no-answers"
-            failedChoice={groupAskFailure.failure.kind === 'no_balance' ? groupAskFailure.failure.model : 'auto'}
+            failedChoice={chatAskFailure.failure.kind === 'no_balance' ? chatAskFailure.failure.model : 'auto'}
             wallet={jewelAi.wallet}
             models={jewelAi.models}
-            variant="group"
+            variant="chat"
+            sentTo={aiSentTo}
             onWinMore={() => {
-              setGroupAskFailure(null);
+              setChatAskFailure(null);
               openGameTab();
             }}
             onSendWithoutAi={() => {
-              const plain = aiService.stripJewelAiMention(groupAskFailure.text);
-              setGroupAskFailure(null);
+              const plain = aiService.stripJewelAiMention(chatAskFailure.text);
+              setChatAskFailure(null);
               if (plain && myJid) {
-                void chatService.sendTextMessage({ chatRoomJid, isGroupMsg: true, text: plain, senderJid: myJid, senderName: null });
+                void chatService.sendTextMessage({ chatRoomJid, isGroupMsg: isGroup, text: plain, senderJid: myJid, senderName: null });
               }
             }}
-            onDismiss={() => setGroupAskFailure(null)}
+            onDismiss={() => setChatAskFailure(null)}
           />
         </View>
       ) : null}
@@ -1056,8 +1067,9 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         />
       ) : (
         <>
-        {isGroup && canUseAi ? (
+        {canUseAi ? (
           <JewelAiMentionToggle
+            audience={isGroup ? undefined : `You and ${aiPeerName} see the answer`}
             on={aiMentionOn}
             onToggle={() => setAiMentionOn((v) => !v)}
             disabled={!!jewelAi.active}
@@ -1184,7 +1196,7 @@ function MessageBubbleRow({
   // so they take its display name; our own pass none.
   const resolvedSenderName = useDisplayName(isGroup ? message.CREATOR_JID : null);
   const bubbleSenderName = isAiAnswer
-    ? `${aiService.JEWEL_AI_NAME} · asked by ${isMine ? 'you' : (resolvedSenderName ?? message.SENDER_NAME ?? 'a member')}`
+    ? `${aiService.JEWEL_AI_NAME} · asked by ${isMine ? 'you' : isGroup ? (resolvedSenderName ?? message.SENDER_NAME ?? 'a member') : (peerName ?? 'them')}`
     : isGroup
     ? (resolvedSenderName ?? message.SENDER_NAME ?? undefined)
     : direction === 'incoming'
@@ -1406,7 +1418,7 @@ function MessageBubbleRow({
               testID={testID}
               emoji={message.MSG_TEXT!.trim()}
               direction={direction}
-              senderName={isGroup && direction === 'incoming' ? bubbleSenderName : undefined}
+              senderName={(isGroup || isAiAnswer) && direction === 'incoming' ? bubbleSenderName : undefined}
               timestamp={formatTime(message.CREATED_TIME)}
               status={direction === 'outgoing' ? bubbleStatus : undefined}
               onLongPress={() => onToggleSelected(message)}
@@ -1416,7 +1428,9 @@ function MessageBubbleRow({
             <MessageBubble
               testID={testID}
               direction={direction}
-              context={isGroup ? 'group' : 'direct'}
+              // A 1:1 Jewel AI answer takes the group context too: it is
+              // the only one that draws the "Jewel AI · asked by …" header.
+              context={isGroup || isAiAnswer ? 'group' : 'direct'}
               senderName={bubbleSenderName}
               // Long-press selects the message (radio on the left, actions in
               // the selection bar), for one message as for several.

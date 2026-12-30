@@ -21,12 +21,13 @@ export type AiAvailability = 'unknown' | 'enabled' | 'disabled';
 export type AiActiveTarget =
   | { kind: 'thread'; threadId: number; messageId: number }
   | { kind: 'sheet'; sheetId: string }
-  | { kind: 'group'; roomJid: string; question: string; holdId: string | null };
+  /** ＠Jewel AI in a 1:1 or group chat: the question waits on this phone until the answer is done. */
+  | { kind: 'chat'; roomJid: string; isGroup: boolean; question: string; holdId: string | null };
 
 export interface AiActiveAnswer {
   requestId: string;
   target: AiActiveTarget;
-  /** `holding` = group ask waiting for its hold; `streaming` = answer coming in; `sending` = group answer being posted. */
+  /** `holding` = chat ask waiting for its hold; `streaming` = answer coming in; `sending` = chat answer being posted. */
   phase: 'holding' | 'streaming' | 'sending';
   /** The model answering, once the server said (meta), or the held one. */
   model: string | null;
@@ -80,7 +81,7 @@ const aiSlice = createSlice({
       if (!a || a.requestId !== action.payload.requestId) return;
       a.phase = action.payload.phase;
       if (action.payload.model) a.model = action.payload.model;
-      if (action.payload.holdId && a.target.kind === 'group') a.target.holdId = action.payload.holdId;
+      if (action.payload.holdId && a.target.kind === 'chat') a.target.holdId = action.payload.holdId;
     },
     aiAnswerModel(state, action: PayloadAction<{ requestId: string; model: string }>) {
       if (state.active?.requestId === action.payload.requestId) state.active.model = action.payload.model;

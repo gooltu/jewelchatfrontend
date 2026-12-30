@@ -369,14 +369,23 @@ export function CatchUpCard({
 }
 
 /**
- * The group ask while its answer is made on this phone (screen 12): the
- * question isn't sent yet, 1 answer is held, and Cancel sends nothing.
+ * An ＠Jewel AI ask in a 1:1 or group chat while its answer is made on this
+ * phone (screen 12): the question isn't sent yet, 1 answer is held, and
+ * Cancel sends nothing. `sentTo` is "the group" or the other person's name.
  */
-export function GroupAskBanner({ chatRoomJid, testID = 'chat-detail.ai-ask' }: { chatRoomJid: string; testID?: string }) {
+export function ChatAskBanner({
+  chatRoomJid,
+  sentTo,
+  testID = 'chat-detail.ai-ask',
+}: {
+  chatRoomJid: string;
+  sentTo: string;
+  testID?: string;
+}) {
   const styles = useStyles(makeStyles);
   const colors = useThemeColors();
   const { active, models } = useJewelAi();
-  if (active?.target.kind !== 'group' || active.target.roomJid !== chatRoomJid) return null;
+  if (active?.target.kind !== 'chat' || active.target.roomJid !== chatRoomJid) return null;
   const held = active.phase === 'holding' ? 'Holding 1 answer…' : `1 ${aiService.modelName(active.model, models)} answer held`;
   return (
     <View testID={testID} style={styles.card}>
@@ -388,10 +397,10 @@ export function GroupAskBanner({ chatRoomJid, testID = 'chat-detail.ai-ask' }: {
         </View>
       </View>
       <Text style={styles.cardTitle}>
-        {active.phase === 'sending' ? 'Sending to the group…' : 'Jewel AI is answering on your phone'}
+        {active.phase === 'sending' ? `Sending to ${sentTo}…` : 'Jewel AI is answering on your phone'}
       </Text>
       <Text style={styles.cost}>
-        {"Your question and the answer go to the group together when it's done. Keep JewelChat open."}
+        {`Your question and the answer go to ${sentTo} together when it's done. Keep JewelChat open.`}
       </Text>
       <View style={styles.bannerFoot}>
         <Text testID={subTestID(testID, 'held')} style={styles.held}>
@@ -405,18 +414,23 @@ export function GroupAskBanner({ chatRoomJid, testID = 'chat-detail.ai-ask' }: {
   );
 }
 
-/** "＠ Jewel AI" above a group composer: on, the next message asks Jewel AI. */
+/**
+ * "＠ Jewel AI" above a 1:1 or group composer: on, the next message asks
+ * Jewel AI. `audience` says who reads the answer.
+ */
 export function JewelAiMentionToggle({
   on,
   onToggle,
   disabled,
   costText,
+  audience = 'Everyone sees the answer',
   testID = 'chat-detail.ai-mention',
 }: {
   on: boolean;
   onToggle: () => void;
   disabled?: boolean;
   costText: string;
+  audience?: string;
   testID?: string;
 }) {
   const styles = useStyles(makeStyles);
@@ -430,7 +444,7 @@ export function JewelAiMentionToggle({
         disabled={disabled}
         onPress={onToggle}
       />
-      {on ? <Text style={styles.cost}>{`Everyone sees the answer · ${costText}`}</Text> : null}
+      {on ? <Text style={styles.cost}>{`${audience} · ${costText}`}</Text> : null}
     </View>
   );
 }

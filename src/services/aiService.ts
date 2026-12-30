@@ -253,14 +253,14 @@ export function soonestExpiry(balance: AiModelBalance | undefined): string | nul
 
 let activeController: AbortController | null = null;
 let activeRequestId: string | null = null;
-/** A group ask cancelled while its hold request was still on the way. */
+/** A chat ask cancelled while its hold request was still on the way. */
 let cancelRequested = false;
 
 export function isAnswering(): boolean {
   return activeRequestId !== null;
 }
 
-/** Stops the answer being made (any kind). A group ask posts nothing and gets its answer back. */
+/** Stops the answer being made (any kind). A chat ask sends nothing and gets its answer back. */
 export function cancelActiveAnswer(): void {
   if (!activeRequestId) return;
   cancelRequested = true;
@@ -268,12 +268,12 @@ export function cancelActiveAnswer(): void {
 }
 
 /**
- * Backgrounding (useAppState) cancels a group ask: it needs the app open to
+ * Backgrounding (useAppState) cancels a chat ask: it needs the app open to
  * post its answer, and the asker must not see it go out later by surprise.
  */
 export function handleAppBackground(): void {
   const active = store.getState().ai.active;
-  if (active?.target.kind === 'group') cancelActiveAnswer();
+  if (active?.target.kind === 'chat') cancelActiveAnswer();
 }
 
 /** Sign-out: stop anything in flight; the next account starts clean. */
@@ -737,7 +737,7 @@ export function catchUpLines(chatRoomJid: string, unreadCount: number): Promise<
 }
 
 // ---------------------------------------------------------------------------
-// Group ＠Jewel AI
+// ＠Jewel AI in a chat (1:1 or group)
 
 /** Whether a composer text asks Jewel AI (starts with or contains the mention). */
 export function hasJewelAiMention(text: string): boolean {
@@ -751,19 +751,23 @@ export function stripJewelAiMention(text: string): string {
 }
 
 /**
- * ＠Jewel AI in a group (screens 9, 12, 13):
- * 1. POST /ai/holds holds 1 answer. 402 → nothing is sent to the group.
+ * ＠Jewel AI in a 1:1 or group chat (screens 9, 12, 13; a 1:1 chat works the
+ * same, minus the group-only parts):
+ * 1. POST /ai/holds holds 1 answer. 402 → nothing is sent to the chat.
  * 2. The question waits on this phone ("Not sent yet", "1 Llama answer held").
  * 3. POST /ai/chat with the hold, the question and the recent messages.
- * 4. When it's done, the question and then the answer are posted to the room
+ * 4. When it's done, the question and then the answer are sent to the chat
  *    (the answer with `<jewelai model/>` and no jewel), in that order through
  *    the normal send queue.
  * Cancel, a failure or backgrounding posts nothing, and the hold is released
  * (DELETE when the server never took the answer; otherwise the server gives
  * it back itself).
  */
-export async function askInGroup(args: {
+export async function askInChat(args: {
   chatRoomJid: string;
+  isGroup: boolean;
+  /** 1:1 only: the other person's name, for the context lines. */
+  peerName?: string | null;
   text: string;
   senderJid: string;
   senderName: string | null;
@@ -772,7 +776,11 @@ export async function askInGroup(args: {
   const question = stripJewelAiMention(args.text);
   if (!question) return { ok: false, failure: { kind: 'failed', code: 'empty' } };
   const choice = args.model ?? 'auto';
-  const requestId = begin({ kind: 'group', roomJid: args.chatRoomJid, question: args.text, holdId: null }, 'holding', null);
+  const requestId = begin(
+    { kind: 'chat', roomJid: args.chatRoomJid, isGroup: args.isGroup, question: args.text, holdId: null },
+    'holding',
+    null,
+  );
   if (!requestId) return { ok: false, failure: { kind: 'in_flight' } };
 
   let holdId: string | null = null;
@@ -787,11 +795,12 @@ export async function askInGroup(args: {
     }
     if (cancelRequested) return { ok: false, cancelled: true };
 
-    const context = await contextLines(args.chatRoomJid, { isGroup: true });
+    const context = await contextLines(args.chatRoomJid, { isGroup: args.isGroup, peerName: args.peerName });
     if (cancelRequested) return { ok: false, cancelled: true };
     const { started, result } = await runStream(requestId, {
       requestId: newRequestId(),
       model: choice,
+      // The server's one held-answer purpose; it covers 1:1 chats too.
       purpose: 'group_ask',
       holdId,
       question,
@@ -803,14 +812,14 @@ export async function askInGroup(args: {
     store.dispatch(aiAnswerPhase({ requestId, phase: 'sending' }));
     await sendTextMessage({
       chatRoomJid: args.chatRoomJid,
-      isGroupMsg: true,
+      isGroupMsg: args.isGroup,
       text: args.text.trim(),
       senderJid: args.senderJid,
       senderName: args.senderName,
     });
     await sendTextMessage({
       chatRoomJid: args.chatRoomJid,
-      isGroupMsg: true,
+      isGroupMsg: args.isGroup,
       text: result.text.trim(),
       senderJid: args.senderJid,
       senderName: args.senderName,
