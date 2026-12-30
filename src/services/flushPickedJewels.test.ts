@@ -3,11 +3,15 @@ import { getGameState } from '../gameserver/gameStateApi';
 import { store } from '../store';
 import gameReducer from '../store/slices/gameSlice';
 import { flushPickedJewels } from './authService';
+import { jwt } from '../utils/jewelCode.testHelpers';
 
 jest.mock('./chatService', () => ({}));
 jest.mock('./aiService', () => ({}));
 jest.mock('../config/env', () => ({}));
-jest.mock('./timeSyncService', () => ({ getGameServerTimeDelta: jest.fn(() => 0), parseServerTimestamp: jest.fn() }));
+jest.mock('./timeSyncService', () => ({
+  getGameServerTimeDelta: jest.fn(() => 0),
+  parseServerTimestamp: jest.fn(),
+}));
 jest.mock('expo-secure-store', () => ({}));
 jest.mock('../gameserver/client', () => ({
   gameserverClient: { get: jest.fn(), post: jest.fn() },
@@ -22,6 +26,11 @@ jest.mock('../store', () => ({
 }));
 
 const mockedBulkPick = bulkPickJewel as jest.MockedFunction<typeof bulkPickJewel>;
+
+/** Current-style codes (accepted) and a pre-audience one (refused by the server). */
+const A = jwt({ aud: 'jewel-code', n: 'a' });
+const B = jwt({ aud: 'jewel-code', n: 'b' });
+const STALE = jwt({ n: 'old' });
 
 let game: ReturnType<typeof gameReducer>;
 const pick = (code: string) => {
@@ -43,13 +52,13 @@ beforeEach(() => {
 
 describe('authService.flushPickedJewels', () => {
   it('sends the queue once when several triggers fire together (e2e M03 double credit)', async () => {
-    let resolve!: (ok: boolean) => void;
+    let resolve!: (outcome: 'credited' | 'refused') => void;
     mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
-    pick('a');
+    pick(A);
 
     const first = flushPickedJewels();
     const second = flushPickedJewels();
-    resolve(true);
+    resolve('credited');
     await Promise.all([first, second]);
 
     expect(mockedBulkPick).toHaveBeenCalledTimes(1);
@@ -57,28 +66,75 @@ describe('authService.flushPickedJewels', () => {
   });
 
   it('keeps a jewel picked while the request was in flight', async () => {
-    let resolve!: (ok: boolean) => void;
+    let resolve!: (outcome: 'credited' | 'refused') => void;
     mockedBulkPick.mockReturnValue(new Promise((r) => (resolve = r)));
-    pick('a');
+    pick(A);
 
     const flushing = flushPickedJewels();
-    pick('b');
-    resolve(true);
+    pick(B);
+    resolve('credited');
     await flushing;
 
-    expect(mockedBulkPick).toHaveBeenCalledWith([{ type: 3, code: 'a' }]);
-    expect(game.pickedJewels).toEqual([{ type: 3, code: 'b' }]);
+    expect(mockedBulkPick).toHaveBeenCalledWith([{ type: 3, code: A }]);
+    expect(game.pickedJewels).toEqual([{ type: 3, code: B }]);
   });
 
-  it('keeps the queue when the server refuses it, and can flush again afterwards', async () => {
-    mockedBulkPick.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    pick('a');
+  it('drops the sent picks when the server refuses the batch, without refreshing game state', async () => {
+    mockedBulkPick.mockResolvedValueOnce('refused');
+    pick(A);
+    pick(B);
 
     await flushPickedJewels();
-    expect(game.pickedJewels).toHaveLength(1);
+
+    expect(mockedBulkPick).toHaveBeenCalledTimes(1);
+    expect(game.pickedJewels).toEqual([]);
+    expect(getGameState).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pick made while a refused request was in flight, and sends it next time', async () => {
+    let resolve!: (outcome: 'credited' | 'refused') => void;
+    mockedBulkPick.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    pick(A);
+
+    const flushing = flushPickedJewels();
+    pick(B);
+    resolve('refused');
+    await flushing;
+    expect(game.pickedJewels).toEqual([{ type: 3, code: B }]);
+
+    mockedBulkPick.mockResolvedValueOnce('credited');
+    await flushPickedJewels();
+    expect(mockedBulkPick).toHaveBeenLastCalledWith([{ type: 3, code: B }]);
+    expect(game.pickedJewels).toEqual([]);
+  });
+
+  it('keeps the queue when no response came back, and can flush it again afterwards', async () => {
+    mockedBulkPick
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce('credited');
+    pick(A);
+
+    await flushPickedJewels();
+    expect(game.pickedJewels).toEqual([{ type: 3, code: A }]);
 
     await flushPickedJewels();
     expect(mockedBulkPick).toHaveBeenCalledTimes(2);
+    expect(game.pickedJewels).toEqual([]);
+  });
+
+  it('sends a queue with an old code as is, and drops it whole when the server refuses it', async () => {
+    mockedBulkPick.mockResolvedValueOnce('refused');
+    pick(A);
+    pick(STALE);
+    pick(B);
+
+    await flushPickedJewels();
+
+    expect(mockedBulkPick).toHaveBeenCalledWith([
+      { type: 3, code: A },
+      { type: 3, code: STALE },
+      { type: 3, code: B },
+    ]);
     expect(game.pickedJewels).toEqual([]);
   });
 });
