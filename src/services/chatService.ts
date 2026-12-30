@@ -977,7 +977,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     void resolveSenderIfBare(message.chatRoomJid);
   }
 
-  const jewel = isOwnSentMessage ? null : takeJewel();
+  // A Jewel AI answer in a group carries no jewel (see chatserver/jewelAi.ts).
+  const jewel = isOwnSentMessage || message.aiModel ? null : takeJewel();
   // Same resolution as live receive. The archive returns a room's (and the
   // 1:1 archive's) messages oldest first and they're stored in that order, so
   // a parent sent in the same gap is already stored when its reply comes.
@@ -1018,6 +1019,8 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_DURATION_MS: message.mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: message.aiModel ?? null,
+    AI_DOCUMENT: message.aiDocument ?? null,
   });
 
   if (!isOwnSentMessage) await incrementUnreadCount(message.chatRoomJid);
@@ -1042,6 +1045,7 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     msgText: message.msgText,
     msgType: message.msgType,
     createdTime: message.timestampMs,
+    aiModel: message.aiModel,
   });
   return true;
 }
@@ -1297,6 +1301,43 @@ export function forwardMessage(message: ChatMessage, targetJids: string[]): Prom
   return forwardMessages([message], targetJids);
 }
 
+/** A text to forward that has no chat message behind it: a question or an
+ * answer from a Jewel AI chat. `aiModel` marks an answer, which then draws
+ * rich in the chat it goes to. */
+export interface ForwardTextItem {
+  text: string;
+  aiModel: string | null;
+  /** A Jewel AI document sent as its card (AiDocument JSON); `text` is then its "📄 title" line. */
+  aiDocument?: string | null;
+}
+
+/**
+ * Sends each item to each target room as a new forwarded text message, in
+ * the order given (syncService sends its queue serially). A chat message
+ * goes through forwardMessages instead.
+ */
+export async function forwardTexts(items: ForwardTextItem[], targetJids: string[]): Promise<void> {
+  const myJid = store.getState().auth.jid;
+  const toSend = items.filter((i) => i.text.trim());
+  if (!myJid || toSend.length === 0) return;
+  for (const targetJid of targetJids) {
+    const targetContact = await getContactByJid(targetJid);
+    for (const item of toSend) {
+      await sendTextMessage({
+        chatRoomJid: targetJid,
+        isGroupMsg: targetContact?.IS_GROUP === 1,
+        text: item.text,
+        senderJid: myJid,
+        senderName: null,
+        aiModel: item.aiModel,
+        aiDocument: item.aiDocument ?? null,
+        // A document is sent as a card, not marked forwarded.
+        isForward: !item.aiDocument,
+      });
+    }
+  }
+}
+
 /**
  * Copies `messages` into each target room as brand-new outgoing rows
  * (IS_FORWARD: 1, no reply context — forwarding drops it, standard chat-app
@@ -1349,6 +1390,10 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
         MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
         MEDIA_MIME: message.MEDIA_MIME,
+        // A Jewel AI answer stays one when forwarded again, so it keeps
+        // drawing rich (the stanza carries <jewelai/>).
+        AI_MODEL: message.AI_MODEL ?? null,
+        AI_DOCUMENT: message.AI_DOCUMENT ?? null,
       });
       enqueueOutgoingMessage(forwarded);
       last = { message, createdTime: now };
@@ -1359,6 +1404,7 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         msgText: last.message.MSG_TEXT,
         msgType: last.message.MSG_TYPE,
         createdTime: last.createdTime,
+        aiModel: last.message.AI_MODEL,
       });
     }
     notifyRoom(targetJid);
@@ -1537,6 +1583,15 @@ export interface SendTextMessageParams {
   senderJid: string;
   senderName: string | null;
   replyParent?: number | null;
+  /**
+   * A Jewel AI answer posted to a group (services/aiService.askInGroup): the
+   * model key. The stanza then carries `<jewelai model/>` (chatserver/jewelAi.ts).
+   */
+  aiModel?: string | null;
+  /** A Jewel AI document sent into the chat (AiDocument JSON): the stanza carries `<aidoc/>`. */
+  aiDocument?: string | null;
+  /** Shown with the "Forwarded" label (forwardText). */
+  isForward?: boolean;
 }
 
 /**
@@ -1565,18 +1620,21 @@ export async function sendTextMessage(params: SendTextMessageParams): Promise<Ch
     MEDIA_CLOUD_THUMBNAIL: null,
     IS_REPLY: params.replyParent ? 1 : 0,
     REPLY_PARENT: params.replyParent ?? null,
-    IS_FORWARD: 0,
+    IS_FORWARD: params.isForward ? 1 : 0,
     MEDIA_WIDTH: null,
     MEDIA_HEIGHT: null,
     MEDIA_DURATION_MS: null,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: params.aiModel ?? null,
+    AI_DOCUMENT: params.aiDocument ?? null,
   });
 
   await updateLastMessagePreview(params.chatRoomJid, {
     msgText: params.text,
     msgType: 0,
     createdTime: now,
+    aiModel: params.aiModel,
   });
   notifyRoom(params.chatRoomJid);
 

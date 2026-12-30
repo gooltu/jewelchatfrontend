@@ -1,6 +1,7 @@
 import { getDatabase } from './index';
 import { MSG_TYPE } from '../types/chat';
 import type { ChatMessage, MessageStatus } from '../types/chat';
+import { previewText } from '../utils/aiPreview';
 
 /**
  * CRUD + paginated reads on ChatMessage. Update methods are split one flag
@@ -135,8 +136,8 @@ export async function insertOutgoingMessage(
       SENDER_NAME, IS_READ, IS_DELIVERED, IS_SUBMITTED, TIME_CREATED,
       IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT, MEDIA_UPLOADED, MEDIA_CLOUD,
       MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME, AI_MODEL, AI_DOCUMENT
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -164,6 +165,8 @@ export async function insertOutgoingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      message.AI_MODEL ?? null,
+      message.AI_DOCUMENT ?? null,
     ],
   );
 
@@ -199,8 +202,8 @@ export async function insertIncomingMessage(
       IS_SUBMITTED, TIME_CREATED, IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT,
       MEDIA_UPLOADED, MEDIA_CLOUD, MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY,
       REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME, AI_MODEL, AI_DOCUMENT
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -233,6 +236,8 @@ export async function insertIncomingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      message.AI_MODEL ?? null,
+      message.AI_DOCUMENT ?? null,
     ],
   );
 }
@@ -456,7 +461,7 @@ export async function recomputeLastMessagePreview(chatRoomJid: string): Promise<
   );
   await db.runAsync(
     `UPDATE Contact SET MSG_TEXT = ?, MSG_TYPE = ?, LAST_MSG_CREATED_TIME = ? WHERE JID = ?;`,
-    [latest?.MSG_TEXT ?? null, latest?.MSG_TYPE ?? null, latest?.CREATED_TIME ?? null, chatRoomJid],
+    [previewText(latest?.MSG_TEXT ?? null, latest?.AI_MODEL), latest?.MSG_TYPE ?? null, latest?.CREATED_TIME ?? null, chatRoomJid],
   );
 }
 

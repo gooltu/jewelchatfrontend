@@ -17,11 +17,15 @@ import { GroupInfoScreen } from '@components/screens/chat/GroupInfoScreen';
 import { ProfileDetailScreen } from '@components/screens/chat/ProfileDetailScreen';
 import { TaskDetailScreen } from '@components/screens/game/TaskDetailScreen';
 import { FactoryScreen } from '@components/screens/game/FactoryScreen';
-import { GiftTaskDetailScreen } from '@components/screens/game/GiftTaskDetailScreen';
+import { GiftDetailScreen } from '@components/screens/game/GiftDetailScreen';
 import { ReferralsScreen } from '@components/screens/profile/ReferralsScreen';
 import { BlockedContactsScreen } from '@components/screens/profile/BlockedContactsScreen';
 import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
 import { TransactionHistoryScreen } from '@components/screens/profile/TransactionHistoryScreen';
+import { AiThreadsScreen } from '@components/screens/ai/AiThreadsScreen';
+import { AiChatScreen } from '@components/screens/ai/AiChatScreen';
+import { AiDocumentScreen } from '@components/screens/ai/AiDocumentScreen';
+import { AiWalletScreen } from '@components/screens/ai/AiWalletScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
 import { ForwardMessageScreen } from '@components/screens/chat/ForwardMessageScreen';
@@ -53,12 +57,16 @@ function SignedInNavigator() {
       <RootStack.Screen name="GroupInfo" component={GroupInfoScreen} />
       <RootStack.Screen name="ProfileDetail" component={ProfileDetailScreen} />
       <RootStack.Screen name="TaskDetail" component={TaskDetailScreen} />
-      <RootStack.Screen name="GiftTaskDetail" component={GiftTaskDetailScreen} />
+      <RootStack.Screen name="GiftDetail" component={GiftDetailScreen} />
       <RootStack.Screen name="Factory" component={FactoryScreen} />
       <RootStack.Screen name="Referrals" component={ReferralsScreen} />
       <RootStack.Screen name="Settings" component={SettingsScreen} />
       <RootStack.Screen name="BlockedContacts" component={BlockedContactsScreen} />
       <RootStack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
+      <RootStack.Screen name="AiThreads" component={AiThreadsScreen} />
+      <RootStack.Screen name="AiChat" component={AiChatScreen} />
+      <RootStack.Screen name="AiWallet" component={AiWalletScreen} />
+      <RootStack.Screen name="AiDocument" component={AiDocumentScreen} />
       <RootStack.Screen name="EditProfilePicture" component={EditProfilePictureScreen} />
       <RootStack.Screen
         name="MediaViewer"

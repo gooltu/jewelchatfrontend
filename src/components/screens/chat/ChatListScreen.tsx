@@ -23,6 +23,7 @@ import {
 import { JewelStoreSheet } from '@components/shared/JewelStoreSheet';
 import { conversationRowTestID } from '@components/shared/testIDs';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
+import { JewelAiChatRow } from '@components/shared/ai/JewelAiChatRow';
 import { useAvatarSource } from '@hooks/useAvatarSource';
 import { useConversations } from '@hooks/useConversations';
 import { useArchivedConversations } from '@hooks/useArchivedConversations';
@@ -107,6 +108,7 @@ export function ChatListScreen({ navigation }: ChatScreenProps<'ChatList'>) {
       chatRoomJid: conversation.JID,
       title: conversationDisplayName(conversation),
       isGroup: conversation.IS_GROUP === 1,
+      unreadCount: conversation.UNREAD_COUNT,
     });
   };
 
@@ -121,6 +123,8 @@ export function ChatListScreen({ navigation }: ChatScreenProps<'ChatList'>) {
           onChangeText={setQuery}
         />
       </View>
+
+      <JewelAiChatRow query={query} onPress={() => navigation.navigate('AiThreads')} />
 
       {!loading && archivedConversations.length > 0 ? (
         <Pressable

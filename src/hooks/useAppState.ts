@@ -4,6 +4,7 @@ import { persistor, store } from '@store/index';
 import { chatSessionReset } from '@store/slices/chatSlice';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
+import * as aiService from '@services/aiService';
 import * as gameSyncService from '@services/gameSyncService';
 
 /**
@@ -81,6 +82,9 @@ export function useAppState(options: { onForeground?: () => void; onBackground?:
         // device is caught up (see catchUpCheckpoint.ts).
         chatService.recordCaughtUpPoint();
         void authService.flushPickedJewels();
+        // A group ask can't finish once the chat connection drops: cancel
+        // it now so its held answer comes back and nothing half-sends.
+        aiService.handleAppBackground();
         store.dispatch(chatSessionReset());
         // End the XMPP session cleanly (</stream>) instead of leaving the
         // socket for the OS to kill eventually. While a session (or a

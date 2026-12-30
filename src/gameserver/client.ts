@@ -56,13 +56,21 @@ export function setRefreshHandler(handler: (error: AxiosError) => Promise<unknow
 /**
  * These three endpoints are gated server-side behind Firebase App Check — see
  * appCheckService.ts, which registers the token provider below once App Check is
- * initialized at startup. No other endpoint gets the header.
+ * initialized at startup. So is everything under `/ai/` (Jewel AI, ServerProjextX
+ * routes/ai.js). No other endpoint gets the header.
  */
 const APP_CHECK_PROTECTED_PATHS = new Set([
   '/registerPhoneNumber',
   '/verifyCode',
   '/getAccessToken',
 ]);
+const APP_CHECK_PROTECTED_PREFIXES = ['/ai/'];
+
+/** Whether `path` (a request url relative to the game server) needs the App Check header. */
+export function needsAppCheck(path: string | undefined): boolean {
+  if (!path) return false;
+  return APP_CHECK_PROTECTED_PATHS.has(path) || APP_CHECK_PROTECTED_PREFIXES.some((p) => path.startsWith(p));
+}
 
 /**
  * Registered by appCheckService.ts once Firebase App Check is initialized — kept as
@@ -89,12 +97,52 @@ export class AttestationError extends Error {
   }
 }
 
+/**
+ * Registered by authService (tokenRefresh's single-flight refresh), for
+ * requests that don't go through axios: the Jewel AI stream (aiStream.ts).
+ */
+let tokenRefresher: (() => Promise<string>) | null = null;
+
+export function setTokenRefresher(refresher: () => Promise<string>): void {
+  tokenRefresher = refresher;
+}
+
+/** A fresh access token after a 401 outside axios, or null if it can't be refreshed. */
+export async function refreshAccessTokenForStream(): Promise<string | null> {
+  if (!tokenRefresher) return null;
+  try {
+    return await tokenRefresher();
+  } catch {
+    return null;
+  }
+}
+
+/** Called when a non-axios request got a 401 even after a refresh. */
+export function notifyUnauthorized(): void {
+  onUnauthorized?.();
+}
+
+/**
+ * The headers axios's request interceptor would add (Authorization, and App
+ * Check where `path` needs it), for a request made with `expo/fetch`.
+ */
+export async function authHeadersFor(path: string, accessToken?: string | null): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  const token = accessToken ?? (await authTokenProvider?.());
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (needsAppCheck(path)) {
+    const appCheckToken = await appCheckTokenProvider?.();
+    if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
+  }
+  return headers;
+}
+
 gameserverClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   const token = await authTokenProvider?.();
   if (token) {
     config.headers.set('Authorization', `Bearer ${token}`);
   }
-  if (config.url && APP_CHECK_PROTECTED_PATHS.has(config.url)) {
+  if (needsAppCheck(config.url)) {
     const appCheckToken = await appCheckTokenProvider?.();
     if (appCheckToken) {
       config.headers.set('X-Firebase-AppCheck', appCheckToken);

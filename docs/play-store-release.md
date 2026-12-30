@@ -125,7 +125,9 @@ Processing first removes the user from MongooseIM through the GraphQL `account.r
 
 ## 9. In-app purchases (Google Play Billing)
 
-Six consumable one-time products, bought from the Profile tab's "Buy Jewels" buttons. The app reports each purchase to the server (`POST /iap/google/verify`), which checks it with Google, credits it, and consumes it. How it works: CLAUDE.md "Google Play purchases" here and "Google Play Billing" in ServerProjextX.
+**No longer sold in the app.** Diamonds and coins are now won as Digital gifts on the Game tab, and the Profile tab's "Buy Jewels" buttons are gone. Keep the six products below **active** in Play Console for a release or two, and keep `POST /iap/google/verify` and the RTDN webhook live, so a purchase made just before the update (still unconsumed in Play) is credited when the user next opens Profile. After that, deactivate them in Play Console; never delete or reuse the ids.
+
+Six consumable one-time products, formerly bought from the Profile tab's "Buy Jewels" buttons. The app reports each purchase to the server (`POST /iap/google/verify`), which checks it with Google, credits it, and consumes it. How it works: CLAUDE.md "Google Play purchases" here and "Google Play Billing" in ServerProjextX.
 
 | Product id | Credits |
 |---|---|

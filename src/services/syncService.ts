@@ -6,6 +6,7 @@ import {
   withReplyElement,
   withActiveChatState,
 } from '../chatserver/receiptStanzas';
+import { withAiDocElement, withJewelAiElement } from '../chatserver/jewelAi';
 import {
   getPendingOutgoingMessages,
   getMessageById,
@@ -191,6 +192,9 @@ async function sendNow(message: ChatMessage): Promise<void> {
         stanza = withReplyElement(stanza, { id: parent.SENDER_MSG_ID, creator: parent.CREATOR_JID });
       }
     }
+
+    if (message.AI_MODEL) stanza = withJewelAiElement(stanza, message.AI_MODEL);
+    if (message.AI_DOCUMENT) stanza = withAiDocElement(stanza, message.AI_DOCUMENT);
 
     stanza = withActiveChatState(stanza);
 

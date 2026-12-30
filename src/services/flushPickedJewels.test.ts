@@ -5,6 +5,7 @@ import gameReducer from '../store/slices/gameSlice';
 import { flushPickedJewels } from './authService';
 
 jest.mock('./chatService', () => ({}));
+jest.mock('./aiService', () => ({}));
 jest.mock('../config/env', () => ({}));
 jest.mock('./timeSyncService', () => ({ getGameServerTimeDelta: jest.fn(() => 0), parseServerTimestamp: jest.fn() }));
 jest.mock('expo-secure-store', () => ({}));

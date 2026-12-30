@@ -1,6 +1,7 @@
 import { getDatabase } from './index';
 import type { Contact } from '../types/chat';
 import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
+import { previewText } from '../utils/aiPreview';
 
 /** CRUD for the Contact table — also the source of the conversation list. */
 
@@ -341,15 +342,16 @@ export async function mergePhonebookContactIntoJid(jid: string, phone: number): 
   });
 }
 
-/** Updates the chat-list preview fields after a new message is sent/received. */
+/** Updates the chat-list preview fields after a new message is sent/received.
+ * `aiModel` marks a Jewel AI answer, whose Markdown is stored as plain text. */
 export async function updateLastMessagePreview(
   jid: string,
-  args: { msgText: string | null; msgType: number | null; createdTime: number },
+  args: { msgText: string | null; msgType: number | null; createdTime: number; aiModel?: string | null },
 ): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE Contact SET MSG_TEXT = ?, MSG_TYPE = ?, LAST_MSG_CREATED_TIME = ? WHERE JID = ?;`,
-    [args.msgText, args.msgType, args.createdTime, jid],
+    [previewText(args.msgText, args.aiModel), args.msgType, args.createdTime, jid],
   );
 }
 

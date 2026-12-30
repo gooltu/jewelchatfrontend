@@ -47,6 +47,8 @@ export type RootStackParamList = {
      */
     forwardedCount?: number;
     forwardedAt?: number;
+    /** Unread messages when opened from the chat list: a busy group offers a Jewel AI catch-up. */
+    unreadCount?: number;
   };
   SelectContact: undefined;
   ContactProfile: { name: string | null; phone: number | null };
@@ -63,8 +65,8 @@ export type RootStackParamList = {
   GroupInfo: { chatRoomJid: string; title: string };
   ProfileDetail: { chatRoomJid: string; title: string };
   TaskDetail: { taskId: string };
-  /** `giftTaskId` is the GiftTask's `id` — looked up in the already-fetched giftTasks list, like TaskDetail's taskId. */
-  GiftTaskDetail: { giftTaskId: string };
+  /** `giftId` is the Gift's `id` — looked up in the already-fetched gift catalog, like TaskDetail's taskId. */
+  GiftDetail: { giftId: string };
   Factory: undefined;
   Referrals: undefined;
   Settings: undefined;
@@ -87,10 +89,28 @@ export type RootStackParamList = {
     | { kind: 'video'; key: string; thumbnailKey: string | null }
     | { kind: 'avatar'; jid: string; title: string };
   /** One message (long-press → Forward) or a multi-select; forwarded in
-   * chat order whatever order they're listed in. */
-  ForwardMessage: { messages: ChatMessage[] };
+   * chat order whatever order they're listed in. Or `texts`: questions and
+   * answers selected in a Jewel AI chat, which have no chat message behind
+   * them, in the order listed; `aiModel` marks an answer, `aiDocument` a
+   * Jewel AI document (AiDocument JSON) sent as a card. */
+  ForwardMessage:
+    | { messages: ChatMessage[] }
+    | { texts: { text: string; aiModel: string | null; aiDocument?: string | null }[] };
   StarredMessages: undefined;
   ArchivedChats: undefined;
+  /** Jewel AI's own chat list (device-only threads). */
+  AiThreads: undefined;
+  /** A Jewel AI thread; no `threadId` = a new chat, created by its first question. */
+  AiChat: {
+    threadId?: number;
+    /** Set by ForwardMessageScreen on its way back, as for ChatDetail. */
+    forwardedCount?: number;
+    forwardedAt?: number;
+  };
+  /** Jewel AI answers per model, spend order and history. */
+  AiWallet: undefined;
+  /** A Jewel AI document's page (AiDocument as JSON), from an AI chat or a chat it was sent to. */
+  AiDocument: { document: string };
   /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
   ShareToChat: { items: SharedMediaItem[] };
 };

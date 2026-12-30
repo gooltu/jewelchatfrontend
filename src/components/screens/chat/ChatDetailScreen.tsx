@@ -59,6 +59,7 @@ import { useAppSelector } from '@store/hooks';
 import { typingSelectors, presenceSelectors } from '@store/slices/chatSlice';
 import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
+import * as gameService from '@services/gameService';
 import * as unknownSenderService from '@services/unknownSenderService';
 import {
   checkMediaCaps,
@@ -89,8 +90,23 @@ import {
   UNKNOWN_SENDER_LABEL,
   conversationDisplayName,
   isUnknownSender,
+  isWelcomeContact,
   needsUnknownSenderPrompt,
 } from '../../../utils/contactDisplay';
+import {
+  CatchUpCard,
+  GroupAskBanner,
+  JewelAiMentionToggle,
+  PrivateAskSheet,
+} from '@components/shared/ai/ChatAiPanels';
+import { OutOfAnswersCard } from '@components/shared/ai/OutOfAnswersCard';
+import { aiAnswerContent, aiAnswerPlainText } from '@components/shared/ai/AiAnswer';
+import { aiDocumentContent } from '@components/shared/ai/AiDocumentContent';
+import { isDocumentExpired } from '@services/aiDocumentService';
+import { parseDocument } from '../../../utils/aiDocument';
+import { useJewelAi } from '@hooks/useJewelAi';
+import * as aiService from '@services/aiService';
+import type { AiContextLine } from '@app-types/ai';
 import {
   allStarred,
   canCopySelection,
@@ -372,6 +388,26 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     [reactionTarget, ownReactionEmoji, clearSelection],
   );
   const canReact = !hasLeftGroup && !isBlocked && !showUnknownSenderPrompt;
+  // Jewel AI in this chat: never in blocked chats, unknown senders, left
+  // groups or Team Jewel Chat, and only while the server has it on.
+  const jewelAi = useJewelAi();
+  const canUseAi =
+    jewelAi.enabled && canReact && !(contact && isWelcomeContact(contact));
+  const [privateAsk, setPrivateAsk] = useState<{ quoted: AiContextLine; context: AiContextLine[] } | null>(null);
+  const [aiMentionOn, setAiMentionOn] = useState(false);
+  const [groupAskFailure, setGroupAskFailure] = useState<{ text: string; failure: aiService.AiFailure } | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  // A busy group offers a catch-up, once per open, with the unread count the
+  // chat list had (opening the chat resets it).
+  const [catchUpUnread, setCatchUpUnread] = useState<number | null>(() =>
+    isGroup && (route.params.unreadCount ?? 0) >= aiService.CATCH_UP_MIN_UNREAD
+      ? (route.params.unreadCount ?? null)
+      : null,
+  );
+  const openGameTab = useCallback(() => {
+    gameService.showAiGifts();
+    navigation.navigate('App', { screen: 'GameTab' });
+  }, [navigation]);
   const [unknownSenderBusy, setUnknownSenderBusy] = useState(false);
   const resolveRequestedRef = useRef(false);
   // Composer's reply-bar quote preview only — IMAGE/VIDEO need a real
@@ -511,8 +547,24 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     clearSelection();
   };
 
+  // Ask AI about one text message, privately (canvas screen 10).
+  const askAiTarget =
+    canUseAi && selectedMessages.length === 1 && selectedMessages[0].MSG_TYPE === MSG_TYPE.TEXT && !!selectedMessages[0].MSG_TEXT
+      ? selectedMessages[0]
+      : null;
+  const handleAskAiSelected = async () => {
+    if (!askAiTarget) return;
+    const target = askAiTarget;
+    clearSelection();
+    const [quoted, context] = await Promise.all([
+      aiService.quotedLine(target, { isGroup, peerName: title }),
+      aiService.contextLines(chatRoomJid, { isGroup, peerName: title, limit: 10 }),
+    ]);
+    setPrivateAsk({ quoted, context });
+  };
+
   const handleCopySelected = async () => {
-    await Clipboard.setStringAsync(selectionCopyText(selectedMessages));
+    await Clipboard.setStringAsync(selectionCopyText(selectedMessages, aiAnswerPlainText));
     clearSelection();
   };
 
@@ -547,8 +599,25 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   // upstream in @nocturnalflow/design-system, the same way onSendVoiceNote
   // etc. are seams into ChatInputBar's internal state.
 
+  /** ＠Jewel AI in a group: the question and answer go out together once it's done (aiService.askInGroup). */
+  const askJewelAiInGroup = async (text: string) => {
+    if (!myJid) return;
+    const asked = aiService.hasJewelAiMention(text) ? text.trim() : `${aiService.JEWEL_AI_MENTION} ${text.trim()}`;
+    setAiMentionOn(false);
+    setGroupAskFailure(null);
+    const result = await aiService.askInGroup({ chatRoomJid, text: asked, senderJid: myJid, senderName: null });
+    const failure = aiService.failureOf(result);
+    if (failure?.kind === 'no_balance') setGroupAskFailure({ text: asked, failure });
+    else if (failure) setAiNotice(aiService.describeAiFailure(failure));
+  };
+
   const handleSend = async (text: string) => {
     if (!myJid || !text.trim()) return;
+    if (isGroup && canUseAi && (aiMentionOn || aiService.hasJewelAiMention(text))) {
+      setReplyingTo(null);
+      await askJewelAiInGroup(text);
+      return;
+    }
     await chatService.sendTextMessage({
       chatRoomJid,
       isGroupMsg: isGroup,
@@ -753,6 +822,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           onToggleStar={() => void handleToggleStarSelected()}
           onCopy={() => void handleCopySelected()}
           onDelete={handleDeleteSelected}
+          onAskAi={askAiTarget ? () => void handleAskAiSelected() : undefined}
           onReply={
             selectedMessages.length === 1
               ? () => {
@@ -903,6 +973,51 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         </View>
       ) : null}
 
+      {aiNotice ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.ai"
+            variant="warning"
+            title="Jewel AI"
+            description={aiNotice}
+            onDismiss={() => setAiNotice(null)}
+          />
+        </View>
+      ) : null}
+
+      {canUseAi && catchUpUnread !== null ? (
+        <CatchUpCard
+          chatRoomJid={chatRoomJid}
+          unreadCount={catchUpUnread}
+          onDismiss={() => setCatchUpUnread(null)}
+          onWinMore={openGameTab}
+        />
+      ) : null}
+      {isGroup ? <GroupAskBanner chatRoomJid={chatRoomJid} /> : null}
+      {groupAskFailure ? (
+        <View style={styles.aiCardWrap}>
+          <OutOfAnswersCard
+            testID="chat-detail.ai-no-answers"
+            failedChoice={groupAskFailure.failure.kind === 'no_balance' ? groupAskFailure.failure.model : 'auto'}
+            wallet={jewelAi.wallet}
+            models={jewelAi.models}
+            variant="group"
+            onWinMore={() => {
+              setGroupAskFailure(null);
+              openGameTab();
+            }}
+            onSendWithoutAi={() => {
+              const plain = aiService.stripJewelAiMention(groupAskFailure.text);
+              setGroupAskFailure(null);
+              if (plain && myJid) {
+                void chatService.sendTextMessage({ chatRoomJid, isGroupMsg: true, text: plain, senderJid: myJid, senderName: null });
+              }
+            }}
+            onDismiss={() => setGroupAskFailure(null)}
+          />
+        </View>
+      ) : null}
+
       {showUnknownSenderPrompt && contact ? (
         <UnknownSenderPrompt
           testID="unknown-sender"
@@ -940,6 +1055,15 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           }
         />
       ) : (
+        <>
+        {isGroup && canUseAi ? (
+          <JewelAiMentionToggle
+            on={aiMentionOn}
+            onToggle={() => setAiMentionOn((v) => !v)}
+            disabled={!!jewelAi.active}
+            costText={aiService.costLabel(aiService.modelForChoice(jewelAi.wallet, 'auto'))}
+          />
+        ) : null}
         <ChatInputBar
           testID="chat-detail.composer"
           keyboardOffset={keyboardOffset}
@@ -973,7 +1097,19 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               }
             : {})}
         />
+        </>
       )}
+
+      <PrivateAskSheet
+        quoted={privateAsk?.quoted ?? null}
+        context={privateAsk?.context}
+        onClose={() => setPrivateAsk(null)}
+        onWinMore={() => {
+          setPrivateAsk(null);
+          openGameTab();
+        }}
+        onOpenDocument={(document) => navigation.navigate('AiDocument', { document })}
+      />
 
       <ConversationActionSheet
         testID="conversation-actions"
@@ -1025,7 +1161,18 @@ function MessageBubbleRow({
   canReact: boolean;
 }) {
   const styles = useStyles(makeStyles);
-  const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
+  // A Jewel AI answer in a group (posted by the asker's phone, marked
+  // <jewelai/>) reads as Jewel AI's, on the incoming side, for everyone
+  // including the asker.
+  // A forwarded Jewel AI answer keeps the model too (forwardTexts), so it
+  // draws the same rich way, but it's the forwarder's own message.
+  const isAiText = !!message.AI_MODEL && message.MSG_TYPE === MSG_TYPE.TEXT;
+  // A Jewel AI document someone sent into the chat (`<aidoc/>`): their own
+  // message, drawn as the document's card.
+  const aiDocument = useMemo(() => (isAiText ? parseDocument(message.AI_DOCUMENT) : null), [isAiText, message.AI_DOCUMENT]);
+  const isAiAnswer = isAiText && !message.IS_FORWARD && !aiDocument;
+  const isMine = message.CREATOR_JID === myJid;
+  const direction = isMine && !isAiAnswer ? 'outgoing' : 'incoming';
   const status = deriveMessageStatus(message);
   // Group sender names resolve via the game server, never a raw JID (see
   // useDisplayName/identityService.ts), falling back to the stored
@@ -1036,7 +1183,9 @@ function MessageBubbleRow({
   // "Sticker from 1797-…". Incoming 1:1 messages are from the chat's peer,
   // so they take its display name; our own pass none.
   const resolvedSenderName = useDisplayName(isGroup ? message.CREATOR_JID : null);
-  const bubbleSenderName = isGroup
+  const bubbleSenderName = isAiAnswer
+    ? `${aiService.JEWEL_AI_NAME} · asked by ${isMine ? 'you' : (resolvedSenderName ?? message.SENDER_NAME ?? 'a member')}`
+    : isGroup
     ? (resolvedSenderName ?? message.SENDER_NAME ?? undefined)
     : direction === 'incoming'
       ? peerName
@@ -1164,7 +1313,10 @@ function MessageBubbleRow({
   // A text message that is just one emoji draws large with no bubble, like a
   // sticker. A reply keeps the normal bubble, which carries the quote.
   const isEmojiSticker =
-    message.MSG_TYPE === MSG_TYPE.TEXT && !message.IS_REPLY && isSingleEmoji(message.MSG_TEXT);
+    message.MSG_TYPE === MSG_TYPE.TEXT &&
+    !message.IS_REPLY &&
+    !isAiText &&
+    isSingleEmoji(message.MSG_TEXT);
   const openMedia =
     selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
       ? undefined
@@ -1323,7 +1475,16 @@ function MessageBubbleRow({
                               progress: voicePlayback.progress,
                               onTogglePlay: toggleVoice,
                             }
-                          : {
+                          : aiDocument
+                            ? aiDocumentContent('', aiDocument, {
+                                expired: isDocumentExpired(aiDocument),
+                                onOpen: selectionMode
+                                  ? undefined
+                                  : () => navigation.navigate('AiDocument', { document: message.AI_DOCUMENT ?? '' }),
+                              })
+                          : isAiText
+                            ? aiAnswerContent(message.MSG_TEXT ?? '')
+                            : {
                               kind: 'text',
                               text: message.MSG_TEXT ?? '',
                               defaultExpanded: expandedMessageIds.has(message._ID),
@@ -1385,6 +1546,11 @@ function MessageBubbleRow({
           ) : null}
         </View>
       </View>
+      {isAiText ? (
+        <Text testID={subTestID(testID, 'ai-model')} style={styles.aiCaption}>
+          {aiDocument ? 'Jewel AI document · AI can be wrong' : `${aiService.modelName(message.AI_MODEL)} · AI answers can be wrong`}
+        </Text>
+      ) : null}
       {status === 'failed' ? (
         <FailedCaption
           testID={subTestID(testID, 'failed')}
@@ -1487,6 +1653,13 @@ function formatTime(epochMs: number | null): string {
 const makeStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.surface },
+    aiCardWrap: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+    aiCaption: {
+      ...typography.labelSm,
+      color: colors.onSurfaceVariant,
+      marginTop: spacing.xs,
+      marginHorizontal: spacing.sm,
+    },
     // Floats over the message list rather than sitting in-flow (was between
     // the list and ChatInputBar) so showing/dismissing it never shifts
     // ChatInputBar or the list's scroll position.

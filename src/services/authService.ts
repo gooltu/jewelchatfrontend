@@ -18,8 +18,13 @@ import {
 import { startFactory as startFactoryApi } from '../gameserver/startFactoryApi';
 import { stopFactory as stopFactoryApi } from '../gameserver/stopFactoryApi';
 import { transferJewelsFromFactory as transferJewelsFromFactoryApi } from '../gameserver/transferJewelsFromFactoryApi';
-import { setAuthTokenProvider, setUnauthorizedHandler, setRefreshHandler } from '../gameserver/client';
-import { attemptRefreshAndRetry } from '../gameserver/tokenRefresh';
+import {
+  setAuthTokenProvider,
+  setUnauthorizedHandler,
+  setRefreshHandler,
+  setTokenRefresher,
+} from '../gameserver/client';
+import { attemptRefreshAndRetry, refreshAccessToken } from '../gameserver/tokenRefresh';
 import { store } from '../store';
 import { achievementsReceived } from '../store/slices/achievementsSlice';
 import {
@@ -36,6 +41,7 @@ import { userAchievementsReceived } from '../store/slices/userAchievementsSlice'
 import { userFactoriesReceived, factoryStarted, factoryStopped } from '../store/slices/userFactorySlice';
 import { getGameServerTimeDelta, parseServerTimestamp } from './timeSyncService';
 import * as chatService from './chatService';
+import * as aiService from './aiService';
 
 export const COUNTRY_CODE = '91';
 
@@ -129,6 +135,7 @@ export function configureGameserverAuth(): void {
     void logout();
   });
   setRefreshHandler(attemptRefreshAndRetry);
+  setTokenRefresher(refreshAccessToken);
 }
 
 /**
@@ -611,6 +618,7 @@ let logoutPromise: Promise<void> | null = null;
 export function logout(): Promise<void> {
   if (!logoutPromise) {
     logoutPromise = (async () => {
+      aiService.resetForLogout();
       await chatService.teardownForLogout();
       welcomeSeed = null; // the next account seeds its own welcome chat
       await clearSession();

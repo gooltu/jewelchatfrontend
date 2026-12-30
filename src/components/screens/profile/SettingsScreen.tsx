@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ReceiptText, ShieldCheck, Trash2, User } from 'lucide-react-native';
+import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ReceiptText, ShieldCheck, Sparkles, Trash2, User } from 'lucide-react-native';
 import type { LucideIcon, LucideProps } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +20,7 @@ import { useUserProfile } from '@hooks/useUserProfile';
 import { useAutoSave, type AutoSaveState } from '@hooks/useAutoSave';
 import { useBlockedContacts } from '@hooks/useBlockedContacts';
 import * as authService from '@services/authService';
+import { useJewelAi } from '@hooks/useJewelAi';
 import * as mediaVisibilityService from '@services/mediaVisibilityService';
 import { formatPhoneNumber } from '../../../utils/contactDisplay';
 import { openLegalLink, type LegalLink } from '../../../utils/legalLinks';
@@ -50,6 +51,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const colors = useThemeColors();
   const dispatch = useAppDispatch();
   const currentMode = useAppSelector((state) => state.theme.mode);
+  const { enabled: jewelAiEnabled } = useJewelAi();
   const userIdStr = useAppSelector((state) => state.auth.userId);
   const displayName = useAppSelector((state) => state.auth.displayName);
   const saveToGallery = useAppSelector((state) => state.mediaVisibility.saveToGallery);
@@ -245,6 +247,21 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
           <ChevronRight size={18} color={colors.onSurfaceVariant} />
         </Pressable>
         <Text style={styles.linkCaption}>Diamonds and coins you bought, with their Google Play order ids.</Text>
+        {jewelAiEnabled ? (
+          <>
+            <Pressable
+              testID="settings.ai-wallet"
+              accessibilityRole="button"
+              onPress={() => navigation.navigate('AiWallet')}
+              style={({ pressed }) => [styles.linkRow, pressed && { opacity: states.pressedOpacity }]}
+            >
+              <Sparkles size={20} color={colors.onSurface} strokeWidth={2} />
+              <Text style={[styles.linkLabel, { color: colors.onSurface }]}>AI credits</Text>
+              <ChevronRight size={18} color={colors.onSurfaceVariant} />
+            </Pressable>
+            <Text style={styles.linkCaption}>Jewel AI answers you won, by model, and when they expire.</Text>
+          </>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Privacy & account</Text>
         <Pressable

@@ -51,3 +51,10 @@ export function groupMemberTestID(memberJid: string | null | undefined, localId:
 function jidNode(jid: string | null | undefined): string | null {
   return jid ? jid.split('@')[0] : null;
 }
+
+/** `game.gift.<giftId>` — a Game tab gift card. Children: `.tag` (AI license),
+ * `.rarity` and `.owned` (story cards). Gift ids are server ids, the same on
+ * every device. */
+export function giftCardTestID(giftId: number): string {
+  return `game.gift.${giftId}`;
+}

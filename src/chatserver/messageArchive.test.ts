@@ -136,4 +136,25 @@ describe('archived reactions', () => {
       reaction: null,
     });
   });
+
+  it('carries the model of a Jewel AI answer', () => {
+    expect(archived('', '<jewelai xmlns="urn:jewelchat:ai" model="llama"/>')).toMatchObject({
+      aiModel: 'llama',
+    });
+  });
+
+  it('is no Jewel AI answer without the element', () => {
+    expect(archived('')?.aiModel ?? null).toBeNull();
+  });
+
+  it('carries a Jewel AI document sent into the chat', () => {
+    const prefix = 'uploads/aidocs/8/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/';
+    const m = archived('', `<jewelai xmlns="urn:jewelchat:ai" model="llama"/><aidoc xmlns="urn:jewelchat:ai" prefix="${prefix}" kind="guide" title="Trip"/>`);
+    expect(JSON.parse(m?.aiDocument ?? 'null')).toMatchObject({ kind: 'guide', title: 'Trip', prefix, status: 'done' });
+  });
+
+  it('ignores <aidoc/> on a message that is not from Jewel AI', () => {
+    const prefix = 'uploads/aidocs/8/0b1c2d3e-4f50-4a61-8b72-93a4b5c6d7e8/';
+    expect(archived('', `<aidoc xmlns="urn:jewelchat:ai" prefix="${prefix}" title="Trip"/>`)?.aiDocument ?? null).toBeNull();
+  });
 });

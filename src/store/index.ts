@@ -13,12 +13,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
 
 import achievementsReducer from './slices/achievementsSlice';
+import aiReducer from './slices/aiSlice';
 import authReducer from './slices/authSlice';
 import chatReducer from './slices/chatSlice';
 import childrenReducer from './slices/childrenSlice';
 import factoryReducer from './slices/factorySlice';
 import gameReducer from './slices/gameSlice';
-import giftTasksReducer from './slices/giftTasksSlice';
+import giftCatalogReducer from './slices/giftCatalogSlice';
 import inviteesReducer from './slices/inviteesSlice';
 import jewelPoolReducer from './slices/jewelPoolSlice';
 import loadingReducer from './slices/loadingSlice';
@@ -33,14 +34,23 @@ import themeReducer from './slices/themeSlice';
 import userAchievementsReducer from './slices/userAchievementsSlice';
 import userFactoryReducer from './slices/userFactorySlice';
 
+// Jewel AI: only what the server last said about availability and models
+// (see the note in persistConfig below). Re-read on every launch anyway.
+const aiPersistConfig = {
+  key: 'ai',
+  storage: AsyncStorage,
+  whitelist: ['availability', 'models'],
+};
+
 const rootReducer = combineReducers({
   achievements: achievementsReducer,
+  ai: persistReducer(aiPersistConfig, aiReducer),
   auth: authReducer,
   chat: chatReducer,
   children: childrenReducer,
   factory: factoryReducer,
   game: gameReducer,
-  giftTasks: giftTasksReducer,
+  giftCatalog: giftCatalogReducer,
   invitees: inviteesReducer,
   jewelPool: jewelPoolReducer,
   loading: loadingReducer,
@@ -81,10 +91,10 @@ const persistConfig = {
   //    useTaskElements.ts) — "don't refetch on re-entering the same task"
   //    only needs to survive navigation within a session, which plain
   //    (non-persisted) Redux state already does.
-  //  - `giftTasks` (the paginated /getGiftTasks catalog + per-gift-task
-  //    jewel-requirement cache) is NOT persisted — remaining stock changes
-  //    with every redeem, so GameScreen refetches page 0 on every focus
-  //    anyway; same ephemeral treatment as `tasks`/`taskElements`.
+  //  - `giftCatalog` (the Game tab's /gifts/catalog + selected tab/chip)
+  //    is NOT persisted — stock, wins and AI availability change on the
+  //    server, so GameScreen refetches it on every focus anyway; same
+  //    ephemeral treatment as `tasks`/`taskElements`.
   //  - `factory` (the /getFactories catalog: definitions + material costs)
   //    IS persisted, like `game` — it's static reference data, not per-user
   //    state, so authService.refreshFactories fetches it once ever (skipped
@@ -132,6 +142,11 @@ const persistConfig = {
   //    asked again on every contact-picker visit.
   //  - `mediaVisibility` holds the user's "save received media to the
   //    gallery" choice, a setting that must survive relaunch.
+  //  - `ai` is persisted only in part, through its own nested config
+  //    (aiPersistConfig): `availability` and `models`, so the Chats tab's
+  //    Jewel AI row and model names show at once on launch instead of after
+  //    the first /ai/models. The wallet and the answer in flight are not:
+  //    the wallet is re-read, and an answer never survives a relaunch.
   //  - `reactions` is the outbox of our own reaction changes not yet sent
   //    (the reactions themselves are in SQLite). Persisted like `roster`'s
   //    pendingChanges, so a reaction made offline isn't lost to an app kill.

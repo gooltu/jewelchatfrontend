@@ -10,6 +10,7 @@ import { store, persistor } from '@store/index';
 import { useAppSelector } from '@store/hooks';
 import { AppNavigator } from '@navigation/AppNavigator';
 import { FloatingLoadingPanel } from '@components/shared/FloatingLoadingPanel';
+import { useGiftFonts } from '@components/shared/gifts/giftFonts';
 import { getDatabase } from '@database/index';
 import * as authService from '@services/authService';
 import * as deviceSecurityService from '@services/deviceSecurityService';
@@ -50,6 +51,7 @@ function ThemeBridge({ children }: { children: ReactNode }) {
 
 function RootContent() {
   const [fontsLoaded] = useAppFonts();
+  const [giftFontsLoaded] = useGiftFonts();
   const [dbReady, setDbReady] = useState(false);
   const colors = useThemeColors();
   // Follow the app's own theme, not the OS scheme: userInterfaceStyle is
@@ -71,7 +73,7 @@ function RootContent() {
   const isSignedIn = useAppSelector((state) => state.auth.status === 'signedIn');
   useNotificationDeepLinking(isSignedIn);
 
-  if (!fontsLoaded || !dbReady) return null;
+  if (!fontsLoaded || !giftFontsLoaded || !dbReady) return null;
 
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>

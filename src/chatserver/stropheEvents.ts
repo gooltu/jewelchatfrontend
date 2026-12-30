@@ -62,6 +62,7 @@ import { resolveReplyParentId } from './replyParent';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
 import type { ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
+import { readAiDocument, readJewelAiModel } from './jewelAi';
 
 /** XEP-0085 Chat State Notifications. */
 const CHAT_STATES_NS = 'http://jabber.org/protocol/chatstates';
@@ -384,7 +385,12 @@ async function handleMessageStanza(
   }
 
   const now = Date.now();
-  const jewel = creatorJid === myJid ? null : takeJewel();
+  // A Jewel AI answer (`<jewelai/>`) is stored with its model and gets no
+  // jewel: it was made by a model, not typed by a person (see jewelAi.ts).
+  const aiModel = readJewelAiModel(stanza);
+  // A Jewel AI document sent into the chat (`<aidoc/>`, see jewelAi.ts).
+  const aiDocument = aiModel ? readAiDocument(stanza) : null;
+  const jewel = creatorJid === myJid || aiModel ? null : takeJewel();
   await insertIncomingMessage({
     IS_GROUP_MSG: isGroupMsg ? 1 : 0,
     MSG_TYPE: msgType,
@@ -415,10 +421,12 @@ async function handleMessageStanza(
     MEDIA_DURATION_MS: mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    AI_MODEL: aiModel,
+    AI_DOCUMENT: aiDocument,
   });
 
   await incrementUnreadCount(chatRoomJid);
-  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now });
+  await updateLastMessagePreview(chatRoomJid, { msgText, msgType, createdTime: now, aiModel });
 
   // Send a delivery receipt back unconditionally, matching this server's
   // own unconditional-receipt behavior (no <request/> needed on either
