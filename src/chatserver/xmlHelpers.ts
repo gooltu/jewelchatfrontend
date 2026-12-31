@@ -86,6 +86,24 @@ export function readMessageKind(message: Element): { msgType: number; isForwarde
 }
 
 /**
+ * A photo/video's caption and album membership (receiptStanzas
+ * .withMediaExtrasElements). Absent or blank values come back null; an album
+ * needs an id and a whole, non-negative index.
+ */
+export function readMediaExtras(message: Element): {
+  caption: string | null;
+  album: { id: string; index: number } | null;
+} {
+  const captionElem = firstChildByTagNameNs(message, 'caption', MESSAGE_META_NS);
+  const caption = captionElem?.textContent?.trim() ? captionElem.textContent : null;
+  const albumElem = firstChildByTagNameNs(message, 'album', MESSAGE_META_NS);
+  const id = albumElem?.getAttribute('id') || null;
+  const index = Number(albumElem?.getAttribute('index') || NaN);
+  const album = id && Number.isInteger(index) && index >= 0 ? { id, index } : null;
+  return { caption, album };
+}
+
+/**
  * The quoted parent from a message's bare `<reply id creator/>` element (see
  * receiptStanzas.withReplyElement): its SENDER_MSG_ID and CREATOR_JID as the
  * sender stored them. Null when absent or incomplete ('' counts as absent).

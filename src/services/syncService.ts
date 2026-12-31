@@ -2,6 +2,7 @@ import { $msg } from 'react-native-strophe';
 import { getConnection, isConnected, onConnectionStatusChange } from '../chatserver/stropheClient';
 import {
   withMediaElement,
+  withMediaExtrasElements,
   withMetaElement,
   withReplyElement,
   withActiveChatState,
@@ -177,6 +178,15 @@ async function sendNow(message: ChatMessage): Promise<void> {
             ? message.MEDIA_DURATION_MS
             : null,
       });
+      // Caption and album (migration 014), photo/video only.
+      if (message.MSG_TYPE === MSG_TYPE.IMAGE || message.MSG_TYPE === MSG_TYPE.VIDEO) {
+        stanza = withMediaExtrasElements(stanza, {
+          caption: message.MEDIA_CAPTION,
+          album: message.MEDIA_GROUP_ID
+            ? { id: message.MEDIA_GROUP_ID, index: message.MEDIA_GROUP_INDEX ?? 0 }
+            : null,
+        });
+      }
     }
 
     if (message.IS_REPLY && message.REPLY_PARENT) {

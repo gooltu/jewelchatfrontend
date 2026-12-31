@@ -55,6 +55,35 @@ export function withMetaElement(
 }
 
 /**
+ * Appends the photo/video caption and album membership (migration 014), as
+ * children in MESSAGE_META_NS because the group server keeps only children:
+ *   <caption xmlns=MESSAGE_META_NS>text</caption>
+ *   <album xmlns=MESSAGE_META_NS id="<sender's album id>" index="0"/>
+ * Either may be absent. The body still carries the caption (or "Photo" /
+ * "Video"), so older app versions show it as the chat-list preview.
+ */
+export function withMediaExtrasElements(
+  builder: StropheBuilder,
+  args: {
+    caption?: string | null;
+    album?: { id: string; index: number } | null;
+  },
+): StropheBuilder {
+  let next = builder;
+  if (args.caption) {
+    next = next.up().c('caption', { xmlns: MESSAGE_META_NS }).t(args.caption);
+  }
+  if (args.album) {
+    next = next.up().c('album', {
+      xmlns: MESSAGE_META_NS,
+      id: args.album.id,
+      index: args.album.index,
+    });
+  }
+  return next;
+}
+
+/**
  * Appends the bare (non-namespaced) `<reply/>` sibling element — same
  * informal-extension convention as `<media/>` above, not a registered XEP.
  * `id`/`creator` are the quoted parent's own SENDER_MSG_ID/CREATOR_JID, not

@@ -1018,6 +1018,9 @@ async function persistArchivedMessage(message: ArchivedMessage, myJid: string): 
     MEDIA_DURATION_MS: message.mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    MEDIA_CAPTION: message.mediaCaption,
+    MEDIA_GROUP_ID: message.mediaGroup?.id ?? null,
+    MEDIA_GROUP_INDEX: message.mediaGroup?.index ?? null,
   });
 
   if (!isOwnSentMessage) await incrementUnreadCount(message.chatRoomJid);
@@ -1313,18 +1316,41 @@ export function forwardMessage(message: ChatMessage, targetJids: string[]): Prom
  * receives the messages in the order they appeared in the source chat.
  * The target's chat-list preview is written once, from the last message.
  */
+/** An album's key in its room: an album id is only unique per sender. */
+function albumKey(message: ChatMessage): string | null {
+  return message.MEDIA_GROUP_ID ? `${message.CREATOR_JID ?? ''}|${message.MEDIA_GROUP_ID}` : null;
+}
+
 export async function forwardMessages(messages: ChatMessage[], targetJids: string[]): Promise<void> {
   const myJid = store.getState().auth.jid;
   if (!myJid || messages.length === 0) return;
   const ordered = sortInChatOrder(messages.filter((m) => m.MSG_TYPE !== MSG_TYPE.SYSTEM));
   if (ordered.length === 0) return;
 
+  // Album items forwarded together stay an album in each target, under a new
+  // id (an album id is the sender's, and we are the sender now); a lone item
+  // picked out of an album goes as a plain photo/video.
+  const albumSizes = new Map<string, number>();
+  for (const message of ordered) {
+    const key = albumKey(message);
+    if (key) albumSizes.set(key, (albumSizes.get(key) ?? 0) + 1);
+  }
+
   for (const targetJid of targetJids) {
     const targetContact = await getContactByJid(targetJid);
     const isGroupMsg = targetContact?.IS_GROUP === 1;
     let last: { message: ChatMessage; createdTime: number } | null = null;
+    const targetAlbums = new Map<string, { id: string; next: number }>();
     for (const message of ordered) {
       const now = Date.now();
+      const key = albumKey(message);
+      let album: { id: string; index: number } | null = null;
+      if (key && (albumSizes.get(key) ?? 0) > 1) {
+        const entry = targetAlbums.get(key) ?? { id: newMediaGroupId(), next: 0 };
+        album = { id: entry.id, index: entry.next };
+        entry.next += 1;
+        targetAlbums.set(key, entry);
+      }
       const forwarded = await insertOutgoingMessage({
         IS_GROUP_MSG: isGroupMsg ? 1 : 0,
         MSG_TYPE: message.MSG_TYPE,
@@ -1349,6 +1375,9 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
         MEDIA_SIZE_BYTES: message.MEDIA_SIZE_BYTES,
         MEDIA_MIME: message.MEDIA_MIME,
+        MEDIA_CAPTION: message.MEDIA_CAPTION ?? null,
+        MEDIA_GROUP_ID: album?.id ?? null,
+        MEDIA_GROUP_INDEX: album?.index ?? null,
       });
       enqueueOutgoingMessage(forwarded);
       last = { message, createdTime: now };
@@ -1657,6 +1686,11 @@ export interface SendPreparedMediaParams {
   senderJid: string;
   senderName: string | null;
   prepared: PreparedUpload;
+  /** Text sent with the photo/video (migration 014). Also the body, so
+   * older app versions and the chat-list preview show it. */
+  caption?: string | null;
+  /** Album membership when several photos/videos are sent together. */
+  album?: { id: string; index: number } | null;
 }
 
 /**
@@ -1676,6 +1710,8 @@ async function sendPreparedMediaMessage(
 ): Promise<ChatMessage> {
   const now = Date.now();
   const kind = msgType === MSG_TYPE.VIDEO ? 'video' : msgType === MSG_TYPE.VOICE ? 'voice' : 'image';
+  const caption = kind === 'voice' ? null : params.caption?.trim() || null;
+  const bodyText = caption ?? placeholderText;
 
   const message = await insertOutgoingMessage({
     IS_GROUP_MSG: params.isGroupMsg ? 1 : 0,
@@ -1689,7 +1725,7 @@ async function sendPreparedMediaMessage(
     JEWEL_TYPE: null,
     JEWEL_CODE: null,
     IS_JEWEL_PICKED: 0,
-    MSG_TEXT: placeholderText,
+    MSG_TEXT: bodyText,
     MEDIA_UPLOADED: 0,
     MEDIA_CLOUD: params.prepared.localUri,
     MEDIA_CLOUD_THUMBNAIL: params.prepared.thumbnailLocalUri,
@@ -1701,10 +1737,13 @@ async function sendPreparedMediaMessage(
     MEDIA_DURATION_MS: params.prepared.durationMs,
     MEDIA_SIZE_BYTES: params.prepared.sizeBytes,
     MEDIA_MIME: params.prepared.mimeType,
+    MEDIA_CAPTION: caption,
+    MEDIA_GROUP_ID: kind === 'voice' ? null : (params.album?.id ?? null),
+    MEDIA_GROUP_INDEX: kind === 'voice' ? null : (params.album?.index ?? null),
   });
 
   await updateLastMessagePreview(params.chatRoomJid, {
-    msgText: placeholderText,
+    msgText: bodyText,
     msgType,
     createdTime: now,
   });
@@ -1724,6 +1763,48 @@ export function sendVideoMessage(params: SendPreparedMediaParams): Promise<ChatM
 
 export function sendVoiceMessage(params: SendPreparedMediaParams): Promise<ChatMessage> {
   return sendPreparedMediaMessage(params, MSG_TYPE.VOICE, 'Voice message');
+}
+
+/** A photo or video picked for sending, already prepared for upload. */
+export interface PreparedMediaItem {
+  kind: 'image' | 'video';
+  prepared: PreparedUpload;
+}
+
+/** A fresh album id: unique per sender, the same on every device. */
+export function newMediaGroupId(): string {
+  return `album-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Sends photos/videos picked together, in the order given. One item is sent
+ * as a lone photo/video; two or more as an album: separate messages sharing a
+ * MEDIA_GROUP_ID, drawn as one bubble. The caption goes on the first item,
+ * so it arrives (and is shown) with the album's first upload.
+ * Rows are inserted one by one, and queueMediaUpload uploads one message at a
+ * time per chat, so the items arrive in this order.
+ */
+export async function sendMediaItems(
+  params: Omit<SendPreparedMediaParams, 'prepared' | 'album' | 'caption'> & {
+    items: PreparedMediaItem[];
+    caption?: string | null;
+  },
+): Promise<ChatMessage[]> {
+  const { items, caption, ...base } = params;
+  const albumId = items.length > 1 ? newMediaGroupId() : null;
+  const sent: ChatMessage[] = [];
+  for (const [index, item] of items.entries()) {
+    const itemParams: SendPreparedMediaParams = {
+      ...base,
+      prepared: item.prepared,
+      caption: index === 0 ? caption : null,
+      album: albumId ? { id: albumId, index } : null,
+    };
+    sent.push(
+      await (item.kind === 'video' ? sendVideoMessage(itemParams) : sendImageMessage(itemParams)),
+    );
+  }
+  return sent;
 }
 
 /** Rebuilds a PreparedUpload from a row's own columns — used by both the initial send and every resume attempt. */

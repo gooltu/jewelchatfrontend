@@ -1,5 +1,11 @@
 import { MSG_TYPE } from '../types/chat';
-import { MESSAGE_META_NS, readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
+import {
+  MESSAGE_META_NS,
+  readMediaElement,
+  readMediaExtras,
+  readMessageKind,
+  readReplyElement,
+} from './xmlHelpers';
 
 /** Stands in for the RN DOM polyfill, which returns '' for a missing attribute. */
 function mediaElem(attrs: Record<string, string>): Element {
@@ -46,11 +52,13 @@ interface FakeNode {
   tag: string;
   attrs?: Record<string, string>;
   children?: FakeNode[];
+  text?: string;
 }
 function el(node: FakeNode): Element {
   const all = (n: FakeNode): FakeNode[] => (n.children ?? []).flatMap((c) => [c, ...all(c)]);
   return {
     getAttribute: (name: string) => node.attrs?.[name] ?? '',
+    textContent: node.text ?? '',
     getElementsByTagName: (tag: string) =>
       all(node)
         .filter((c) => c.tag === tag)
@@ -144,5 +152,44 @@ describe('readReplyElement', () => {
         el({ tag: 'message', children: [body, { tag: 'reply', attrs: { id: 'm9' } }] }),
       ),
     ).toBeNull();
+  });
+});
+
+describe('readMediaExtras', () => {
+  it('reads a caption and album from MESSAGE_META_NS children', () => {
+    const msg = el({
+      tag: 'message',
+      children: [
+        { tag: 'body', text: 'Goa!' },
+        { tag: 'caption', attrs: { xmlns: MESSAGE_META_NS }, text: 'Goa!' },
+        { tag: 'album', attrs: { xmlns: MESSAGE_META_NS, id: 'album-1', index: '2' } },
+      ],
+    });
+    expect(readMediaExtras(msg)).toEqual({ caption: 'Goa!', album: { id: 'album-1', index: 2 } });
+  });
+
+  it('ignores a blank caption, an album with no id, and a bad index', () => {
+    const msg = (album: Record<string, string>) =>
+      el({
+        tag: 'message',
+        children: [
+          { tag: 'caption', attrs: { xmlns: MESSAGE_META_NS }, text: '   ' },
+          { tag: 'album', attrs: { xmlns: MESSAGE_META_NS, ...album } },
+        ],
+      });
+    expect(readMediaExtras(msg({ index: '0' }))).toEqual({ caption: null, album: null });
+    expect(readMediaExtras(msg({ id: 'a', index: '-1' })).album).toBeNull();
+    expect(readMediaExtras(msg({ id: 'a', index: 'x' })).album).toBeNull();
+  });
+
+  it('ignores <caption/> and <album/> in another namespace (an older or foreign client)', () => {
+    const msg = el({
+      tag: 'message',
+      children: [
+        { tag: 'caption', text: 'hi' },
+        { tag: 'album', attrs: { id: 'a', index: '0' } },
+      ],
+    });
+    expect(readMediaExtras(msg)).toEqual({ caption: null, album: null });
   });
 });

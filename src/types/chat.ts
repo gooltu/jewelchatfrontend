@@ -72,6 +72,14 @@ export interface ChatMessage {
   MEDIA_SIZE_BYTES: number | null;
   MEDIA_MIME: string | null;
   IS_STARRED: number;
+  /** Migration 014. Text sent with a photo/video (or with a whole album, on
+   * its first item). Null for every other message. */
+  MEDIA_CAPTION?: string | null;
+  /** Migration 014. The sender's album id, shared by every photo/video sent
+   * together and the same on every device; null for a lone photo/video. */
+  MEDIA_GROUP_ID?: string | null;
+  /** Migration 014. 0-based position in its album. */
+  MEDIA_GROUP_INDEX?: number | null;
 }
 
 export interface GroupMember {

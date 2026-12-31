@@ -62,6 +62,24 @@ export async function getMessageById(id: number): Promise<ChatMessage | null> {
   return row ?? null;
 }
 
+/**
+ * Every photo/video of one album in a room, in album order (migration 014).
+ * An album id is only unique per sender, so the creator is part of the key.
+ */
+export async function getAlbumMessages(
+  chatRoomJid: string,
+  creatorJid: string,
+  mediaGroupId: string,
+): Promise<ChatMessage[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<ChatMessage>(
+    `SELECT * FROM ChatMessage
+      WHERE CHAT_ROOM_JID = ? AND CREATOR_JID = ? AND MEDIA_GROUP_ID = ?
+      ORDER BY MEDIA_GROUP_INDEX ASC, SEQUENCE ASC;`,
+    [chatRoomJid, creatorJid, mediaGroupId],
+  );
+}
+
 export async function getMessageBySenderMsgId(
   chatRoomJid: string,
   creatorJid: string,
@@ -135,8 +153,9 @@ export async function insertOutgoingMessage(
       SENDER_NAME, IS_READ, IS_DELIVERED, IS_SUBMITTED, TIME_CREATED,
       IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT, MEDIA_UPLOADED, MEDIA_CLOUD,
       MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY, REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME,
+      MEDIA_CAPTION, MEDIA_GROUP_ID, MEDIA_GROUP_INDEX
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -164,6 +183,10 @@ export async function insertOutgoingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      // Migration 014.
+      message.MEDIA_CAPTION ?? null,
+      message.MEDIA_GROUP_ID ?? null,
+      message.MEDIA_GROUP_INDEX ?? null,
     ],
   );
 
@@ -199,8 +222,9 @@ export async function insertIncomingMessage(
       IS_SUBMITTED, TIME_CREATED, IS_ERROR, JEWEL_TYPE, JEWEL_CODE, IS_JEWEL_PICKED, MSG_TEXT,
       MEDIA_UPLOADED, MEDIA_CLOUD, MEDIA_CLOUD_THUMBNAIL, SEQUENCE, IS_REPLY,
       REPLY_PARENT, IS_FORWARD, IS_STARRED,
-      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?);`,
+      MEDIA_WIDTH, MEDIA_HEIGHT, MEDIA_DURATION_MS, MEDIA_SIZE_BYTES, MEDIA_MIME,
+      MEDIA_CAPTION, MEDIA_GROUP_ID, MEDIA_GROUP_INDEX
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_SEQUENCE_SQL}, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       message.IS_GROUP_MSG,
       message.MSG_TYPE,
@@ -233,6 +257,10 @@ export async function insertIncomingMessage(
       message.MEDIA_DURATION_MS ?? null,
       message.MEDIA_SIZE_BYTES ?? null,
       message.MEDIA_MIME ?? null,
+      // Migration 014.
+      message.MEDIA_CAPTION ?? null,
+      message.MEDIA_GROUP_ID ?? null,
+      message.MEDIA_GROUP_INDEX ?? null,
     ],
   );
 }

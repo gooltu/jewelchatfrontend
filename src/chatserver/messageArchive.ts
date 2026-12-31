@@ -1,7 +1,8 @@
 import { $iq, Strophe, type StropheConnection } from 'react-native-strophe';
 import { getConnection, isConnected } from './stropheClient';
 import { firstChildByTagName, firstChildByTagNameNs } from './stropheEvents';
-import { readMediaElement, readMessageKind, readReplyElement } from './xmlHelpers';
+import { readMediaElement, readMediaExtras, readMessageKind, readReplyElement } from './xmlHelpers';
+import { MSG_TYPE } from '../types/chat';
 import { readReactionsElement, type ReactionPayload } from './reactions';
 
 /** XEP-0313 Message Archive Management. */
@@ -31,6 +32,9 @@ export interface ArchivedMessage {
   mediaLink: string | null;
   mediaThumbnail: string | null;
   mediaDurationMs: number | null;
+  /** Photo/video caption and album (migration 014); null otherwise. */
+  mediaCaption: string | null;
+  mediaGroup: { id: string; index: number } | null;
   timestampMs: number;
   isGroupMsg: boolean;
 }
@@ -225,6 +229,10 @@ export function handleResultStanza(
   // readMessageKind falls back to the <meta/> and <media/> children.
   const { msgType, isForwarded } = readMessageKind(original);
   const media = readMediaElement(firstChildByTagName(original, 'media'));
+  const extras =
+    msgType === MSG_TYPE.IMAGE || msgType === MSG_TYPE.VIDEO
+      ? readMediaExtras(original)
+      : { caption: null, album: null };
 
   const delay = forwarded && firstChildByTagNameNs(forwarded, 'delay', DELAY_NS);
   const stamp = delay?.getAttribute('stamp');
@@ -241,6 +249,8 @@ export function handleResultStanza(
     mediaLink: media.link,
     mediaThumbnail: media.thumbnail,
     mediaDurationMs: media.durationMs,
+    mediaCaption: extras.caption,
+    mediaGroup: extras.album,
     timestampMs: stamp ? new Date(stamp).getTime() : Date.now(),
     isGroupMsg,
   });

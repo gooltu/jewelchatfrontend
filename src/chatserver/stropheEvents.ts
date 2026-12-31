@@ -55,12 +55,13 @@ import {
   firstChildByTagName,
   firstChildByTagNameNs,
   readMediaElement,
+  readMediaExtras,
   readMessageKind,
   readReplyElement,
 } from './xmlHelpers';
 import { resolveReplyParentId } from './replyParent';
 import { resolveGroupMemberDisplayName } from '../services/identityService';
-import type { ChatMessage } from '../types/chat';
+import { MSG_TYPE, type ChatMessage } from '../types/chat';
 import { takeJewel } from '../services/jewelPoolService';
 
 /** XEP-0085 Chat State Notifications. */
@@ -356,6 +357,9 @@ async function handleMessageStanza(
     thumbnail: mediaThumbnail,
     durationMs: mediaDurationMs,
   } = readMediaElement(firstChildByTagName(stanza, 'media'));
+  // Caption and album (migration 014): photos/videos only.
+  const isPhotoOrVideo = msgType === MSG_TYPE.IMAGE || msgType === MSG_TYPE.VIDEO;
+  const mediaExtras = isPhotoOrVideo ? readMediaExtras(stanza) : { caption: null, album: null };
 
   // Bare <reply/>: the quoted parent's SENDER_MSG_ID/CREATOR_JID, resolved
   // to this device's own local _ID (see replyParent.ts; catch-up does the same).
@@ -415,6 +419,9 @@ async function handleMessageStanza(
     MEDIA_DURATION_MS: mediaDurationMs,
     MEDIA_SIZE_BYTES: null,
     MEDIA_MIME: null,
+    MEDIA_CAPTION: mediaExtras.caption,
+    MEDIA_GROUP_ID: mediaExtras.album?.id ?? null,
+    MEDIA_GROUP_INDEX: mediaExtras.album?.index ?? null,
   });
 
   await incrementUnreadCount(chatRoomJid);

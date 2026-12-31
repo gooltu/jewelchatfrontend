@@ -1,4 +1,9 @@
-import { withActiveChatState, withMediaElement, withMetaElement } from './receiptStanzas';
+import {
+  withActiveChatState,
+  withMediaElement,
+  withMediaExtrasElements,
+  withMetaElement,
+} from './receiptStanzas';
 import { MESSAGE_META_NS } from './xmlHelpers';
 
 // The real react-native-strophe (a sibling file: package) can't load under
@@ -91,5 +96,31 @@ describe('withMetaElement', () => {
     expect(Strophe.serialize(stanza.tree())).toContain(
       `<meta xmlns='${MESSAGE_META_NS}' type='0'/>`,
     );
+  });
+});
+
+describe('withMediaExtrasElements', () => {
+  it('adds the caption and album after <media/>, both in MESSAGE_META_NS', () => {
+    let stanza = $msg({ to: 'room@muclight.jewelchat.net', type: 'groupchat', id: '12' })
+      .c('body', {})
+      .t('Goa!');
+    stanza = withMediaElement(stanza, { msgType: 4, link: 'uploads/media/5/p.jpg' });
+    stanza = withMediaExtrasElements(stanza, {
+      caption: 'Goa!',
+      album: { id: 'album-1', index: 0 },
+    });
+    expect(Strophe.serialize(stanza.tree())).toContain(
+      `<media number='4' link='uploads/media/5/p.jpg'/><caption xmlns='${MESSAGE_META_NS}'>Goa!</caption><album xmlns='${MESSAGE_META_NS}' id='album-1' index='0'/>`,
+    );
+  });
+
+  it('adds nothing for a lone photo with no caption', () => {
+    const stanza = withMediaExtrasElements($msg({ to: 'a@b' }).c('body', {}).t('Photo'), {
+      caption: null,
+      album: null,
+    });
+    const xml = Strophe.serialize(stanza.tree());
+    expect(xml).not.toContain('caption');
+    expect(xml).not.toContain('album');
   });
 });
