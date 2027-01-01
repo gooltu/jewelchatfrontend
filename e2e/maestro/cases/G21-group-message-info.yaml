@@ -1,0 +1,77 @@
+# G21: Message info for our own group message lists members by receipt: at
+# first everyone is under Remaining; as members' receipts arrive (screen
+# open) they move to Delivered to and Read by. A member's message has no Info.
+appId: net.jewelchat.app
+name: G21
+tags: [group]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-create, BOT: "${BOT1}", KEY: info, NAME: "Info group ${output.runId}", MEMBERS: "device,${BOT2},${BOT3}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: ${output.u1 = output.bots[BOT1].userId}
+- evalScript: ${output.u2 = output.bots[BOT2].userId}
+- evalScript: ${output.u3 = output.bots[BOT3].userId}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-send, BOT: "${BOT1}", ROOM: "@info", TEXT: "Member says ${output.runId}" }
+- runFlow:
+    file: ../group/open-group.yaml
+    env: { GROUP: "Info group ${output.runId}" }
+- runFlow:
+    file: ../group/send.yaml
+    env: { TEXT: "Group info ${output.runId}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-group-message, BOT: "${BOT1}", ROOM: "@info", CONTAINS: "Group info ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+
+- runFlow:
+    file: ../group/open-message-info.yaml
+    env: { TEXT: "Group info ${output.runId}" }
+- assertVisible: { id: "message-info.read-by.none" }
+- assertVisible: { id: "message-info.delivered-to.none" }
+- extendedWaitUntil:
+    visible: { id: "message-info.remaining.member.${output.u1}" }
+    timeout: 10000
+- assertVisible: { id: "message-info.remaining.member.${output.u2}" }
+- assertVisible: { id: "message-info.remaining.member.${output.u3}" }
+# Group receipts go straight to the sender (the bots don't send them on
+# their own in groups).
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: ack, BOT: "${BOT1}", MSG_ID: "${output.msg}", KIND: received, TO: device }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: ack, BOT: "${BOT1}", MSG_ID: "${output.msg}", KIND: displayed, TO: device }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: ack, BOT: "${BOT2}", MSG_ID: "${output.msg}", KIND: received, TO: device }
+- extendedWaitUntil:
+    visible: { id: "message-info.read-by.member.${output.u1}.time", text: "Today.*" }
+    timeout: 15000
+- extendedWaitUntil:
+    visible: { id: "message-info.delivered-to.member.${output.u2}.time", text: "Today.*" }
+    timeout: 15000
+- assertVisible: { id: "message-info.remaining.member.${output.u3}" }
+- assertNotVisible: { id: "message-info.remaining.member.${output.u1}" }
+- assertNotVisible: { id: "message-info.remaining.member.${output.u2}" }
+- assertNotVisible: { id: "message-info.read-by.member.${output.u2}" }
+- takeScreenshot: group-info-receipts
+- runFlow: ../subflows/go-back.yaml
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 5000
+# A member's message: no Info.
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Member says ${output.runId}" }
+- assertVisible: { id: "chat-detail.selection.reply" }
+- assertNotVisible: { id: "chat-detail.selection.info" }
+- tapOn: { id: "chat-detail.selection.cancel" }

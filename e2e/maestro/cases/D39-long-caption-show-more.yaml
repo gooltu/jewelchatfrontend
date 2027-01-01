@@ -1,0 +1,65 @@
+# D39: a long photo caption (~1000 characters) arrives collapsed behind
+# "Show more", on a single photo and on an album; tapping it shows the whole
+# caption. A short caption has no link.
+appId: net.jewelchat.app
+name: D39
+tags: [direct, media]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+# Same length as D24's long text: past the 750 at which a bubble collapses.
+- evalScript: ${output.longCap = 'CAPSTART ' + output.runId + ' ' + new Array(41).join('the quick brown fox ') + 'CAPEND ' + output.runId}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", CAPTION: "Short cap ${output.runId}" }
+- evalScript: ${output.short = output.photos[0]}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.short}.caption", text: ".*Short cap ${output.runId}.*" }
+    timeout: 30000
+- assertNotVisible: { id: "chat-detail.message.${output.short}.caption.more" }
+
+# Single photo.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", CAPTION: "${output.longCap}" }
+- evalScript: ${output.single = output.photos[0]}
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.single}.caption.more" }
+    direction: UP
+    timeout: 30000
+- assertNotVisible:
+    id: "chat-detail.message.${output.single}.caption"
+    text: ".*CAPEND ${output.runId}"
+- takeScreenshot: caption-collapsed
+- tapOn: { id: "chat-detail.message.${output.single}.caption.more" }
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.single}.caption", text: "CAPSTART ${output.runId} .*CAPEND ${output.runId}" }
+    direction: DOWN
+    visibilityPercentage: 30
+    timeout: 15000
+- assertNotVisible: { id: "chat-detail.message.${output.single}.caption.more" }
+
+# Album: the caption under the album bubble collapses the same way.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", COUNT: "2", CAPTION: "${output.longCap}" }
+- evalScript: ${output.album = output.photos}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.album[0]}.tile.1" }
+    timeout: 30000
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.album[0]}.caption.more" }
+    direction: DOWN
+    timeout: 15000
+- tapOn: { id: "chat-detail.message.${output.album[0]}.caption.more" }
+- scrollUntilVisible:
+    element: { id: "chat-detail.message.${output.album[0]}.caption", text: "CAPSTART ${output.runId} .*CAPEND ${output.runId}" }
+    direction: DOWN
+    visibilityPercentage: 30
+    timeout: 15000
+- assertNotVisible: { id: "chat-detail.message.${output.album[0]}.caption.more" }

@@ -1,0 +1,86 @@
+# G22: group member lists are kept by room version, without opening Group
+# Info. An invite carries only our own entry, so the app fetches the list
+# itself; a member added while the app is in the background shows after it
+# comes back (the room list's version changed). Each list is checked in
+# Message info's Remaining with the phone offline, so only what the app
+# already stored can show. Android only: setAirplaneMode.
+appId: net.jewelchat.app
+name: G22
+tags: [group, android-only]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-create, BOT: "${BOT1}", KEY: ver, NAME: "Version group ${output.runId}", MEMBERS: "device,${BOT2}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- evalScript: ${output.u1 = output.bots[BOT1].userId}
+- evalScript: ${output.u2 = output.bots[BOT2].userId}
+- evalScript: ${output.u3 = output.bots[BOT3].userId}
+- runFlow:
+    file: ../group/open-group.yaml
+    env: { GROUP: "Version group ${output.runId}" }
+- runFlow:
+    file: ../group/send.yaml
+    env: { TEXT: "Before add ${output.runId}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-group-message, BOT: "${BOT1}", ROOM: "@ver", CONTAINS: "Before add ${output.runId}" }
+
+# 1. The invite: both members stored, seen offline.
+- setAirplaneMode: enabled
+- waitForAnimationToEnd: { timeout: 3000 }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- runFlow:
+    file: ../group/open-message-info.yaml
+    env: { TEXT: "Before add ${output.runId}" }
+- extendedWaitUntil:
+    visible: { id: "message-info.remaining.member.${output.u1}" }
+    timeout: 10000
+- assertVisible: { id: "message-info.remaining.member.${output.u2}" }
+- assertNotVisible: { id: "message-info.remaining.member.${output.u3}" }
+- runFlow: ../subflows/go-back.yaml
+- setAirplaneMode: disabled
+
+# 2. A member added while the app is in the background (disconnected).
+- runFlow: ../group/background.yaml
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: group-add, BOT: "${BOT1}", ROOM: "@ver", MEMBER: "${BOT3}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-affiliation, BOT: "${BOT1}", ROOM: "@ver", MEMBER: "${BOT3}", AFFILIATION: member }
+- launchApp: { stopApp: false }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 15000
+# Reaching the new member proves the app reconnected; give the room sync
+# after it a moment to store the new list.
+- runFlow:
+    file: ../group/send.yaml
+    env: { TEXT: "After add ${output.runId}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: wait-group-message, BOT: "${BOT3}", ROOM: "@ver", CONTAINS: "After add ${output.runId}", TIMEOUT_MS: "40000" }
+- extendedWaitUntil:
+    visible: { id: "g22-never-shown" }
+    timeout: 5000
+    optional: true
+- setAirplaneMode: enabled
+- waitForAnimationToEnd: { timeout: 3000 }
+- runFlow: ../subflows/dismiss-logbox.yaml
+- runFlow:
+    file: ../group/open-message-info.yaml
+    env: { TEXT: "After add ${output.runId}" }
+- extendedWaitUntil:
+    visible: { id: "message-info.remaining.member.${output.u3}" }
+    timeout: 10000
+- assertVisible: { id: "message-info.remaining.member.${output.u1}" }
+- assertVisible: { id: "message-info.remaining.member.${output.u2}" }
+- takeScreenshot: roster-after-add
+- runFlow: ../subflows/go-back.yaml
+- setAirplaneMode: disabled

@@ -1,0 +1,11 @@
+# Step: in the open chat, long-press our own message ${TEXT} and tap Info in
+# the selection bar; waits for the Message info screen.
+appId: net.jewelchat.app
+---
+- runFlow:
+    file: select-start.yaml
+    env: { TEXT: "${TEXT}" }
+- tapOn: { id: "chat-detail.selection.info" }
+- extendedWaitUntil:
+    visible: { id: "message-info.sent" }
+    timeout: 10000

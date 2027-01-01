@@ -1,0 +1,73 @@
+# D38: links and phone numbers in messages and captions. Long-pressing a link
+# or a number copies it (toast) without starting selection; tapping a number
+# that is in the phonebook says so and offers Message, which opens that chat.
+# Each message is only the link, so a tap on the text lands on it (link spans
+# are nested text with no ids of their own on device).
+appId: net.jewelchat.app
+name: D38
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# BOT2's chat must exist for the "Message" jump to have a header to check.
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "https://example.com/e2e/${output.runId}" }
+- evalScript: ${output.linkMsg = output.bot.id}
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "${BOT2_PHONE}" }
+- evalScript: ${output.phoneMsg = output.bot.id}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.phoneMsg}.text" }
+    timeout: 20000
+
+# Long-press a link: copied, and no selection mode.
+- longPressOn: { id: "chat-detail.message.${output.linkMsg}.text" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.toast.copied", text: ".*Link copied.*" }
+    timeout: 5000
+- assertNotVisible: { id: "chat-detail.selection" }
+- takeScreenshot: link-copied
+
+# Long-press a number: copied too.
+- longPressOn: { id: "chat-detail.message.${output.phoneMsg}.text" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.toast.copied", text: ".*Phone number copied.*" }
+    timeout: 5000
+- assertNotVisible: { id: "chat-detail.selection" }
+
+# Tap a number that is in the phonebook: "Already in your contacts", Message.
+- tapOn: { id: "chat-detail.message.${output.phoneMsg}.text" }
+- extendedWaitUntil:
+    visible: "Already in your contacts"
+    timeout: 10000
+- assertVisible: "(?i).*saved as ${BOT2_NAME}.*"
+- takeScreenshot: number-in-contacts
+- tapOn: "Message"
+- extendedWaitUntil:
+    visible: { id: "chat-detail.header.title", text: "(?i)${BOT2_NAME}" }
+    timeout: 10000
+- runFlow: ../subflows/go-back.yaml
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.linkMsg}.text" }
+    timeout: 10000
+
+# A link in a photo caption is a link too.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", CAPTION: "https://example.com/caption/${output.runId}" }
+- evalScript: ${output.photo = output.photos[0]}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.photo}.caption" }
+    timeout: 30000
+- longPressOn: { id: "chat-detail.message.${output.photo}.caption" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.toast.copied", text: ".*Link copied.*" }
+    timeout: 5000
+- assertNotVisible: { id: "chat-detail.selection" }

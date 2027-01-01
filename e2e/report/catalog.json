@@ -620,6 +620,47 @@
    "needs": "B01"
   },
   {
+   "id": "D37",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Message info (1:1)",
+   "description": "Info on our own message shows the sent time with Delivered and Read as —; the bot's delivery and read receipts fill them in while the screen is open. An incoming message, or two selected, have no Info button.",
+   "edge": false,
+   "flow": "maestro/cases/D37-message-info.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D38",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Links and phone numbers",
+   "description": "Long-pressing a link or a phone number in a message copies it with a toast and no selection; tapping a number from the phonebook says it's already in contacts and Message opens that chat; a link in a photo caption copies too.",
+   "edge": false,
+   "flow": "maestro/cases/D38-links-phone-numbers.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D39",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Long caption: Show more",
+   "description": "A ~1000-character caption on a photo and on an album arrives collapsed behind Show more; tapping it shows the whole caption. A short caption has no link.",
+   "edge": false,
+   "flow": "maestro/cases/D39-long-caption-show-more.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
@@ -853,6 +894,33 @@
    "description": "A member's two photos with a caption show as one album bubble with the sender's name; the album screen opens, and its first item opens in the viewer as 1 of 2 with the caption.",
    "edge": false,
    "flow": "maestro/cases/G20-group-album.yaml",
+   "needs": "G01"
+  },
+  {
+   "id": "G21",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu",
+    "ios"
+   ],
+   "title": "Message info in a group",
+   "description": "Info on our own group message lists every member under Remaining; as their receipts arrive they move to Delivered to and Read by, live. A member's message has no Info button.",
+   "edge": false,
+   "flow": "maestro/cases/G21-group-message-info.yaml",
+   "needs": "G01"
+  },
+  {
+   "id": "G22",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Member lists kept by room version",
+   "description": "Without opening Group Info: after an invite the app fetches the room's members itself, and a member added while it was in the background is stored once it's back (the room version changed). Both are checked offline in Message info's Remaining.",
+   "edge": true,
+   "flow": "maestro/cases/G22-roster-by-version.yaml",
    "needs": "G01"
   },
   {

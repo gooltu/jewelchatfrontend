@@ -1,0 +1,73 @@
+# D37: Message info for our own 1:1 message. Before any receipt it shows the
+# sent time with Delivered and Read as "—"; the bot's delivery and read
+# receipts then fill them in while the screen is open. An incoming message,
+# or two selected messages, have no Info button.
+appId: net.jewelchat.app
+name: D37
+tags: [direct]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+# Receipts by hand, so the screen can be seen before each one.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: auto-receipts, BOT: "${BOT1}", RECEIVED: "false", DISPLAYED: "false" }
+- runFlow:
+    file: ../subflows/send-from-device.yaml
+    env: { BOT: "${BOT1}", TEXT: "Info one ${output.runId}" }
+- evalScript: ${output.msg = output.bot.id}
+- runFlow:
+    file: ../group/open-message-info.yaml
+    env: { TEXT: "Info one ${output.runId}" }
+- assertVisible: { id: "chat-detail.message.${output.msg}.text", text: "Info one ${output.runId}" }
+- assertVisible: { id: "message-info.sent.time", text: "Today.*" }
+- assertVisible: { id: "message-info.delivered.time", text: "—" }
+- assertVisible: { id: "message-info.read.time", text: "—" }
+- takeScreenshot: info-before-receipts
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: ack, BOT: "${BOT1}", MSG_ID: "${output.msg}", KIND: received, TO: device }
+- extendedWaitUntil:
+    visible: { id: "message-info.delivered.time", text: "Today.*" }
+    timeout: 15000
+- assertVisible: { id: "message-info.read.time", text: "—" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: ack, BOT: "${BOT1}", MSG_ID: "${output.msg}", KIND: displayed, TO: device }
+- extendedWaitUntil:
+    visible: { id: "message-info.read.time", text: "Today.*" }
+    timeout: 15000
+- takeScreenshot: info-after-receipts
+- runFlow: ../subflows/go-back.yaml
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 5000
+# An incoming message: Reply, but no Info.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send, BOT: "${BOT1}", TEXT: "Incoming ${output.runId}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.bot.id}.text", text: "Incoming ${output.runId}" }
+    timeout: 20000
+- runFlow:
+    file: ../group/select-start.yaml
+    env: { TEXT: "Incoming ${output.runId}" }
+- assertVisible: { id: "chat-detail.selection.reply" }
+- assertNotVisible: { id: "chat-detail.selection.info" }
+# Our message added: two selected, still no Info.
+- runFlow:
+    file: ../group/select-toggle.yaml
+    env: { TEXT: "Info one ${output.runId}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.selection.count", text: "2" }
+    timeout: 5000
+- assertNotVisible: { id: "chat-detail.selection.info" }
+- tapOn: { id: "chat-detail.selection.cancel" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 5000
