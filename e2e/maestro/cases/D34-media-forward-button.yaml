@@ -1,0 +1,60 @@
+# D34: the forward button beside a photo bubble forwards it with its caption,
+# marked forwarded; the one beside an album forwards every item, and the other
+# chat gets them as one album (a new album id) with the caption on the first.
+appId: net.jewelchat.app
+name: D34
+tags: [direct, media]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+# The forward picker lists existing chats only.
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT2}" }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", CAPTION: "Fwd one ${output.runId}" }
+- evalScript: ${output.single = output.photos[0]}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.single}.forward" }
+    timeout: 30000
+- tapOn: { id: "chat-detail.message.${output.single}.forward" }
+- runFlow:
+    file: ../group/forward-pick.yaml
+    env: { TARGET: "${BOT2_NAME}" }
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-message
+      BOT: "${BOT2}"
+      CONTAINS: "Fwd one ${output.runId}"
+      EXPECT_MEDIA: "true"
+      EXPECT_CAPTION: "Fwd one ${output.runId}"
+      EXPECT_FORWARDED: "true"
+      EXPECT_ALBUM: "false"
+# An album: one button forwards all of it.
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", COUNT: "2", CAPTION: "Fwd album ${output.runId}" }
+- evalScript: ${output.sentAlbum = output.photos}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.sentAlbum[0]}.tile.1" }
+    timeout: 30000
+- tapOn: { id: "chat-detail.message.${output.sentAlbum[0]}.forward" }
+- runFlow:
+    file: ../group/forward-pick.yaml
+    env: { TARGET: "${BOT2_NAME}" }
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-album
+      BOT: "${BOT2}"
+      COUNT: "2"
+      TIMEOUT_MS: "40000"
+      EXPECT_CAPTION: "Fwd album ${output.runId}"
+      EXPECT_FORWARDED: "true"

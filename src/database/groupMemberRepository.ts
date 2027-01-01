@@ -5,9 +5,16 @@ import type { GroupMember } from '../types/chat';
 
 export async function getGroupMembers(groupJid: string): Promise<GroupMember[]> {
   const db = await getDatabase();
-  return db.getAllAsync<GroupMember>(`SELECT * FROM GroupMembers WHERE GROUP_JID = ?;`, [
-    groupJid,
-  ]);
+  return db.getAllAsync<GroupMember>(`SELECT * FROM GroupMembers WHERE GROUP_JID = ?;`, [groupJid]);
+}
+
+/** Groups with at least one stored member (chatService.syncGroupRooms refetches the rest). */
+export async function getGroupJidsWithMembers(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ GROUP_JID: string }>(
+    `SELECT DISTINCT GROUP_JID FROM GroupMembers WHERE GROUP_JID IS NOT NULL;`,
+  );
+  return new Set(rows.map((row) => row.GROUP_JID));
 }
 
 export async function getGroupMember(

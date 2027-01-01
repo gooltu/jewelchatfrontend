@@ -42,8 +42,8 @@ export function ensureContactsDisclosureAccepted(): Promise<boolean> {
       Alert.alert(
         'Find friends on Jewel Chat',
         'Jewel Chat reads the names and phone numbers in your contacts to show which of your contacts use ' +
-          'Jewel Chat. Your contact list stays on this device. When you tap a contact, that contact\'s phone ' +
-          'number is sent to Jewel Chat\'s server to check whether they have an account.',
+          "Jewel Chat. Your contact list stays on this device. When you tap a contact, that contact's phone " +
+          "number is sent to Jewel Chat's server to check whether they have an account.",
         [
           { text: 'Not now', style: 'cancel', onPress: () => resolve(false) },
           {
@@ -166,7 +166,8 @@ async function reconcilePhonebook(): Promise<void> {
 
   const upserts: contactRepository.PhonebookEntry[] = [];
   for (const [contactNumber, phonebookName] of phonebook) {
-    if (storedNames.get(contactNumber) !== phonebookName) upserts.push({ contactNumber, phonebookName });
+    if (storedNames.get(contactNumber) !== phonebookName)
+      upserts.push({ contactNumber, phonebookName });
   }
 
   // Never remove on a partial read: iOS "limited" access returns only the
@@ -292,7 +293,7 @@ export function startPhonebookAutoSync(): () => void {
  * Resolves true if the OS reports a contact was saved. Android's reply is not
  * always reliable, so callers should re-sync the phonebook either way.
  */
-export async function presentCreateContactForm(phone?: number): Promise<boolean> {
+export async function presentCreateContactForm(phone?: number | string): Promise<boolean> {
   try {
     if (phone == null && Platform.OS === 'android') {
       const result = await IntentLauncher.startActivityAsync('android.intent.action.INSERT', {
@@ -302,7 +303,11 @@ export async function presentCreateContactForm(phone?: number): Promise<boolean>
       return result.resultCode === IntentLauncher.ResultCode.Success;
     }
     return await DeviceContact.presentCreateForm(
-      phone == null ? {} : { phones: [{ label: 'mobile', number: `+${phone}` }] },
+      phone == null
+        ? {}
+        : {
+            phones: [{ label: 'mobile', number: typeof phone === 'number' ? `+${phone}` : phone }],
+          },
     );
   } catch (error) {
     if (__DEV__) console.log('[contactSyncService] presentCreateContactForm failed:', error);
@@ -310,9 +315,39 @@ export async function presentCreateContactForm(phone?: number): Promise<boolean>
   }
 }
 
+export type AddPhoneNumberResult =
+  | { outcome: 'exists'; name: string; jid: string | null; number: number }
+  | { outcome: 'saved' | 'cancelled' };
+
+/**
+ * A phone number tapped in a message: if it's already in the phonebook
+ * (the synced `Contact` rows), says so instead of opening the form;
+ * otherwise opens the OS create-contact form with it pre-filled, then
+ * re-syncs the phonebook. `raw` is the number as found in the text (digits,
+ * "+" kept if typed). A number in this app's country format is matched
+ * against the phonebook; any other is just offered to the form. Without
+ * contacts access nothing is synced, so the form opens.
+ */
+export async function addPhoneNumberToContacts(raw: string): Promise<AddPhoneNumberResult> {
+  const normalized = normalizePhoneNumber(raw);
+  if (normalized != null) {
+    const existing = await contactRepository.getContactByNumber(normalized);
+    if (existing?.IS_PHONEBOOK_CONTACT === 1) {
+      return {
+        outcome: 'exists',
+        name: existing.PHONEBOOK_CONTACT_NAME ?? existing.CONTACT_NAME ?? `+${normalized}`,
+        jid: existing.JID,
+        number: normalized,
+      };
+    }
+  }
+  const saved = await presentCreateContactForm(normalized ?? raw);
+  void syncPhonebookSilently();
+  return { outcome: saved ? 'saved' : 'cancelled' };
+}
+
 export type ResolveContactResult =
-  | { outcome: 'chat'; jid: string }
-  | { outcome: 'bareProfile'; contact: Contact };
+  { outcome: 'chat'; jid: string } | { outcome: 'bareProfile'; contact: Contact };
 
 /**
  * Tap-to-resolve: uses an already-known JID immediately, otherwise makes a
@@ -335,7 +370,8 @@ export async function resolveContactOnTap(contact: Contact): Promise<ResolveCont
 
   const domain = await getStoredDomain();
   if (!domain) {
-    if (__DEV__) console.log('[contactSyncService] resolveContactOnTap: no stored domain, cannot build JID');
+    if (__DEV__)
+      console.log('[contactSyncService] resolveContactOnTap: no stored domain, cannot build JID');
     return { outcome: 'bareProfile', contact };
   }
 
@@ -353,7 +389,10 @@ export async function resolveContactOnTap(contact: Contact): Promise<ResolveCont
   // housekeeping call in this codebase (see roster-presence-subscriptions
   // plan). Naturally fires only once per contact: the early-return above
   // short-circuits every subsequent tap once JEWELCHAT_ID/JID are set.
-  chatService.addToRosterAndSubscribe(jid, contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? undefined);
+  chatService.addToRosterAndSubscribe(
+    jid,
+    contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? undefined,
+  );
 
   return { outcome: 'chat', jid };
 }

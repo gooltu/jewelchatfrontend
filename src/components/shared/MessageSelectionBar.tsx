@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Copy, Forward, Reply, Star, StarOff, Trash2, X } from 'lucide-react-native';
+import { Copy, Forward, Info, Reply, Star, StarOff, Trash2, X } from 'lucide-react-native';
 import {
   IconButton,
   useStyles,
@@ -23,7 +23,10 @@ interface MessageSelectionBarProps {
   onDelete: () => void;
   /** Set only while exactly one message is selected: Reply shows then. */
   onReply?: () => void;
-  /** Root id; children `.count`, `.cancel`, `.reply`, `.forward`,
+  /** Set only while exactly one of our own messages is selected: Info
+   * (when it was sent, delivered and read) shows then. */
+  onInfo?: () => void;
+  /** Root id; children `.count`, `.cancel`, `.reply`, `.info`, `.forward`,
    * `.star`/`.unstar`, `.copy`, `.delete`. */
   testID?: string;
 }
@@ -31,7 +34,8 @@ interface MessageSelectionBarProps {
 /**
  * Stands in for the conversation header while ChatDetailScreen is in
  * selection mode, which a long-press on any message starts (there is no
- * separate per-message menu): Reply with one message selected, plus Star,
+ * separate per-message menu): Reply with one message selected (and Info
+ * when it is ours), plus Star,
  * Copy, Forward and Delete for one or many. The screen hides the
  * navigator's header meanwhile.
  * App-local, composed from the design system's IconButton: `Header` has no
@@ -49,6 +53,7 @@ export function MessageSelectionBar({
   onCopy,
   onDelete,
   onReply,
+  onInfo,
   testID,
 }: MessageSelectionBarProps) {
   const styles = useStyles(makeStyles);
@@ -72,6 +77,14 @@ export function MessageSelectionBar({
               icon={Reply}
               label="Reply"
               onPress={onReply}
+            />
+          ) : null}
+          {onInfo ? (
+            <IconButton
+              testID={subTestID(testID, 'info')}
+              icon={Info}
+              label="Message info"
+              onPress={onInfo}
             />
           ) : null}
           <IconButton

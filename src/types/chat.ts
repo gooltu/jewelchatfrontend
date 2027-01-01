@@ -31,6 +31,8 @@ export interface Contact {
   IS_UNKNOWN_ACCEPTED: number;
   /** 1 once we left, were removed from, or lost (deleted) this group; the chat stays listed read-only (migration 009). */
   IS_GROUP_LEFT: number;
+  /** MUC Light room version the stored GroupMembers roster matches; null = unknown, refetch (migration 015). */
+  GROUP_VERSION: string | null;
 }
 
 /** A `Contact` row rendered as a chat-list entry — same shape, different lens. */

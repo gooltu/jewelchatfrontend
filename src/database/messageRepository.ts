@@ -62,6 +62,18 @@ export async function getMessageById(id: number): Promise<ChatMessage | null> {
   return row ?? null;
 }
 
+/** Rows by local `_ID`, in the order given; ids with no row are left out. */
+export async function getMessagesByIds(ids: number[]): Promise<ChatMessage[]> {
+  if (ids.length === 0) return [];
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<ChatMessage>(
+    `SELECT * FROM ChatMessage WHERE _ID IN (${ids.map(() => '?').join(', ')});`,
+    ids,
+  );
+  const byId = new Map(rows.map((row) => [row._ID, row]));
+  return ids.map((id) => byId.get(id)).filter((row): row is ChatMessage => !!row);
+}
+
 /**
  * Every photo/video of one album in a room, in album order (migration 014).
  * An album id is only unique per sender, so the creator is part of the key.

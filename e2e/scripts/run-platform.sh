@@ -89,6 +89,7 @@ echo "▸ [$PLATFORM] seeding phonebook"
 SEED="$BOTS,$OTHER:$(phone_of "$OTHER")$CROWD_SEED"
 if [[ "$PLATFORM" == emu ]]; then
   adb -s "$DEV" reverse tcp:8081 tcp:8081 >/dev/null
+  warn_software_gpu "$DEV"
   # Strangers must never be in the phonebook: drop any contact holding one of
   # their numbers (U04 adds one every run; older suites left others behind).
   for n in "${STRANGER_NUMS[@]}" ${CROWD_OUT_NUMS[@]+"${CROWD_OUT_NUMS[@]}"}; do
@@ -102,6 +103,7 @@ if [[ "$PLATFORM" == emu ]]; then
   done
   ANDROID_SERIAL="$DEV" E2E_BOT_PHONES="$SEED" e2e/scripts/seed-contacts.sh >"$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
 else
+  ios_plain_keyboard "$DEV"
   VCF="$OUT/contacts.vcf"; : >"$VCF"
   # addmedia always adds a new contact, so only send numbers the simulator's
   # address book doesn't have yet (re-adding every run piled up duplicates).
@@ -201,7 +203,7 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
   # (Every command in this loop reads from /dev/null: `adb shell` would
   # otherwise swallow the rest of the case list on stdin.)
   [[ "$PLATFORM" == emu ]] && adb -s "$DEV" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 </dev/null
-  if maestro --device "$DEV" test "${ENVS[@]}" --test-output-dir "$DIR" "$FLOW" >"$LOG" 2>&1 </dev/null; then
+  if maestro_run "$DEV" "$DIR" "$LOG" "$FLOW" "${ENVS[@]}"; then
     STATUS=passed; NOTE=""
     [[ "$KNOWN" == 1 ]] && NOTE="known issue looks fixed — update the catalog"
   else
@@ -215,7 +217,7 @@ while IFS=$'\t' read -r ID FLOW NEEDS KNOWN; do
     CONTENT=$(node e2e/bot/contentSummary.mjs "$DIR/content.json" 2>/dev/null </dev/null)
     [[ -n "$CONTENT" ]] && { NOTE="${NOTE:+$NOTE; }$CONTENT"; echo "    $CONTENT"; }
   fi
-  SHOT=$(find "$DIR" -name '*.png' 2>/dev/null </dev/null | sort | tail -1)
+  SHOT=$(last_shot "$DIR")
   record "$ID" --status "$STATUS" --duration "$DUR" --log "$LOG" ${SHOT:+--shot "$SHOT"} ${NOTE:+--note "$NOTE"}
   echo "$ID $STATUS" >>"$RESULTS"
   case $STATUS in passed) PASS=$((PASS + 1)); m="✓";; xfail) XFAIL=$((XFAIL + 1)); m="~";; *) FAIL=$((FAIL + 1)); m="✗";; esac

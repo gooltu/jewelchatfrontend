@@ -1,0 +1,20 @@
+# iOS: waits until the composer holds all of ${TYPED} (just typed with
+# inputText). Tapping send right after typing sent the text without its last
+# character (X02 on the simulator, once the steps stopped idling 7 s between
+# commands). Android hides the composer under the keyboard (see tap-send.yaml),
+# so there it does nothing. Never fails: the sent bubble's own check does.
+appId: net.jewelchat.app
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runScript:
+          file: ../scripts/escape-typed.js
+          env: { TYPED: "${TYPED}" }
+      - extendedWaitUntil:
+          visible:
+            id: "chat-detail.composer.input"
+            text: ${output.typedRe}
+          timeout: 5000
+          optional: true

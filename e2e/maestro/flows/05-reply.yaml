@@ -53,13 +53,9 @@ tags: [chat]
     id: "chat-detail.selection.reply"
 - assertVisible:
     id: "chat-detail.composer.reply"
-- tapOn:
-    id: "chat-detail.composer.input"
-# Let the keyboard finish opening: typing into it while it animates in
-# drops the first characters (seen on a Samsung keyboard).
-- waitForAnimationToEnd:
-    timeout: 2000
-- inputText: "Device reply ${output.runId}"
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "Device reply ${output.runId}", INPUT: "chat-detail.composer.input" }
 - runFlow: ../subflows/tap-send.yaml
 - runScript:
     file: ../scripts/bot.js

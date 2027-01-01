@@ -1,0 +1,34 @@
+# On the forward picker, select the conversation whose row matches ${TARGET}
+# (its name or last message), and make sure it took: a tap that comes right as
+# the picker opens can be lost on iOS (X07, once the steps stopped idling 7 s
+# between commands). The row's radio turns into `.selected` when it lands.
+appId: net.jewelchat.app
+---
+- extendedWaitUntil:
+    visible:
+      id: "forward-message\\.row\\..*"
+      text: "(?i).*${TARGET}.*"
+    timeout: 15000
+- evalScript: ${output.forwardRowPicked = false}
+- repeat:
+    while:
+      true: ${!output.forwardRowPicked}
+    times: 3
+    commands:
+      - tapOn:
+          id: "forward-message\\.row\\..*"
+          text: "(?i).*${TARGET}.*"
+      # Returns as soon as the radio shows selected.
+      - extendedWaitUntil:
+          visible:
+            id: "forward-message\\.row\\..*\\.selected"
+          timeout: 3000
+          optional: true
+      - runFlow:
+          when:
+            visible:
+              id: "forward-message\\.row\\..*\\.selected"
+          commands:
+            - evalScript: ${output.forwardRowPicked = true}
+- assertVisible:
+    id: "forward-message\\.row\\..*\\.selected"

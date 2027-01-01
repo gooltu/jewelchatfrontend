@@ -40,6 +40,8 @@ import {
   updateGroupName,
   updateGroupAdminFlag,
   clearGroupLeft,
+  setGroupVersion,
+  advanceGroupVersion,
 } from '../database/contactRepository';
 import {
   upsertGroupMember,
@@ -48,7 +50,7 @@ import {
   getGroupMembers,
 } from '../database/groupMemberRepository';
 import { RECEIPTS_NS, CHAT_MARKERS_NS, buildReceivedStanza } from './receiptStanzas';
-import { parseAffiliationUsers } from './muclight';
+import { parseAffiliationUsers, readRoomVersions } from './muclight';
 import { recordGroupExit } from './groupLeave';
 import { isGenuineRosterPush, readRosterItems, type RosterItem } from './roster';
 import {
@@ -76,6 +78,9 @@ export interface StropheEventCallbacks {
   onReactionsChanged?: (chatRoomJid: string, senderMsgId: string) => void;
   onTypingChanged?: (chatRoomJid: string, isTyping: boolean) => void;
   onGroupRosterChanged?: (groupJid: string) => void;
+  /** Our stored member list for this group may be out of date (we were just
+   * added, or missed a change): fetch it once (chatService.refreshGroupMembers). */
+  onGroupRosterStale?: (groupJid: string) => void;
   onPresenceChanged?: (jid: string, isOnline: boolean) => void;
   onSubscriptionRequest?: (fromJid: string) => void;
   /** A roster push: the server changed these items (a subscription accepted, cancelled, or removed). */
@@ -651,7 +656,30 @@ export async function handleGroupAffiliationsNotification(
     myEntry?.affiliation ?? null,
   );
 
+  await followRosterVersion(groupJid, xEl, callbacks);
   callbacks.onGroupRosterChanged?.(groupJid);
+}
+
+/**
+ * Keeps Contact.GROUP_VERSION (migration 015) in step with a live change.
+ * A notice carries the change only, with `<prev-version>` when we were
+ * already a member: if that is the version our roster matches, the change
+ * just applied brings it to `<version>`. Without a matching prev-version
+ * (we were just added, which also means the notice held only our own entry,
+ * or we missed a change) the roster may be incomplete: mark it unknown and
+ * fetch it once.
+ */
+async function followRosterVersion(
+  groupJid: string,
+  xEl: Element,
+  callbacks: StropheEventCallbacks,
+): Promise<void> {
+  const { prevVersion, version } = readRoomVersions(xEl);
+  if (!version) return;
+  if ((await getContactByJid(groupJid))?.GROUP_VERSION === version) return;
+  if (prevVersion && (await advanceGroupVersion(groupJid, prevVersion, version))) return;
+  await setGroupVersion(groupJid, null);
+  callbacks.onGroupRosterStale?.(groupJid);
 }
 
 /**
@@ -746,6 +774,12 @@ async function handleGroupConfigurationNotification(
   stanzaId: string | null,
   callbacks: StropheEventCallbacks,
 ): Promise<void> {
+  // A rename bumps the room version too. It doesn't change members, so only
+  // follow it when we hold the version it was made to; otherwise the next
+  // connect's version check refetches the roster once.
+  const { prevVersion, version } = readRoomVersions(xEl);
+  if (prevVersion && version) await advanceGroupVersion(groupJid, prevVersion, version);
+
   const roomname = firstChildByTagName(xEl, 'roomname')?.textContent;
   if (!roomname) return;
 

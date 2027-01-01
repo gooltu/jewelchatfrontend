@@ -3,7 +3,13 @@ import * as contactRepository from '@database/contactRepository';
 import * as chatService from './chatService';
 import { AppState } from 'react-native';
 import { addContactsChangeListener } from 'expo-contacts';
-import { startPhonebookAutoSync, syncPhonebook, syncPhonebookSilently } from './contactSyncService';
+import { Contact as DeviceContact } from 'expo-contacts';
+import {
+  addPhoneNumberToContacts,
+  startPhonebookAutoSync,
+  syncPhonebook,
+  syncPhonebookSilently,
+} from './contactSyncService';
 
 // jest.mock calls are hoisted above these imports by babel-jest.
 jest.mock('expo-contacts/legacy', () => ({
@@ -18,6 +24,7 @@ jest.mock('expo-contacts', () => ({
 }));
 jest.mock('@database/contactRepository', () => ({
   getPhonebookEntries: jest.fn(async () => []),
+  getContactByNumber: jest.fn(async () => null),
   applyPhonebookChanges: jest.fn(async () => ({ removedJids: [], restored: [] })),
 }));
 jest.mock('@gameserver/contactLookupApi', () => ({}));
@@ -38,7 +45,10 @@ const getPhonebookEntries = contactRepository.getPhonebookEntries as jest.Mock;
 const applyChanges = contactRepository.applyPhonebookChanges as jest.Mock;
 
 const phonebook = (...people: { name: string; numbers: string[] }[]) => ({
-  data: people.map((p) => ({ name: p.name, phoneNumbers: p.numbers.map((number) => ({ number })) })),
+  data: people.map((p) => ({
+    name: p.name,
+    phoneNumbers: p.numbers.map((number) => ({ number })),
+  })),
 });
 
 describe('syncPhonebook', () => {
@@ -102,7 +112,9 @@ describe('syncPhonebook', () => {
   });
 
   it('takes a deleted JewelChat contact off the roster, and puts a re-added one back', async () => {
-    getPhonebookEntries.mockResolvedValueOnce([{ contactNumber: 919000000003, phonebookName: 'Gone' }]);
+    getPhonebookEntries.mockResolvedValueOnce([
+      { contactNumber: 919000000003, phonebookName: 'Gone' },
+    ]);
     getContactsAsync.mockResolvedValueOnce(phonebook({ name: 'Back', numbers: ['9000000005'] }));
     applyChanges.mockResolvedValueOnce({
       removedJids: ['3@jewelchat.net'],
@@ -118,7 +130,9 @@ describe('syncPhonebook', () => {
   });
 
   it('does no writes and no refresh when nothing changed', async () => {
-    getPhonebookEntries.mockResolvedValueOnce([{ contactNumber: 919000000001, phonebookName: 'Asha' }]);
+    getPhonebookEntries.mockResolvedValueOnce([
+      { contactNumber: 919000000001, phonebookName: 'Asha' },
+    ]);
     getContactsAsync.mockResolvedValueOnce(phonebook({ name: 'Asha', numbers: ['9000000001'] }));
 
     await syncPhonebook();
@@ -165,7 +179,9 @@ describe('syncPhonebookSilently', () => {
   });
 
   it('syncs once the user has allowed it', async () => {
-    getContactsAsync.mockResolvedValueOnce(phonebook({ name: 'Asha', numbers: ['9000000001', '9000000002'] }));
+    getContactsAsync.mockResolvedValueOnce(
+      phonebook({ name: 'Asha', numbers: ['9000000001', '9000000002'] }),
+    );
     await syncPhonebookSilently();
 
     expect(Contacts.requestPermissionsAsync).not.toHaveBeenCalled();
@@ -203,7 +219,9 @@ describe('startPhonebookAutoSync', () => {
 
     // The user opens Select Contact and allows access.
     getPermissionsAsync.mockResolvedValue({ status: 'granted', accessPrivileges: 'all' });
-    getContactsAsync.mockResolvedValue(phonebook({ name: 'Asha', numbers: ['9000000001', '9000000002'] }));
+    getContactsAsync.mockResolvedValue(
+      phonebook({ name: 'Asha', numbers: ['9000000001', '9000000002'] }),
+    );
     await syncPhonebook();
     await flush();
     expect(addContactsChangeListener).toHaveBeenCalledTimes(1);
@@ -233,5 +251,52 @@ describe('startPhonebookAutoSync', () => {
     stopAgain();
     (addContactsChangeListener as jest.Mock).mockImplementation(() => ({ remove: jest.fn() }));
     getPhonebookEntries.mockResolvedValue([]);
+  });
+});
+
+describe('addPhoneNumberToContacts', () => {
+  const getContactByNumber = contactRepository.getContactByNumber as jest.Mock;
+  const presentCreateForm = DeviceContact.presentCreateForm as jest.Mock;
+
+  beforeEach(() => {
+    getContactByNumber.mockReset().mockResolvedValue(null);
+    presentCreateForm.mockReset().mockResolvedValue(true);
+    getContactsAsync.mockResolvedValue(phonebook());
+  });
+
+  it('says a phonebook contact is already saved, without opening the form', async () => {
+    getContactByNumber.mockResolvedValue({
+      IS_PHONEBOOK_CONTACT: 1,
+      PHONEBOOK_CONTACT_NAME: 'Priya',
+      CONTACT_NAME: null,
+      JID: '7@jewelchat.net',
+    });
+    await expect(addPhoneNumberToContacts('98765 43210'.replace(/\D/g, ''))).resolves.toEqual({
+      outcome: 'exists',
+      name: 'Priya',
+      jid: '7@jewelchat.net',
+      number: 919876543210,
+    });
+    expect(getContactByNumber).toHaveBeenCalledWith(919876543210);
+    expect(presentCreateForm).not.toHaveBeenCalled();
+  });
+
+  it('opens the form for a number not in the phonebook, pre-filled in +country form', async () => {
+    getContactByNumber.mockResolvedValue({ IS_PHONEBOOK_CONTACT: 0, JID: '7@jewelchat.net' });
+    await expect(addPhoneNumberToContacts('+919876543210')).resolves.toEqual({ outcome: 'saved' });
+    expect(presentCreateForm).toHaveBeenCalledWith({
+      phones: [{ label: 'mobile', number: '+919876543210' }],
+    });
+  });
+
+  it('offers a foreign number to the form as typed, without a phonebook check', async () => {
+    presentCreateForm.mockResolvedValue(false);
+    await expect(addPhoneNumberToContacts('+14155550123')).resolves.toEqual({
+      outcome: 'cancelled',
+    });
+    expect(getContactByNumber).not.toHaveBeenCalled();
+    expect(presentCreateForm).toHaveBeenCalledWith({
+      phones: [{ label: 'mobile', number: '+14155550123' }],
+    });
   });
 });

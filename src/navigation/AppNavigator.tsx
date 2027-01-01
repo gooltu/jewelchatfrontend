@@ -24,8 +24,13 @@ import { SettingsScreen } from '@components/screens/profile/SettingsScreen';
 import { TransactionHistoryScreen } from '@components/screens/profile/TransactionHistoryScreen';
 import { EditProfilePictureScreen } from '@components/screens/profile/EditProfilePictureScreen';
 import { MediaViewerScreen } from '@components/screens/chat/MediaViewerScreen';
+import { MediaComposeScreen } from '@components/screens/chat/MediaComposeScreen';
+import { MediaAlbumScreen } from '@components/screens/chat/MediaAlbumScreen';
+import { MediaEditScreen } from '@components/screens/chat/MediaEditScreen';
+import { VideoEditScreen } from '@components/screens/chat/VideoEditScreen';
 import { ForwardMessageScreen } from '@components/screens/chat/ForwardMessageScreen';
 import { StarredMessagesScreen } from '@components/screens/chat/StarredMessagesScreen';
+import { MessageInfoScreen } from '@components/screens/chat/MessageInfoScreen';
 import { ArchivedChatsScreen } from '@components/screens/chat/ArchivedChatsScreen';
 import { ShareToChatScreen } from '@components/screens/chat/ShareToChatScreen';
 import type { RootStackParamList } from './types';
@@ -65,8 +70,25 @@ function SignedInNavigator() {
         component={MediaViewerScreen}
         options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade' }}
       />
+      <RootStack.Screen
+        name="MediaCompose"
+        component={MediaComposeScreen}
+        options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'slide_from_bottom' }}
+      />
+      <RootStack.Screen name="MediaAlbum" component={MediaAlbumScreen} />
+      <RootStack.Screen
+        name="MediaEdit"
+        component={MediaEditScreen}
+        options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade' }}
+      />
+      <RootStack.Screen
+        name="VideoEdit"
+        component={VideoEditScreen}
+        options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade' }}
+      />
       <RootStack.Screen name="ForwardMessage" component={ForwardMessageScreen} />
       <RootStack.Screen name="StarredMessages" component={StarredMessagesScreen} />
+      <RootStack.Screen name="MessageInfo" component={MessageInfoScreen} />
       <RootStack.Screen name="ArchivedChats" component={ArchivedChatsScreen} />
       <RootStack.Screen name="ShareToChat" component={ShareToChatScreen} />
     </RootStack.Navigator>

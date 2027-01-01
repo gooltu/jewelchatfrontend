@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ban, ChevronRight, FileText, Images, MessageSquareText, Phone, ReceiptText, ShieldCheck, Trash2, User } from 'lucide-react-native';
 import type { LucideIcon, LucideProps } from 'lucide-react-native';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   useStyles,
@@ -21,6 +21,7 @@ import { useAutoSave, type AutoSaveState } from '@hooks/useAutoSave';
 import { useBlockedContacts } from '@hooks/useBlockedContacts';
 import * as authService from '@services/authService';
 import * as mediaVisibilityService from '@services/mediaVisibilityService';
+import { selectSaveReceivedMedia } from '@store/slices/mediaVisibilitySlice';
 import { formatPhoneNumber } from '../../../utils/contactDisplay';
 import { openLegalLink, type LegalLink } from '../../../utils/legalLinks';
 import type { RootScreenProps } from '@navigation/types';
@@ -52,7 +53,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
   const currentMode = useAppSelector((state) => state.theme.mode);
   const userIdStr = useAppSelector((state) => state.auth.userId);
   const displayName = useAppSelector((state) => state.auth.displayName);
-  const saveToGallery = useAppSelector((state) => state.mediaVisibility.saveToGallery);
+  const saveToGallery = useAppSelector(selectSaveReceivedMedia);
   const { contacts: blockedContacts } = useBlockedContacts();
 
   const numericUserId = userIdStr ? Number(userIdStr) : null;
@@ -223,14 +224,16 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
           <Switch
             testID="settings.media-visibility"
             value={saveToGallery}
-            onValueChange={(enabled) => void mediaVisibilityService.setSaveToGallery(enabled)}
+            onValueChange={(enabled) => void mediaVisibilityService.setSaveReceivedMedia(enabled)}
             trackColor={{ true: colors.primary, false: colors.outlineVariant }}
             thumbColor={saveToGallery ? colors.primaryContainer : colors.onSurfaceVariant}
             accessibilityLabel="Media visibility"
           />
         </View>
         <Text style={styles.linkCaption}>
-          Save received photos and videos to the JewelChat album in your gallery when you open them.
+          {Platform.OS === 'ios'
+            ? 'Save received photos and videos to Photos when you open them.'
+            : 'Save received photos and videos to the JewelChat album in your gallery when you open them.'}
         </Text>
 
         <Text style={styles.sectionTitle}>Purchases</Text>

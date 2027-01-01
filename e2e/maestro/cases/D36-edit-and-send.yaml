@@ -1,0 +1,68 @@
+# D36: a received photo, once opened, can be edited: rotate and flip in the
+# editor, Done saves a copy to the gallery and opens the send preview for the
+# same chat with it (with a "Saved" toast), where a caption is added. The bot gets the edited photo as a new photo message with that
+# caption, not marked forwarded. (Cropping is a drag; not driven here.)
+appId: net.jewelchat.app
+name: D36
+tags: [direct, media]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}" }
+- evalScript: ${output.photo = output.photos[0]}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.photo}.media" }
+    timeout: 30000
+- tapOn: { id: "chat-detail.message.${output.photo}.media" }
+# Edit shows once the photo is downloaded.
+- extendedWaitUntil:
+    visible: { id: "media-viewer.edit" }
+    timeout: 30000
+- tapOn: { id: "media-viewer.edit" }
+- extendedWaitUntil:
+    visible: { id: "media-edit.crop" }
+    timeout: 15000
+- tapOn: { id: "media-edit.rotate" }
+- waitForAnimationToEnd: { timeout: 3000 }
+- extendedWaitUntil:
+    visible: { id: "media-edit.crop" }
+    timeout: 10000
+- tapOn: { id: "media-edit.flip" }
+- waitForAnimationToEnd: { timeout: 3000 }
+- extendedWaitUntil:
+    visible: { id: "media-edit.crop" }
+    timeout: 10000
+- takeScreenshot: edited
+- tapOn: { id: "media-edit.done" }
+# First save on a fresh install asks for photo access.
+- tapOn: { text: "(?i)^allow( all)?$", optional: true }
+- extendedWaitUntil:
+    visible: { id: "media-compose.toast.saved" }
+    timeout: 15000
+- extendedWaitUntil:
+    visible: { id: "media-compose.caption" }
+    timeout: 10000
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "Edited ${output.runId}", INPUT: "media-compose.caption" }
+- tapOn: { id: "media-compose.send" }
+- extendedWaitUntil:
+    notVisible: { id: "media-compose" }
+    timeout: 30000
+- runScript:
+    file: ../scripts/bot.js
+    env:
+      ACTION: wait-message
+      BOT: "${BOT1}"
+      CONTAINS: "Edited ${output.runId}"
+      TIMEOUT_MS: "40000"
+      EXPECT_MEDIA: "true"
+      EXPECT_CAPTION: "Edited ${output.runId}"
+      EXPECT_FORWARDED: "false"

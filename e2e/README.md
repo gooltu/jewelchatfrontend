@@ -41,8 +41,15 @@ re-renders and opens it.
 2. `cp e2e/.env.example e2e/.env.local` and fill in the **admin login**
    (`E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`, a JewelChat Admin account). The
    account pool is already filled in (below).
-3. Boot one Android emulator (headless if you can:
-   `emulator -avd <name> -no-window -no-boot-anim`) and one iOS simulator.
+3. Boot one Android emulator **on the host GPU**:
+   `emulator -avd <name> -no-boot-anim -gpu host`, and one iOS simulator.
+   With `hw.gpu.mode=auto` the emulator can come up on SwiftShader (software
+   rendering; `adb shell dumpsys SurfaceFlinger | grep GLES` names it). The app
+   then draws an animated GIF at about 4 fps (250 ms a frame, qemu at 400%
+   CPU), and every Maestro command on a screen with a GIF waits 10–30 s for the
+   view hierarchy: X14 timed out on it. On the host GPU the same screen draws
+   at 60 fps and a hierarchy read takes about 3 s. The runners warn when the
+   emulator is on SwiftShader.
 4. Install the dev build on both: `npm run android`; for iOS there's no
    `GoogleService-Info.plist` yet, so `JC_NO_FIREBASE=1 npx expo prebuild -p ios --clean`
    then `JC_NO_FIREBASE=1 npx expo run:ios --device "<simulator>" --no-bundler`
@@ -132,11 +139,33 @@ bot server and its own bots and strangers), then `scripts/run-cross-app.sh`
 default, `ios`, or `all`) runs every case. The other one only signs in (B01,
 which also seeds its phonebook) so the cross-app cases can run, and its other
 cases show as skipped in the report. With one platform in `E2E_PLATFORMS`,
-that platform runs every case. Each case is one Maestro flow; logs,
-screenshots and the hierarchy dumps go to `e2e/.out/emu-suite/<platform>/<case>/`.
+that platform runs every case. Each case is one Maestro flow; logs and
+screenshots (and on a failure the screen and view hierarchy) go to
+`e2e/.out/emu-suite/<platform>/<case>/`.
 
 With both devices already signed in, `E2E_CROSS_FROM=X08 e2e/scripts/run-cross-app.sh`
 runs only X08–X10 (they set up their own group; X01–X07 build on each other).
+
+### One Maestro session per script
+
+The runners don't start `maestro test` per flow. Each script keeps one
+long-lived Maestro session (`scripts/maestro-session.mjs`, a small HTTP
+wrapper around `maestro mcp`, Maestro's MCP server) and runs every flow in it
+(`maestro_run` in `scripts/lib-multi.sh`). A fresh `maestro test` spent
+13–30 s on the emulator and 9–21 s on the simulator starting the JVM and
+reconnecting to the device before the first command, on every case and every
+cross-app step. In the session, only the first flow per device pays that
+(about 8–12 s), and later flows start in under a second.
+
+- Per flow: `<case>.log` (flow, env, PASSED/FAILED and Maestro's error),
+  screenshots the flow takes, and on a failure `failure.jpg` (the screen) and
+  `failure-hierarchy.txt` (the view hierarchy) in the case's directory.
+- The session's own log: `e2e/.out/…/<platform>/.maestro-session/session.<pid>.log`.
+- The session exits with the script. A flow that gets no answer in
+  `E2E_STEP_TIMEOUT_S` (900 s) fails and the session restarts Maestro.
+- `E2E_MAESTRO=cli` goes back to one `maestro test --no-reinstall-driver` per
+  flow, which writes Maestro's full per-command log and hierarchy dumps to the
+  case directory. Use it to debug one failing flow.
 
 Platform notes:
 - iOS simulator: airplane mode and the system Contacts form don't exist, so
@@ -156,9 +185,9 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 | Suite | Cases | Covers |
 |---|---|---|
 | Sign-up & login (A) | A01–A10 | Name required (empty/spaces), 50-char cap, back to edit the name, partial / own / unknown / valid referrer, skip then sign in again, wrong OTP, short phone number |
-| 1:1 chat (B, D) | B01–B09, D10–D31 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel, device reacts / replaces / removes from the picker and pills, reaction on a shared message id, reaction while in the background (archive), reaction made offline |
+| 1:1 chat (B, D) | B01–B09, D10–D36 | Receive, send, typing, reply, reaction, offline queue, presence, reconnect; burst of 20 in order, duplicate id, long/multi-line/emoji/RTL text, whitespace-only, reaction replace/clear, reply to unknown parent, forwarded label, typing clears on message, 3 queued offline in order, read marker timing, star/delete/pin/archive/delete chat, forward to two, background catch-up, killed app, long text Show more, multi-select forward in written order / delete (own + received, preview falls back) / star–unstar–cancel, device reacts / replaces / removes from the picker and pills, reaction on a shared message id, reaction while in the background (archive), reaction made offline; photos (emulator only, D32–D36): album bubble → album screen → swipeable viewer, react and reply from the viewer, forward button beside a photo and an album (stays an album), Send again / Forward from the viewer, edit (rotate, flip) and send with a caption |
 | Unknown senders (U) | U01–U06 | Prompt, Continue (survives restart), Block (no receipt, survives restart) / Unblock, Add to contacts, phonebook sender, group from a stranger |
-| Groups (G) | G01–G19 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18), device reacts in a group (author in room form, echo not double-counted) (G19) |
+| Groups (G) | G01–G20 | Bot-created group, device-created group, sender labels (name vs number), added mid-conversation, removed by owner, rename (emoji/long), member leaves, device leaves, replies (bot/self), reactions, id-collision regression, offline/background catch-up, 12-room paging regression, interleaved burst, forward in/out, empty invite (known issue), 20-member group (added as the 20th, ten senders, reaches all 19, leave + join), multi-select forward out of a group in order + delete (G18), device reacts in a group (author in room form, echo not double-counted) (G19), a member's album with caption and a reaction from the viewer (G20, emulator only) |
 | Game (M) | M01–M11 | Starter tasks and level bar, jewel store vs server, collect a jewel from chat, redeem a task (+ admin-queued replacement), level up, bomb locked → defused, bomb explodes, factory start / store full / stop, jewel box full in chat, win a gift (locked, won, disabled), Profile game section. Not covered: Wallet, Leaderboard and Gifts Won (no screens yet), factory transfer (factories run for hours) |
 | Cross-app (X) | X01–X16 | Emulator ↔ simulator: first contact + presence, text both ways, reply, mixed group with bots, offline and background catch-up, forward to the other app and to a bot. X08–X10: the emulator owns a group and adds a member, makes one an owner, and removes one; the simulator's Group Info shows each change, and the removed member's messages no longer arrive. X11–X14: stickers and GIFs both ways. X15: each app sets a profile photo; the emulator blocks the simulator and both chat lists drop to initials, then unblocks from Settings and both photos return. X16: the emulator reacts to the simulator's message, the simulator joins it from the pill (both show 2), the emulator removes its own (both show 1) |
 | Profile pictures (I) | I01–I04 | 14 chats with a picture plus one without (the control) on an empty cache (each within 15 s), after fast scrolling, after a relaunch from cache (within 4 s), and offline (Android). Load times per row and a p50/p90/max summary per phase go to `bot.log` and `e2e/.out/<platform>/avatar-metrics.jsonl`. Pictures are generated PNGs (`bot/avatars.mjs`, about 3 KB to 900 KB) uploaded the way the app uploads one. Account reset doesn't remove profile pictures, so BOT1 must never get one |
@@ -205,6 +234,42 @@ Flows: `maestro/cases/<id>-*.yaml` and the original `maestro/flows/0N-*.yaml`
 - A group's chat-list row is `chat-list.row.<room node>` (`output.rooms.<key>.node`).
 - Compare a field's text by its id (Maestro matches the whole text): a
   screen-wide text check also sees the keyboard's suggestion strip.
+- **Fast checks.** Maestro (2.12) waits for an element that isn't there for up
+  to 7 s counted from the last tap, typing or launch (its optional-lookup
+  timeout, not configurable). A `notVisible` check of an element that *is*
+  there always waits the full 7 s. Measured per check:
+
+  | Check | Element absent | Element present |
+  |---|---|---|
+  | `when`/`while`: `visible` | up to 7 s (until 7 s after the last action) | instant |
+  | `when`/`while`: `notVisible` | ~1 s | 7 s |
+  | `extendedWaitUntil` | its `timeout` | instant |
+  | `when: true: ${…}` / `platform:` | instant | instant |
+
+  So for "handle X if it's showing" where X is usually absent (LogBox, an
+  alert, a prompt), check `notVisible` first and keep a flag:
+  `evalScript: ${output.xUp = true}`, then `when: notVisible: X` sets it
+  false, then `when: true: ${output.xUp}` runs the handling
+  (`subflows/dismiss-logbox.yaml`). To wait for something to go away, use
+  `notVisible` (it answers as soon as it's gone; `subflows/tap-send.yaml`).
+  To learn which screen is up, read its header title with `copyTextFrom`
+  (`subflows/to-chat-list.yaml`). These took a 1:1 `send` step from ~50 s to
+  ~11 s on iOS. `waitForAnimationToEnd` never ends early while a GIF or
+  sticker animates, so it always costs its full timeout on such screens.
+- **Paste, don't type, message text.** `subflows/paste-text.yaml` (`TEXT`,
+  `INPUT` = the field's id) asks the bot server (`POST /device-clipboard`,
+  `e2e/bot/deviceClipboard.mjs`) to put the text on the device's own
+  clipboard, then long-presses the empty field and taps Paste. The emulator's
+  clipboard is set through its gRPC control server (port and token from its
+  `avd/running/pid_*.ini`); the simulator's with `xcrun simctl pbcopy` in a
+  UTF-8 locale. Maestro's own `setClipboard` + `pasteText` doesn't help: it
+  just types the text. Pasting skips the keyboard: no autocorrect, no lost
+  characters, and emoji and accents work on Android, where `inputText`
+  can't type them. On a physical phone or without a bot server it falls back
+  to typing. `maestro_run` passes every flow `DEVICE_ID` and the script's
+  `BOT_URL` for this. Used for chat messages, replies and the group name.
+  Fields whose test is the typing itself (sign-up validation cases, OTP,
+  login) still use `inputText`.
 - Keep the app process alive. Flows foreground it with
   `launchApp: { stopApp: false }` and move between screens with
   `subflows/to-chat-list.yaml`, which taps the header's back button rather
@@ -451,7 +516,8 @@ answer first, and their sender labels come from the game server. On iOS,
 `clearState` keeps the Keychain, so `login` accepts a restored session.
 
 Logs and Maestro output per step: `e2e/.out/{direct,group}/<nn>-<device>-<step>.log`
-and the matching directory. `SKIP_LOGIN=1` reuses logged-in devices.
+and the matching directory. Steps run in one Maestro session per script (see
+"One Maestro session per script"). `SKIP_LOGIN=1` reuses logged-in devices.
 
 ### App findings from the multi-device suites
 

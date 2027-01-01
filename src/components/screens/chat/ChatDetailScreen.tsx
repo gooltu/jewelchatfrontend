@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Circle, CircleCheck, Download, Hourglass, MoreVertical, Phone } from 'lucide-react-native';
+import { Circle, CircleCheck, Download, Forward, MoreVertical, Phone } from 'lucide-react-native';
 import {
   ActivityIndicator,
   Alert,
@@ -61,24 +61,26 @@ import * as authService from '@services/authService';
 import * as chatService from '@services/chatService';
 import * as unknownSenderService from '@services/unknownSenderService';
 import {
-  checkMediaCaps,
   checkVoiceCaps,
-  prepareImageForUpload,
-  prepareVideoForUpload,
   prepareVoiceForUpload,
   msToClockString,
   clockStringToMs,
 } from '@media/mediaUploadService';
 import { deriveMessageStatus, getMessageById } from '@database/messageRepository';
 import { toQuotedContent } from '../../../utils/quotedContent';
+import { useMessageLinks } from './useMessageLinks';
 import { isSingleEmoji } from '../../../utils/singleEmoji';
-import type { RootScreenProps, AppStackOptions } from '@navigation/types';
+import { albumCaption, groupAlbumRuns } from '../../../utils/mediaAlbum';
+import { useAlbumReactions, useAlbumTiles } from '@hooks/useAlbum';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootScreenProps, AppStackOptions, RootStackParamList } from '@navigation/types';
 import { MSG_TYPE, type ChatMessage } from '@app-types/chat';
 import { initialsFor } from './ChatListScreen';
 import { messageTestID } from '@components/shared/testIDs';
 import { MessageSelectionBar } from '@components/shared/MessageSelectionBar';
 import { QuickReactionBar } from '@components/shared/QuickReactionBar';
 import { EmojiStickerBubble } from '@components/shared/EmojiStickerBubble';
+import { acceptPickedMedia, MAX_MEDIA_PER_SEND } from '@media/pickedMedia';
 import { ConversationActionSheet } from '@components/shared/ConversationActionSheet';
 import {
   BlockedBanner,
@@ -106,7 +108,19 @@ import {
  * `SystemLabel`, so they're unified into one unioned list item here.
  */
 type ListItem =
-  { kind: 'divider'; key: string; label: string } | { kind: 'message'; message: ChatMessage };
+  | { kind: 'divider'; key: string; label: string }
+  | {
+      kind: 'message';
+      /** For an album: its first item (album order), which carries the caption. */
+      message: ChatMessage;
+      /** Two or more photos/videos of one album, in album order, drawn as one bubble. */
+      album?: ChatMessage[];
+    };
+
+/** Every message a list row shows: an album's items, or the one message. */
+function rowMessages(item: Extract<ListItem, { kind: 'message' }>): ChatMessage[] {
+  return item.album ?? [item.message];
+}
 
 const JEWEL_ICON_BY_TYPE: Partial<Record<number, SVGIconName>> = {
   3: 'j3',
@@ -167,10 +181,22 @@ function dayLabel(epochMs: number): string {
  */
 function buildListItems(messages: ChatMessage[]): ListItem[] {
   const items: ListItem[] = [];
-  messages.forEach((message, index) => {
-    items.push({ kind: 'message', message });
-    const next = messages[index + 1];
-    const currentTime = message.CREATED_TIME ?? Date.now();
+  // Consecutive items of one album become one row (utils/mediaAlbum).
+  const runs = groupAlbumRuns(messages);
+  runs.forEach((run, index) => {
+    if (run.kind === 'album') {
+      items.push({ kind: 'message', message: run.items[0]!, album: run.items });
+    } else {
+      items.push({ kind: 'message', message: run.message });
+    }
+    const current = run.kind === 'album' ? run.items[0]! : run.message;
+    const nextRun = runs[index + 1];
+    const next = nextRun
+      ? nextRun.kind === 'album'
+        ? nextRun.items[0]!
+        : nextRun.message
+      : undefined;
+    const currentTime = current.CREATED_TIME ?? Date.now();
     const sameDay =
       next &&
       new Date(currentTime).toDateString() ===
@@ -204,7 +230,9 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   const pendingJumpRef = useRef<number | null>(null);
   const scrollRetriesRef = useRef(0);
   const scrollToMessage = useCallback((items: ListItem[], messageId: number) => {
-    const index = items.findIndex((i) => i.kind === 'message' && i.message._ID === messageId);
+    const index = items.findIndex(
+      (i) => i.kind === 'message' && rowMessages(i).some((m) => m._ID === messageId),
+    );
     if (index < 0) return false;
     scrollRetriesRef.current = 0;
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
@@ -286,13 +314,30 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
     if (forwardedAt && forwardedCount) setForwardedToast(forwardedToastTitle(forwardedCount));
   }
   const dismissForwardedToast = useCallback(() => setForwardedToast(null), []);
+
+  const {
+    linkProps,
+    copied: linkCopied,
+    dismissCopied: dismissLinkCopied,
+  } = useMessageLinks(navigation, chatRoomJid);
+
   const [mediaError, setMediaError] = useState<string | null>(null);
   const dismissMediaError = useCallback(() => setMediaError(null), []);
-  // Set while a picked video is re-encoded smaller, which takes a few seconds before its row appears.
-  const [compressingVideo, setCompressingVideo] = useState(false);
   // The message currently being composed as a reply (swipe-to-reply or the
   // long-press menu's "Reply" action) — cleared once sent or cancelled.
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  // Reply from MediaViewerScreen: it returns here with the message to quote.
+  const { replyToMessageId, replyRequestedAt } = route.params;
+  useEffect(() => {
+    if (!replyToMessageId || !replyRequestedAt) return undefined;
+    let cancelled = false;
+    void getMessageById(replyToMessageId).then((message) => {
+      if (!cancelled && message) setReplyingTo(message);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [replyToMessageId, replyRequestedAt]);
   // Backs ConversationActionSheet (Pin/Archive/Delete) via the header's
   // "more" action — needs IS_PINNED/IS_ARCHIVED, not just the route's
   // chatRoomJid/title/isGroup params.
@@ -321,6 +366,18 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       const next = new Set(prev);
       if (next.has(message._ID)) next.delete(message._ID);
       else next.add(message._ID);
+      return next;
+    });
+  }, []);
+  // An album row selects or deselects all its items together.
+  const toggleSelectedAll = useCallback((rowItems: ChatMessage[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = rowItems.every((m) => next.has(m._ID));
+      for (const m of rowItems) {
+        if (allSelected) next.delete(m._ID);
+        else next.add(m._ID);
+      }
       return next;
     });
   }, []);
@@ -679,10 +736,11 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   };
 
   /**
-   * Gallery only (no camera) — picks, rejects instantly on cap overage with
-   * zero DB/network side effects, then prepares (downscale/thumbnail) before
-   * handing off to chatService, which writes the row and renders optimistically
-   * from the local file while the upload runs in the background.
+   * Gallery only (no camera). Picks up to MAX_MEDIA_PER_SEND photos/videos in
+   * the order tapped, drops any over the caps with one message (no DB or
+   * network side effects), then opens MediaComposeScreen for the caption,
+   * removing or adding items, and Send. Preparing (downscale, video
+   * compression) and sending happen there.
    */
   const handleAttach = async () => {
     if (!myJid) return;
@@ -695,49 +753,25 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
       result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         quality: 1,
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_MEDIA_PER_SEND,
+        orderedSelection: true,
       });
     } finally {
       setTransientBackgroundExpected(false);
     }
-    const asset = result.canceled ? null : result.assets[0];
-    if (!asset) return;
+    if (result.canceled) return;
 
-    const capCheck = checkMediaCaps(asset);
-    if (!capCheck.ok) {
-      setMediaError(capCheck.reason ?? "That file can't be sent.");
-      return;
-    }
+    const { accepted, problem } = acceptPickedMedia(result.assets);
+    if (problem) setMediaError(problem);
+    if (accepted.length === 0) return;
 
-    try {
-      if (asset.type === 'video') {
-        setCompressingVideo(true);
-        let prepared;
-        try {
-          prepared = await prepareVideoForUpload(asset);
-        } finally {
-          setCompressingVideo(false);
-        }
-        await chatService.sendVideoMessage({
-          chatRoomJid,
-          isGroupMsg: isGroup,
-          senderJid: myJid,
-          senderName: null,
-          prepared,
-        });
-      } else {
-        const prepared = await prepareImageForUpload(asset);
-        await chatService.sendImageMessage({
-          chatRoomJid,
-          isGroupMsg: isGroup,
-          senderJid: myJid,
-          senderName: null,
-          prepared,
-        });
-      }
-    } catch (error) {
-      if (__DEV__) console.log('[ChatDetailScreen] handleAttach failed:', error);
-      setMediaError("Couldn't prepare that file — try again.");
-    }
+    navigation.navigate('MediaCompose', {
+      chatRoomJid,
+      isGroup,
+      title,
+      assets: accepted,
+    });
   };
 
   return (
@@ -758,6 +792,22 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               ? () => {
                   setReplyingTo(selectedMessages[0]);
                   clearSelection();
+                }
+              : undefined
+          }
+          onInfo={
+            selectedMessages.length === 1 &&
+            selectedMessages[0].CREATOR_JID === myJid &&
+            selectedMessages[0].MSG_TYPE !== MSG_TYPE.SYSTEM
+              ? () => {
+                  const message = selectedMessages[0];
+                  clearSelection();
+                  navigation.navigate('MessageInfo', {
+                    messageId: message._ID,
+                    chatRoomJid,
+                    isGroup,
+                    chatTitle: title,
+                  });
                 }
               : undefined
           }
@@ -817,6 +867,7 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
           return (
             <MessageBubbleRow
               message={item.message}
+              album={item.album}
               chatRoomJid={chatRoomJid}
               myJid={myJid}
               isGroup={isGroup}
@@ -825,10 +876,15 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
               navigation={navigation}
               onReply={setReplyingTo}
               expandedMessageIds={expandedMessageIds}
+              linkProps={linkProps}
               selectionMode={selecting}
-              selected={selectedIds.has(item.message._ID)}
-              onToggleSelected={toggleSelected}
-              highlighted={highlightedId === item.message._ID}
+              selected={rowMessages(item).every((m) => selectedIds.has(m._ID))}
+              onToggleSelected={
+                item.album ? () => toggleSelectedAll(rowMessages(item)) : toggleSelected
+              }
+              highlighted={
+                highlightedId !== null && rowMessages(item).some((m) => m._ID === highlightedId)
+              }
               onJumpToMessage={jumpToMessage}
               canReact={canReact}
             />
@@ -866,6 +922,17 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
         </View>
       ) : null}
 
+      {linkCopied ? (
+        <View style={styles.toastWrap}>
+          <Toast
+            testID="chat-detail.toast.copied"
+            variant="success"
+            title={linkCopied}
+            onDismiss={dismissLinkCopied}
+          />
+        </View>
+      ) : null}
+
       {replyParentMissing ? (
         <View style={styles.toastWrap}>
           <Toast
@@ -874,19 +941,6 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
             title="Original message not found"
             description="It was deleted from this chat."
             onDismiss={dismissReplyParentMissing}
-          />
-        </View>
-      ) : null}
-
-      {compressingVideo ? (
-        <View style={styles.toastWrap}>
-          <Toast
-            testID="chat-detail.toast.compressing-video"
-            variant="success"
-            icon={Hourglass}
-            persist
-            title="Compressing video…"
-            description="It will send in a moment."
           />
         </View>
       ) : null}
@@ -985,8 +1039,21 @@ export function ChatDetailScreen({ route, navigation }: RootScreenProps<'ChatDet
   );
 }
 
-function MessageBubbleRow({
+const NO_ALBUM: ChatMessage[] = [];
+
+/** One status for an album bubble: failed or pending if any item is, else the least advanced. */
+function albumStatus(items: ChatMessage[]): ReturnType<typeof deriveMessageStatus> {
+  const statuses = items.map(deriveMessageStatus);
+  if (statuses.includes('failed')) return 'failed';
+  if (statuses.includes('pending')) return 'pending';
+  if (statuses.includes('sent')) return 'sent';
+  if (statuses.includes('delivered')) return 'delivered';
+  return 'read';
+}
+
+export function MessageBubbleRow({
   message,
+  album,
   chatRoomJid,
   myJid,
   isGroup,
@@ -995,15 +1062,21 @@ function MessageBubbleRow({
   navigation,
   onReply,
   expandedMessageIds,
+  linkProps,
   selectionMode,
   selected,
   onToggleSelected,
   highlighted,
   onJumpToMessage,
   canReact,
+  preview = false,
 }: {
+  /** For an album: its first item, which carries the caption. */
   message: ChatMessage;
-  navigation: RootScreenProps<'ChatDetail'>['navigation'];
+  /** Two or more photos/videos of one album, in album order: drawn as one
+   * imageGroup bubble. Reply and reactions pills follow `message`/all items. */
+  album?: ChatMessage[];
+  navigation: NativeStackNavigationProp<RootStackParamList>;
   chatRoomJid: string;
   myJid: string | null;
   isGroup: boolean;
@@ -1012,6 +1085,8 @@ function MessageBubbleRow({
   onJewelCapped: () => void;
   onReply: (message: ChatMessage) => void;
   expandedMessageIds: Set<number>;
+  /** Tappable links and phone numbers for a text or caption (useMessageLinks). */
+  linkProps: ReturnType<typeof useMessageLinks>['linkProps'];
   /** Multi-select is on: a tap (or long-press) anywhere on the row toggles
    * it, and swipe-to-reply / opening media are off. */
   selectionMode: boolean;
@@ -1023,10 +1098,21 @@ function MessageBubbleRow({
   onJumpToMessage: (messageId: number) => void;
   /** Tapping a reaction pill toggles ours (off while blocked or left). */
   canReact: boolean;
+  /** Read-only copy of the bubble (MessageInfoScreen): no swipe-to-reply,
+   * long-press, quote jump or forward button. Media still opens. */
+  preview?: boolean;
 }) {
   const styles = useStyles(makeStyles);
   const direction = message.CREATOR_JID === myJid ? 'outgoing' : 'incoming';
-  const status = deriveMessageStatus(message);
+  const albumItems = album && album.length > 1 ? album : NO_ALBUM;
+  const isAlbum = albumItems.length > 1;
+  const status = isAlbum ? albumStatus(albumItems) : deriveMessageStatus(message);
+  // The newest item's time: an album is "sent" when its last item is.
+  const timeMs = isAlbum
+    ? Math.max(...albumItems.map((m) => m.CREATED_TIME ?? 0))
+    : message.CREATED_TIME;
+  const albumTiles = useAlbumTiles(albumItems);
+  const albumReactions = useAlbumReactions(chatRoomJid, albumItems);
   // Group sender names resolve via the game server, never a raw JID (see
   // useDisplayName/identityService.ts), falling back to the stored
   // SENDER_NAME while the resolved name is in flight, rather than a blank
@@ -1041,7 +1127,12 @@ function MessageBubbleRow({
     : direction === 'incoming'
       ? peerName
       : undefined;
-  const reactions = useMessageReactions(chatRoomJid, message.SENDER_MSG_ID, message.CREATOR_JID);
+  const singleReactions = useMessageReactions(
+    chatRoomJid,
+    isAlbum ? null : message.SENDER_MSG_ID,
+    isAlbum ? null : message.CREATOR_JID,
+  );
+  const reactions = isAlbum ? albumReactions : singleReactions;
   const ownReaction = myJid ? reactions.find((r) => r.reactorJids.includes(myJid)) : undefined;
   // MessageBubble's status prop models pending/sent/delivered/seen
   // (outgoing-only) — 'pending' (not yet submitted to the server) draws a
@@ -1055,7 +1146,13 @@ function MessageBubbleRow({
         : status === 'pending'
           ? 'pending'
           : 'sent';
-  const jewelIconType = message.JEWEL_TYPE ? JEWEL_ICON_BY_TYPE[message.JEWEL_TYPE] : undefined;
+  // An album shows one jewel at a time: the first item's still unpicked at mount.
+  const [jewelMessage] = useState(() =>
+    isAlbum ? (albumItems.find((m) => m.JEWEL_TYPE && !m.IS_JEWEL_PICKED) ?? message) : message,
+  );
+  const jewelIconType = jewelMessage.JEWEL_TYPE
+    ? JEWEL_ICON_BY_TYPE[jewelMessage.JEWEL_TYPE]
+    : undefined;
   const canPickJewel = useCanPickJewel();
   // Seeded once at mount, not re-derived from `message` on every render:
   // once the jewel is tapped, chatService.pickJewel flips IS_JEWEL_PICKED in
@@ -1063,7 +1160,7 @@ function MessageBubbleRow({
   // Pinning it here means only this component's own animation-end callback
   // (below) decides when the slot actually goes away.
   const [jewelVisible, setJewelVisible] = useState(
-    direction === 'incoming' && !!jewelIconType && !message.IS_JEWEL_PICKED,
+    direction === 'incoming' && !!jewelIconType && !jewelMessage.IS_JEWEL_PICKED,
   );
   // Null args for every other MSG_TYPE are harmless no-ops, kept
   // unconditional so hook order never changes across renders. Photos are
@@ -1071,10 +1168,10 @@ function MessageBubbleRow({
   // MediaViewerScreen (services/mediaVisibilityService.ts). Video poster
   // frames and voice notes still resolve (download) automatically.
   const resolvedImageUri = useCachedMediaUri(
-    message.MSG_TYPE === MSG_TYPE.IMAGE ? message.MEDIA_CLOUD : null,
+    !isAlbum && message.MSG_TYPE === MSG_TYPE.IMAGE ? message.MEDIA_CLOUD : null,
   );
   const resolvedThumb = useResolvedMedia(
-    message.MSG_TYPE === MSG_TYPE.VIDEO ? message.MEDIA_CLOUD_THUMBNAIL : null,
+    !isAlbum && message.MSG_TYPE === MSG_TYPE.VIDEO ? message.MEDIA_CLOUD_THUMBNAIL : null,
   );
   const resolvedThumbUri = resolvedThumb.uri;
   const resolvedVoice = useResolvedMedia(
@@ -1143,15 +1240,19 @@ function MessageBubbleRow({
   // spinner never stopped rotating even once the file had fully downloaded.
   const isUploadingMedia =
     direction === 'outgoing' &&
-    (message.MSG_TYPE === MSG_TYPE.IMAGE ||
-      message.MSG_TYPE === MSG_TYPE.VIDEO ||
-      message.MSG_TYPE === MSG_TYPE.VOICE) &&
-    message.MEDIA_UPLOADED === 0 &&
-    !message.IS_ERROR;
+    (isAlbum ? albumItems : [message]).some(
+      (m) =>
+        (m.MSG_TYPE === MSG_TYPE.IMAGE ||
+          m.MSG_TYPE === MSG_TYPE.VIDEO ||
+          m.MSG_TYPE === MSG_TYPE.VOICE) &&
+        m.MEDIA_UPLOADED === 0 &&
+        !m.IS_ERROR,
+    );
   // Incoming media has no upload phase — its "still working" state is
   // simply "resolveMediaUri hasn't finished fetching/caching it yet",
   // which resolvedImageUri/resolvedThumbUri/resolvedVoiceUri already track.
   const isDownloadingMedia =
+    !isAlbum &&
     direction === 'incoming' &&
     ((message.MSG_TYPE === MSG_TYPE.VIDEO && resolvedThumbUri === null && !resolvedThumb.expired) ||
       (message.MSG_TYPE === MSG_TYPE.VOICE && resolvedVoiceUri === null && !resolvedVoice.expired));
@@ -1159,26 +1260,60 @@ function MessageBubbleRow({
   // A received photo that hasn't been opened yet: a download badge instead
   // of a spinner, since nothing is downloading until the user taps it.
   const showMediaDownload =
-    !isUploadingMedia && message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null;
+    !isUploadingMedia &&
+    (isAlbum
+      ? albumTiles.some((tile) => tile.kind === 'image' && tile.uri === null)
+      : message.MSG_TYPE === MSG_TYPE.IMAGE && resolvedImageUri === null);
+  // WhatsApp-style shortcut beside a photo/video bubble. Not while selecting,
+  // and not before our own upload is done (there's nothing to forward yet).
+  const showForwardButton =
+    !selectionMode &&
+    !preview &&
+    (isAlbum || message.MSG_TYPE === MSG_TYPE.IMAGE || message.MSG_TYPE === MSG_TYPE.VIDEO) &&
+    !(
+      direction === 'outgoing' &&
+      (isAlbum ? albumItems : [message]).some((m) => m.MEDIA_UPLOADED === 0)
+    );
+  const caption = isAlbum
+    ? albumCaption(albumItems)
+    : message.MEDIA_CAPTION?.trim()
+      ? message.MEDIA_CAPTION
+      : null;
   const testID = messageTestID(message);
   // A text message that is just one emoji draws large with no bubble, like a
   // sticker. A reply keeps the normal bubble, which carries the quote.
   const isEmojiSticker =
     message.MSG_TYPE === MSG_TYPE.TEXT && !message.IS_REPLY && isSingleEmoji(message.MSG_TEXT);
+  // A photo/video opens the message viewer (reply, react, forward, edit);
+  // an album opens its list screen first.
+  // A long caption, like long text, stays expanded once "Show more" was
+  // tapped, even after the row scrolls away and back.
+  const captionExpansion = {
+    defaultExpanded: expandedMessageIds.has(message._ID),
+    onExpand: () => expandedMessageIds.add(message._ID),
+    ...linkProps(caption),
+  };
+
   const openMedia =
     selectionMode || (message.MSG_TYPE !== MSG_TYPE.IMAGE && message.MSG_TYPE !== MSG_TYPE.VIDEO)
       ? undefined
-      : () =>
-          navigation.navigate(
-            'MediaViewer',
-            message.MSG_TYPE === MSG_TYPE.IMAGE
-              ? { kind: 'image', key: message.MEDIA_CLOUD ?? '' }
-              : {
-                  kind: 'video',
-                  key: message.MEDIA_CLOUD ?? '',
-                  thumbnailKey: message.MEDIA_CLOUD_THUMBNAIL,
-                },
-          );
+      : isAlbum
+        ? () =>
+            navigation.navigate('MediaAlbum', {
+              chatRoomJid,
+              isGroup,
+              chatTitle: peerName,
+              messageIds: albumItems.map((m) => m._ID),
+            })
+        : () =>
+            navigation.navigate('MediaViewer', {
+              kind: 'messages',
+              chatRoomJid,
+              isGroup,
+              chatTitle: peerName,
+              messageIds: [message._ID],
+              index: 0,
+            });
 
   return (
     <View
@@ -1219,7 +1354,7 @@ function MessageBubbleRow({
             testID={subTestID(testID, 'jewel')}
             icon={jewelIconType}
             canPick={canPickJewel}
-            onPick={() => void chatService.pickJewel(message)}
+            onPick={() => void chatService.pickJewel(jewelMessage)}
             onCapped={onJewelCapped}
             onAnimationEnd={() => setJewelVisible(false)}
           />
@@ -1246,7 +1381,9 @@ function MessageBubbleRow({
         >
           {message.IS_FORWARD ? (
             <Text testID={subTestID(testID, 'forwarded')} style={styles.forwardedLabel}>
-              Forwarded
+              {/* The trailing no-break space keeps Android from dropping the
+                  "d": it measures italic, letter-spaced text too narrow. */}
+              {'Forwarded\u00A0'}
             </Text>
           ) : null}
           {isEmojiSticker ? (
@@ -1257,82 +1394,145 @@ function MessageBubbleRow({
               senderName={isGroup && direction === 'incoming' ? bubbleSenderName : undefined}
               timestamp={formatTime(message.CREATED_TIME)}
               status={direction === 'outgoing' ? bubbleStatus : undefined}
-              onLongPress={() => onToggleSelected(message)}
-              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
+              onLongPress={preview ? undefined : () => onToggleSelected(message)}
+              onSwipeReply={selectionMode || preview ? undefined : () => onReply(message)}
             />
           ) : (
-            <MessageBubble
-              testID={testID}
-              direction={direction}
-              context={isGroup ? 'group' : 'direct'}
-              senderName={bubbleSenderName}
-              // Long-press selects the message (radio on the left, actions in
-              // the selection bar), for one message as for several.
-              onLongPress={() => onToggleSelected(message)}
-              // Photos/videos open from the bubble's own press, not the
-              // content's `onPress`/`onPlay`: those make the media an inner
-              // Pressable that takes the touch, so the bubble's long-press
-              // (selection) never fired on media messages.
-              onPress={openMedia}
-              onSwipeReply={selectionMode ? undefined : () => onReply(message)}
-              replyTo={
-                message.IS_REPLY && message.REPLY_PARENT
-                  ? {
-                      senderName:
-                        replyParentMessage?.CREATOR_JID === myJid
-                          ? 'You'
-                          : // 1:1: anything not ours is the peer's. Its SENDER_NAME
-                            // is the sender's XMPP resource (e.g.
-                            // "1797-807439-606468-17d5…"), never a name.
-                            ((isGroup
-                              ? (replyParentSenderName ?? replyParentMessage?.SENDER_NAME)
-                              : peerName) ?? 'Unknown'),
-                      content: toQuotedContent(replyParentMessage, replyParentMediaUri),
-                      onPress: selectionMode
-                        ? undefined
-                        : () => onJumpToMessage(message.REPLY_PARENT!),
-                    }
-                  : undefined
+            <View
+              style={
+                showForwardButton
+                  ? [
+                      styles.mediaWithForward,
+                      direction === 'outgoing' ? styles.mediaWithForwardOutgoing : undefined,
+                    ]
+                  : styles.bubbleSlot
               }
-              content={
-                message.MSG_TYPE === MSG_TYPE.STICKER
-                  ? {
-                      kind: 'sticker',
-                      source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI },
-                    }
-                  : message.MSG_TYPE === MSG_TYPE.GIF
-                    ? { kind: 'gif', source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI } }
-                    : message.MSG_TYPE === MSG_TYPE.IMAGE
+            >
+              <MessageBubble
+                testID={testID}
+                direction={direction}
+                context={isGroup ? 'group' : 'direct'}
+                senderName={bubbleSenderName}
+                // Long-press selects the message (radio on the left, actions in
+                // the selection bar), for one message as for several.
+                onLongPress={preview ? undefined : () => onToggleSelected(message)}
+                // Photos/videos open from the bubble's own press, not the
+                // content's `onPress`/`onPlay`: those make the media an inner
+                // Pressable that takes the touch, so the bubble's long-press
+                // (selection) never fired on media messages.
+                onPress={openMedia}
+                onSwipeReply={selectionMode || preview ? undefined : () => onReply(message)}
+                replyTo={
+                  message.IS_REPLY && message.REPLY_PARENT
+                    ? {
+                        senderName:
+                          replyParentMessage?.CREATOR_JID === myJid
+                            ? 'You'
+                            : // 1:1: anything not ours is the peer's. Its SENDER_NAME
+                              // is the sender's XMPP resource (e.g.
+                              // "1797-807439-606468-17d5…"), never a name.
+                              ((isGroup
+                                ? (replyParentSenderName ?? replyParentMessage?.SENDER_NAME)
+                                : peerName) ?? 'Unknown'),
+                        content: toQuotedContent(replyParentMessage, replyParentMediaUri),
+                        onPress:
+                          selectionMode || preview
+                          ? undefined
+                          : () => onJumpToMessage(message.REPLY_PARENT!),
+                      }
+                    : undefined
+                }
+                content={
+                  isAlbum
+                    ? {
+                        kind: 'imageGroup',
+                        tiles: albumTiles.map((tile) => ({
+                          source: { uri: tile.uri ?? TRANSPARENT_PIXEL_URI },
+                          kind: tile.kind,
+                          duration:
+                            tile.kind === 'video'
+                              ? msToClockString(tile.durationMs ?? 0)
+                              : undefined,
+                        })),
+                        caption: caption ?? undefined,
+                        ...captionExpansion,
+                      }
+                    : message.MSG_TYPE === MSG_TYPE.IMAGE && caption
                       ? {
-                          kind: 'image',
+                          kind: 'textImage',
                           source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
+                          caption,
                           aspectRatio: mediaAspectRatio,
+                          ...captionExpansion,
                         }
-                      : message.MSG_TYPE === MSG_TYPE.VIDEO
+                      : message.MSG_TYPE === MSG_TYPE.STICKER
                         ? {
-                            kind: 'video',
-                            thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
-                            duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
-                            aspectRatio: mediaAspectRatio,
+                            kind: 'sticker',
+                            source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI },
                           }
-                        : message.MSG_TYPE === MSG_TYPE.VOICE
+                        : message.MSG_TYPE === MSG_TYPE.GIF
                           ? {
-                              kind: 'voice',
-                              duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
-                              playing: voicePlayback.playing,
-                              progress: voicePlayback.progress,
-                              onTogglePlay: toggleVoice,
+                              kind: 'gif',
+                              source: { uri: message.MEDIA_CLOUD ?? TRANSPARENT_PIXEL_URI },
                             }
-                          : {
-                              kind: 'text',
-                              text: message.MSG_TEXT ?? '',
-                              defaultExpanded: expandedMessageIds.has(message._ID),
-                              onExpand: () => expandedMessageIds.add(message._ID),
-                            }
-              }
-              timestamp={formatTime(message.CREATED_TIME)}
-              status={direction === 'outgoing' ? bubbleStatus : undefined}
-            />
+                          : message.MSG_TYPE === MSG_TYPE.IMAGE
+                            ? {
+                                kind: 'image',
+                                source: { uri: resolvedImageUri ?? TRANSPARENT_PIXEL_URI },
+                                aspectRatio: mediaAspectRatio,
+                              }
+                            : message.MSG_TYPE === MSG_TYPE.VIDEO
+                              ? {
+                                  kind: 'video',
+                                  thumbnail: { uri: resolvedThumbUri ?? TRANSPARENT_PIXEL_URI },
+                                  duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                                  aspectRatio: mediaAspectRatio,
+                                  caption: caption ?? undefined,
+                                  ...captionExpansion,
+                                }
+                              : message.MSG_TYPE === MSG_TYPE.VOICE
+                                ? {
+                                    kind: 'voice',
+                                    duration: msToClockString(message.MEDIA_DURATION_MS ?? 0),
+                                    playing: voicePlayback.playing,
+                                    progress: voicePlayback.progress,
+                                    onTogglePlay: toggleVoice,
+                                  }
+                                : {
+                                    kind: 'text',
+                                    text: message.MSG_TEXT ?? '',
+                                    defaultExpanded: expandedMessageIds.has(message._ID),
+                                    onExpand: () => expandedMessageIds.add(message._ID),
+                                    ...linkProps(message.MSG_TEXT),
+                                  }
+                }
+                timestamp={formatTime(timeMs)}
+                status={direction === 'outgoing' ? bubbleStatus : undefined}
+              />
+              {showForwardButton ? (
+                <Pressable
+                  testID={subTestID(testID, 'forward')}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isAlbum
+                      ? 'Forward these'
+                      : `Forward this ${message.MSG_TYPE === MSG_TYPE.VIDEO ? 'video' : 'photo'}`
+                  }
+                  hitSlop={8}
+                  onPress={() =>
+                    navigation.navigate('ForwardMessage', {
+                      messages: isAlbum ? albumItems : [message],
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.forwardButton,
+                    pressed && styles.forwardButtonPressed,
+                  ]}
+                >
+                  <Forward size={18} color={styles.forwardIcon.color} />
+                </Pressable>
+              ) : null}
+            </View>
           )}
           {showMediaSpinner ? (
             <View
@@ -1370,8 +1570,9 @@ function MessageBubbleRow({
                   active={r === ownReaction}
                   // Ours: remove it. Someone else's: react the same (it
                   // replaces ours, one per person).
+                  // An album's pills add up all its items: react per item from the viewer.
                   onPress={
-                    canReact
+                    canReact && !isAlbum
                       ? () =>
                           void chatService.setMessageReaction(
                             message,
@@ -1388,7 +1589,11 @@ function MessageBubbleRow({
       {status === 'failed' ? (
         <FailedCaption
           testID={subTestID(testID, 'failed')}
-          onRetry={() => void chatService.retryFailedMessage(message)}
+          onRetry={() => {
+            for (const m of isAlbum ? albumItems : [message]) {
+              if (deriveMessageStatus(m) === 'failed') void chatService.retryFailedMessage(m);
+            }
+          }}
         />
       ) : null}
       {/* While selecting, one pressable over the whole row takes every
@@ -1521,6 +1726,21 @@ const makeStyles = (colors: ThemeColors) =>
       alignSelf: 'flex-end',
       marginBottom: spacing.sm,
     },
+    // Full row width, so MessageBubble's 75% cap is measured against the
+    // row. Sized to its content instead, a long text bubble ran the full width.
+    bubbleSlot: { alignSelf: 'stretch' },
+    mediaWithForward: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    mediaWithForwardOutgoing: { flexDirection: 'row-reverse' },
+    forwardButton: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceContainerHigh,
+    },
+    forwardButtonPressed: { opacity: 0.6 },
+    forwardIcon: { color: colors.onSurfaceVariant },
     forwardedLabel: {
       ...typography.labelSm,
       color: colors.onSurfaceVariant,

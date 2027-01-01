@@ -10,6 +10,8 @@ import { handleGroupAffiliationsNotification } from './stropheEvents';
 jest.mock('react-native-strophe', () => ({ Strophe: {} }));
 jest.mock('./muclight', () => ({
   parseAffiliationUsers: (xEl: { users: { jid: string; affiliation: string }[] }) => xEl.users,
+  readRoomVersions: (xEl: { versions?: { prevVersion: string | null; version: string | null } }) =>
+    xEl.versions ?? { prevVersion: null, version: null },
 }));
 jest.mock('./groupLeave', () => ({ recordGroupExit: jest.fn(async () => true) }));
 jest.mock('./receiptStanzas', () => ({}));
@@ -30,6 +32,8 @@ jest.mock('../database/contactRepository', () => ({
   upsertContact: jest.fn(async () => undefined),
   updateGroupAdminFlag: jest.fn(async () => undefined),
   clearGroupLeft: jest.fn(async () => undefined),
+  setGroupVersion: jest.fn(async () => undefined),
+  advanceGroupVersion: jest.fn(async () => false),
 }));
 jest.mock('../database/groupMemberRepository', () => ({
   getGroupMember: jest.fn(),
@@ -54,13 +58,9 @@ function withLocalMembers(members: Record<string, string>) {
 
 function notify(users: { jid: string; affiliation: string }[]) {
   const onGroupRosterChanged = jest.fn();
-  return handleGroupAffiliationsNotification(
-    ROOM,
-    { users } as unknown as Element,
-    ME,
-    'st1',
-    { onGroupRosterChanged },
-  ).then(() => onGroupRosterChanged);
+  return handleGroupAffiliationsNotification(ROOM, { users } as unknown as Element, ME, 'st1', {
+    onGroupRosterChanged,
+  }).then(() => onGroupRosterChanged);
 }
 
 function systemTexts(): string[] {
@@ -156,5 +156,75 @@ describe('our affiliation becomes none', () => {
     expect(recordGroupExit).toHaveBeenCalledWith(ROOM, 'st1');
     expect(groupMemberRepository.removeGroupMember).toHaveBeenCalledWith(ROOM, ME);
     expect(systemTexts()).toEqual([]);
+  });
+});
+
+describe('room version (migration 015)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const advance = contactRepository.advanceGroupVersion as jest.Mock;
+
+  function notifyWithVersions(
+    users: { jid: string; affiliation: string }[],
+    versions: { prevVersion: string | null; version: string | null },
+  ) {
+    const onGroupRosterStale = jest.fn();
+    return handleGroupAffiliationsNotification(
+      ROOM,
+      { users, versions } as unknown as Element,
+      ME,
+      'st1',
+      { onGroupRosterStale },
+    ).then(() => onGroupRosterStale);
+  }
+
+  it('moves the stored version forward when the change was made to our roster', async () => {
+    withLocalMembers({ [ME]: 'member' });
+    getContactByJid.mockResolvedValue({ JID: ROOM, IS_GROUP: 1, GROUP_VERSION: 'v1' });
+    advance.mockResolvedValueOnce(true);
+
+    const stale = await notifyWithVersions([{ jid: PEER, affiliation: 'member' }], {
+      prevVersion: 'v1',
+      version: 'v2',
+    });
+
+    expect(advance).toHaveBeenCalledWith(ROOM, 'v1', 'v2');
+    expect(contactRepository.setGroupVersion).not.toHaveBeenCalled();
+    expect(stale).not.toHaveBeenCalled();
+  });
+
+  it('refetches once when we were just added (no prev-version, only our own entry)', async () => {
+    const stale = await notifyWithVersions([{ jid: ME, affiliation: 'member' }], {
+      prevVersion: null,
+      version: 'v7',
+    });
+
+    expect(contactRepository.setGroupVersion).toHaveBeenCalledWith(ROOM, null);
+    expect(stale).toHaveBeenCalledWith(ROOM);
+  });
+
+  it('refetches once when our roster missed a change (prev-version is not ours)', async () => {
+    withLocalMembers({ [ME]: 'member' });
+    getContactByJid.mockResolvedValue({ JID: ROOM, IS_GROUP: 1, GROUP_VERSION: 'v1' });
+
+    const stale = await notifyWithVersions([{ jid: PEER, affiliation: 'none' }], {
+      prevVersion: 'v4',
+      version: 'v5',
+    });
+
+    expect(stale).toHaveBeenCalledWith(ROOM);
+  });
+
+  it('does nothing when we already hold that version', async () => {
+    withLocalMembers({ [ME]: 'member' });
+    getContactByJid.mockResolvedValue({ JID: ROOM, IS_GROUP: 1, GROUP_VERSION: 'v2' });
+
+    const stale = await notifyWithVersions([{ jid: PEER, affiliation: 'member' }], {
+      prevVersion: 'v1',
+      version: 'v2',
+    });
+
+    expect(advance).not.toHaveBeenCalled();
+    expect(stale).not.toHaveBeenCalled();
   });
 });

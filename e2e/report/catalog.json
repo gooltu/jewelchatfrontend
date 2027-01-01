@@ -581,6 +581,45 @@
    "needs": "B01"
   },
   {
+   "id": "D32",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Album bubble, album screen, viewer",
+   "description": "A bot's three photos with a caption show as one bubble with three tiles, the caption and a forward button; tapping it opens the album screen, and an item there opens the viewer at that item, which swipes across the album.",
+   "edge": false,
+   "flow": "maestro/cases/D32-album-receive.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D34",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Forward button beside media",
+   "description": "The forward button beside a photo forwards it with its caption, marked forwarded; the one beside an album forwards every item, and the other chat gets them as one album with the caption on the first.",
+   "edge": false,
+   "flow": "maestro/cases/D34-media-forward-button.yaml",
+   "needs": "B01"
+  },
+  {
+   "id": "D36",
+   "suite": "direct",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Edit a photo and send it",
+   "description": "A received photo is rotated and flipped in the editor; Done saves a copy to the gallery and opens the send preview for the same chat with a Saved toast, where it is sent with a caption; the bot gets a new photo message with that caption.",
+   "edge": false,
+   "flow": "maestro/cases/D36-edit-and-send.yaml",
+   "needs": "B01"
+  },
+  {
    "id": "U01",
    "suite": "unknown",
    "tier": "emulator",
@@ -801,6 +840,19 @@
    "description": "The device reacts to a member's group message; the member gets it with the author in the room's form, the room's echo doesn't count it twice, and another member's same reaction makes it 2.",
    "edge": false,
    "flow": "maestro/cases/G19-device-group-reaction.yaml",
+   "needs": "G01"
+  },
+  {
+   "id": "G20",
+   "suite": "group",
+   "tier": "emulator",
+   "platforms": [
+    "emu"
+   ],
+   "title": "Album in a group",
+   "description": "A member's two photos with a caption show as one album bubble with the sender's name; the album screen opens, and its first item opens in the viewer as 1 of 2 with the caption.",
+   "edge": false,
+   "flow": "maestro/cases/G20-group-album.yaml",
    "needs": "G01"
   },
   {

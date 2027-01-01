@@ -1,0 +1,44 @@
+# G20: a member sends two photos with a caption to the group. The device shows
+# one album bubble with the sender's name and the caption; the album screen
+# opens, and an item there opens in the viewer with the album's caption.
+appId: net.jewelchat.app
+name: G20
+tags: [group, media]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow: ../subflows/to-chat-list.yaml
+- runFlow:
+    file: ../subflows/wait-row.yaml
+    env: { ROW: "chat-list.row.${output.rooms.main.node}" }
+- tapOn: { id: "chat-list.row.${output.rooms.main.node}" }
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 15000
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", ROOM: "@main", COUNT: "2", CAPTION: "Group album ${output.runId}" }
+- evalScript: ${output.album = output.photos}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.album[0]}.tile.1" }
+    timeout: 30000
+- assertVisible: { id: "chat-detail.message.${output.album[0]}.caption", text: ".*Group album ${output.runId}.*" }
+- assertVisible: { id: "chat-detail.message.${output.album[0]}.sender", text: "(?i).*${BOT1_NAME}.*" }
+- assertNotVisible: { id: "chat-detail.message.${output.album[1]}" }
+- tapOn: { id: "chat-detail.message.${output.album[0]}.tile.0" }
+- extendedWaitUntil:
+    visible: { id: "media-album.item.0" }
+    timeout: 10000
+- tapOn: { id: "media-album.item.0" }
+- extendedWaitUntil:
+    visible: { id: "media-viewer.messages" }
+    timeout: 10000
+- assertVisible: { id: "media-viewer.subtitle", text: ".*1 of 2.*" }
+- assertVisible: { id: "media-viewer.caption", text: ".*Group album ${output.runId}.*" }
+- tapOn: { id: "media-viewer.close" }
+- runFlow: ../subflows/go-back.yaml
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.album[0]}.tile.1" }
+    timeout: 10000

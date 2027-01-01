@@ -1,0 +1,63 @@
+# D32: a bot sends three photos with a caption as one album. The chat shows a
+# single bubble with three tiles, the caption and a forward button. Tapping it
+# opens the album screen (items one under another); an item there opens the
+# viewer at that item, which swipes across the album.
+appId: net.jewelchat.app
+name: D32
+tags: [direct, media]
+---
+- launchApp: { stopApp: false }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: reset }
+- runFlow:
+    file: ../subflows/open-chat.yaml
+    env: { BOT: "${BOT1}" }
+- runScript:
+    file: ../scripts/bot.js
+    env: { ACTION: send-photos, BOT: "${BOT1}", COUNT: "3", CAPTION: "Album ${output.runId}" }
+- evalScript: ${output.album = output.photos}
+- extendedWaitUntil:
+    visible: { id: "chat-detail.message.${output.album[0]}.tile.2" }
+    timeout: 30000
+- assertVisible: { id: "chat-detail.message.${output.album[0]}.caption", text: ".*Album ${output.runId}.*" }
+- assertVisible: { id: "chat-detail.message.${output.album[0]}.forward" }
+# Folded into one bubble: the other two items have no bubble of their own.
+- assertNotVisible: { id: "chat-detail.message.${output.album[1]}" }
+- assertNotVisible: { id: "chat-detail.message.${output.album[2]}" }
+- takeScreenshot: album-bubble
+- tapOn: { id: "chat-detail.message.${output.album[0]}.tile.0" }
+- extendedWaitUntil:
+    visible: { id: "media-album.list" }
+    timeout: 10000
+- assertVisible: { id: "media-album.caption", text: ".*Album ${output.runId}.*" }
+- assertVisible: { id: "media-album.item.0" }
+- scrollUntilVisible:
+    element: { id: "media-album.item.2" }
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: album-screen
+- scrollUntilVisible:
+    element: { id: "media-album.item.1" }
+    direction: UP
+    timeout: 10000
+- tapOn: { id: "media-album.item.1" }
+- extendedWaitUntil:
+    visible: { id: "media-viewer.messages" }
+    timeout: 10000
+- assertVisible: { id: "media-viewer.subtitle", text: ".*2 of 3.*" }
+- swipe:
+    from: { id: "media-viewer.pager" }
+    direction: LEFT
+- extendedWaitUntil:
+    visible: { id: "media-viewer.subtitle", text: ".*3 of 3.*" }
+    timeout: 5000
+- takeScreenshot: album-viewer
+- tapOn: { id: "media-viewer.close" }
+- extendedWaitUntil:
+    visible: { id: "media-album.list" }
+    timeout: 5000
+- runFlow: ../subflows/go-back.yaml
+- extendedWaitUntil:
+    visible: { id: "chat-detail.composer.input" }
+    timeout: 10000

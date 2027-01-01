@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'net.jewelchat.videoeditor'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.videoeditor"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Keep in step with expo-video's androidxMedia3Version (node_modules/expo-video/android/build.gradle):
+  // both put Media3 on the same classpath.
+  def androidxMedia3Version = "1.9.0"
+  implementation "androidx.media3:media3-common:${androidxMedia3Version}"
+  implementation "androidx.media3:media3-effect:${androidxMedia3Version}"
+  implementation "androidx.media3:media3-transformer:${androidxMedia3Version}"
+}

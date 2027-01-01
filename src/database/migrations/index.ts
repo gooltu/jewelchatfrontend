@@ -10,6 +10,7 @@ import * as m008 from './008_received_media_repair';
 import * as m009 from './009_group_left';
 import * as m010 from './010_reaction_target';
 import * as m014 from './014_media_album';
+import * as m015 from './015_group_version';
 
 /**
  * Ordered list of migrations, applied sequentially against
@@ -28,4 +29,5 @@ export const migrations: { version: number; up: (db: SQLiteDatabase) => Promise<
   { version: m009.version, up: m009.up },
   { version: m010.version, up: m010.up },
   { version: m014.version, up: m014.up },
+  { version: m015.version, up: m015.up },
 ];

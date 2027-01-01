@@ -123,10 +123,9 @@ export async function getContactById(id: number): Promise<Contact | null> {
 /** Read-only phonebook cross-reference — see services/identityService.ts. */
 export async function getContactByNumber(contactNumber: number): Promise<Contact | null> {
   const db = await getDatabase();
-  const row = await db.getFirstAsync<Contact>(
-    `SELECT * FROM Contact WHERE CONTACT_NUMBER = ?;`,
-    [contactNumber],
-  );
+  const row = await db.getFirstAsync<Contact>(`SELECT * FROM Contact WHERE CONTACT_NUMBER = ?;`, [
+    contactNumber,
+  ]);
   return row ?? null;
 }
 
@@ -146,6 +145,7 @@ export async function upsertContact(
     | 'PINNED_TIME'
     | 'IS_UNKNOWN_ACCEPTED'
     | 'IS_GROUP_LEFT'
+    | 'GROUP_VERSION'
   >,
 ): Promise<void> {
   const db = await getDatabase();
@@ -240,10 +240,13 @@ export async function applyPhonebookChanges(changes: {
   const db = await getDatabase();
   const resolvedRow = async (contactNumber: number) =>
     (
-      await db.getAllAsync<{ JID: string | null; IS_PHONEBOOK_CONTACT: number | null; IS_BLOCKED: number | null }>(
-        'SELECT JID, IS_PHONEBOOK_CONTACT, IS_BLOCKED FROM Contact WHERE CONTACT_NUMBER = ?;',
-        [contactNumber],
-      )
+      await db.getAllAsync<{
+        JID: string | null;
+        IS_PHONEBOOK_CONTACT: number | null;
+        IS_BLOCKED: number | null;
+      }>('SELECT JID, IS_PHONEBOOK_CONTACT, IS_BLOCKED FROM Contact WHERE CONTACT_NUMBER = ?;', [
+        contactNumber,
+      ])
     )[0];
   await db.withTransactionAsync(async () => {
     for (const entry of changes.upserts) {
@@ -465,4 +468,35 @@ export async function setPinned(jid: string, pinned: boolean): Promise<void> {
 export async function deleteContact(jid: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(`DELETE FROM Contact WHERE JID = ?;`, [jid]);
+}
+
+/**
+ * Records the MUC Light room version our stored roster now matches (null:
+ * unknown, so the next group sync refetches it). See migration 015.
+ */
+export async function setGroupVersion(groupJid: string, version: string | null): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(`UPDATE Contact SET GROUP_VERSION = ? WHERE JID = ? AND IS_GROUP = 1;`, [
+    version,
+    groupJid,
+  ]);
+}
+
+/**
+ * A live membership/config change moves the room from `prevVersion` to
+ * `version`. Applied only when our stored version is `prevVersion`, i.e. the
+ * roster we hold is exactly the one the change was made to. Returns whether
+ * it moved; false means our roster may be stale.
+ */
+export async function advanceGroupVersion(
+  groupJid: string,
+  prevVersion: string,
+  version: string,
+): Promise<boolean> {
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `UPDATE Contact SET GROUP_VERSION = ? WHERE JID = ? AND IS_GROUP = 1 AND GROUP_VERSION = ?;`,
+    [version, groupJid, prevVersion],
+  );
+  return result.changes > 0;
 }

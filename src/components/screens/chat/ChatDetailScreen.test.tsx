@@ -20,7 +20,10 @@ import { ChatDetailScreen } from './ChatDetailScreen';
 /* eslint-disable @typescript-eslint/no-require-imports */
 jest.mock('react-native-worklets', () => require('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
-jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
 jest.mock('expo-audio', () => ({
   useAudioRecorder: () => ({ record: jest.fn(), stop: jest.fn(), prepareToRecordAsync: jest.fn() }),
   useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn() }),
@@ -57,7 +60,11 @@ function msg(fields: Partial<ChatMessage> & Pick<ChatMessage, '_ID'>): ChatMessa
 }
 
 // A 1:1 message's SENDER_NAME is the sender's XMPP resource, never a name.
-const older = msg({ _ID: 5, MSG_TEXT: 'from last week', SENDER_NAME: '1797-807439-606468-17d5a4c1028f9c5a' });
+const older = msg({
+  _ID: 5,
+  MSG_TEXT: 'from last week',
+  SENDER_NAME: '1797-807439-606468-17d5a4c1028f9c5a',
+});
 const photo = msg({
   _ID: 10,
   MSG_TYPE: MSG_TYPE.IMAGE,
@@ -109,8 +116,16 @@ jest.mock('@database/messageRepository', () => ({
   getMessageById: async (id: number) => mockInDb.find((m) => m._ID === id) ?? null,
 }));
 jest.mock('@hooks/useMessageReactions', () => ({ useMessageReactions: () => [] }));
+jest.mock('@hooks/useAlbum', () => ({ useAlbumTiles: () => [], useAlbumReactions: () => [] }));
+jest.mock('@media/pickedMedia', () => ({ acceptPickedMedia: jest.fn(), MAX_MEDIA_PER_SEND: 10 }));
 jest.mock('@hooks/useMediaPicker', () => ({
-  useMediaPicker: () => ({ items: [], loading: false, error: null, query: '', onSearch: jest.fn() }),
+  useMediaPicker: () => ({
+    items: [],
+    loading: false,
+    error: null,
+    query: '',
+    onSearch: jest.fn(),
+  }),
 }));
 jest.mock('@hooks/useAvatarSource', () => ({
   useAvatarSource: () => undefined,
@@ -141,6 +156,7 @@ jest.mock('@services/chatService', () => ({
   resolveUnknownSender: jest.fn(async () => {}),
 }));
 jest.mock('@services/unknownSenderService', () => ({}));
+jest.mock('@services/contactSyncService', () => ({ addPhoneNumberToContacts: jest.fn() }));
 jest.mock('@media/mediaUploadService', () => ({ msToClockString: () => '0:05' }));
 jest.mock('./ChatListScreen', () => ({ initialsFor: () => 'A' }));
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -150,7 +166,11 @@ const navigation = {
   setOptions: jest.fn(),
   addListener: jest.fn(() => () => {}),
 };
-const route = { key: 'ChatDetail-1', name: 'ChatDetail', params: { chatRoomJid: PEER, title: 'Asha', isGroup: false } };
+const route = {
+  key: 'ChatDetail-1',
+  name: 'ChatDetail',
+  params: { chatRoomJid: PEER, title: 'Asha', isGroup: false },
+};
 
 const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
 
@@ -196,8 +216,12 @@ describe('ChatDetailScreen media bubbles', () => {
     await user.press(screen.getByTestId(`${bubbleID(photo)}.media`));
 
     expect(navigation.navigate).toHaveBeenCalledWith('MediaViewer', {
-      kind: 'image',
-      key: 'media/photo.jpg',
+      kind: 'messages',
+      chatRoomJid: PEER,
+      isGroup: false,
+      chatTitle: 'Asha',
+      messageIds: [photo._ID],
+      index: 0,
     });
   });
 
@@ -206,11 +230,30 @@ describe('ChatDetailScreen media bubbles', () => {
 
     await user.press(screen.getByTestId(`${bubbleID(video)}.media`));
 
-    expect(navigation.navigate).toHaveBeenCalledWith('MediaViewer', {
-      kind: 'video',
-      key: 'media/clip.mp4',
-      thumbnailKey: 'media/clip-thumb.jpg',
-    });
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'MediaViewer',
+      expect.objectContaining({ kind: 'messages', messageIds: [video._ID], index: 0 }),
+    );
+  });
+
+  it.each([
+    ['photo', photo],
+    ['video', video],
+  ])('forwards a %s from the button beside its bubble', async (_kind, message) => {
+    const user = await renderScreen();
+
+    await user.press(screen.getByTestId(`${bubbleID(message)}.forward`));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('ForwardMessage', { messages: [message] });
+  });
+
+  it('hides the forward button while selecting and on text messages', async () => {
+    const user = await renderScreen();
+    expect(screen.queryByTestId(`${bubbleID(replyToPhoto)}.forward`)).toBeNull();
+
+    await user.longPress(screen.getByTestId(`${bubbleID(photo)}.media`));
+
+    expect(screen.queryByTestId(`${bubbleID(photo)}.forward`)).toBeNull();
   });
 
   it('toggles selection, not the viewer, when a photo is tapped while selecting', async () => {

@@ -18,13 +18,17 @@ tags: [direct, edge, android-only]
 - setAirplaneMode: enabled
 - waitForAnimationToEnd: { timeout: 3000 }
 - runFlow: ../subflows/dismiss-logbox.yaml
-- tapOn: { id: "chat-detail.composer.input" }
-- waitForAnimationToEnd: { timeout: 2000 }
-- inputText: ${output.queued[0].text}
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "${output.queued[0].text}", INPUT: "chat-detail.composer.input" }
 - tapOn: { id: "chat-detail.composer.send" }
-- inputText: ${output.queued[1].text}
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "${output.queued[1].text}", INPUT: "chat-detail.composer.input" }
 - tapOn: { id: "chat-detail.composer.send" }
-- inputText: ${output.queued[2].text}
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "${output.queued[2].text}", INPUT: "chat-detail.composer.input" }
 - tapOn: { id: "chat-detail.composer.send" }
 - runScript:
     file: ../scripts/bot.js

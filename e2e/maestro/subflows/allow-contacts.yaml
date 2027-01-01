@@ -2,11 +2,20 @@
 # `permissions: all: allow` doesn't cover iOS 27's contacts prompt, which can
 # appear at launch or when Select Contact first reads the phonebook (B01 runs
 # 7–8). Continue may lead to a second sheet asking how much to share.
+#
+# Speed: checks with `notVisible` first (instant when the prompt isn't up; a
+# `visible` check of a missing element waits ~7 s, see dismiss-logbox.yaml).
 appId: net.jewelchat.app
 ---
+- evalScript: ${output.contactsPromptUp = true}
 - runFlow:
     when:
-      visible: ".*to access your contacts.*"
+      notVisible: ".*to access your contacts.*"
+    commands:
+      - evalScript: ${output.contactsPromptUp = false}
+- runFlow:
+    when:
+      true: ${output.contactsPromptUp}
     commands:
       - tapOn: "Continue"
       - waitForAnimationToEnd:

@@ -1,27 +1,51 @@
+import { PermissionsAndroid, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
-import { Album, Asset, getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
+import GallerySaver from '../../modules/gallery-saver';
 
 /**
- * Copies a downloaded chat photo/video into the phone's photo library, in
- * an album called "JewelChat" (Gallery on Android, Photos on iOS). Called
- * only through services/mediaVisibilityService.ts.
+ * Copies a chat photo/video into the phone's photo library. Called only
+ * through services/mediaVisibilityService.ts.
+ *
+ * The app never reads the user's library, so it holds no READ_MEDIA_*
+ * permission (Google Play's photo and video policy) and no full Photos access:
+ * - Android 10+: written to Pictures/JewelChat through MediaStore, which
+ *   needs no permission at all.
+ * - Android 7–9: written to the public Pictures/JewelChat folder, which needs
+ *   WRITE_EXTERNAL_STORAGE (declared only up to API 28).
+ * - iOS: added with add-only Photos access. That access can't see albums, so
+ *   the file lands in Recents, not a JewelChat album.
+ * The native side is the local module modules/gallery-saver, so this needs a
+ * dev or release build; without it nothing is saved.
  */
 
 export const GALLERY_ALBUM_NAME = 'JewelChat';
 
-// Read access is needed on both platforms, not just write: finding the
-// existing JewelChat album is a library read (iOS add-only access can't
-// fetch albums; Android 13+ needs READ_MEDIA_IMAGES/VIDEO to query them).
-const GRANULAR: ('photo' | 'video')[] = ['photo', 'video'];
+export type GalleryPermission = 'granted' | 'denied' | 'undetermined';
 
-export async function hasGalleryPermission(): Promise<boolean> {
-  const { granted } = await getPermissionsAsync(false, GRANULAR);
-  return granted;
+/** Whether this build has the native module (not Expo Go, Jest or an older build). */
+export const isGallerySaveAvailable = GallerySaver != null;
+
+const needsLegacyWrite = Platform.OS === 'android' && Number(Platform.Version) < 29;
+
+export async function getGalleryPermission(): Promise<GalleryPermission> {
+  if (!GallerySaver) return 'denied';
+  if (Platform.OS === 'ios') return GallerySaver.getPermissionAsync();
+  if (!needsLegacyWrite) return 'granted';
+  const granted = await PermissionsAndroid.check(
+    PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
+  );
+  return granted ? 'granted' : 'undetermined';
 }
 
+/** Shows the system prompt where one exists (iOS add-only, Android 7–9). */
 export async function requestGalleryPermission(): Promise<boolean> {
-  const { granted } = await requestPermissionsAsync(false, GRANULAR);
-  return granted;
+  if (!GallerySaver) return false;
+  if (Platform.OS === 'ios') return (await GallerySaver.requestPermissionAsync()) === 'granted';
+  if (!needsLegacyWrite) return true;
+  const result = await PermissionsAndroid.request(
+    PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
+  );
+  return result === PermissionsAndroid.RESULTS.GRANTED;
 }
 
 /**
@@ -30,16 +54,12 @@ export async function requestGalleryPermission(): Promise<boolean> {
  * extension. So the file is copied to a temp file with a proper name first.
  */
 export async function saveToGalleryAlbum(localUri: string, kind: 'image' | 'video'): Promise<void> {
+  if (!GallerySaver) throw new Error('Saving to the gallery needs a newer build of the app');
   const extension = kind === 'image' ? 'jpg' : (extensionOf(localUri) ?? 'mp4');
   const temp = new File(Paths.cache, `JewelChat-${Date.now()}.${extension}`);
   await new File(localUri).copy(temp);
   try {
-    const album = await Album.get(GALLERY_ALBUM_NAME);
-    if (album) {
-      await Asset.create(temp.uri, album);
-    } else {
-      await Album.create(GALLERY_ALBUM_NAME, [temp.uri], false);
-    }
+    await GallerySaver.saveAsync(temp.uri, kind, GALLERY_ALBUM_NAME);
   } finally {
     try {
       temp.delete();

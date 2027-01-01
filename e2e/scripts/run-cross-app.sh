@@ -43,9 +43,10 @@ for _ in $(seq 1 90); do curl -sf "http://127.0.0.1:$PORT/health" >/dev/null && 
 curl -sf "http://127.0.0.1:$PORT/health" >/dev/null || { echo "bot server not healthy"; tail -20 "$OUT/bot.log"; exit 1; }
 bot() { # bot <route> <json> -> prints response; fails the current case on error
   local res; res=$(curl -sf -X POST "http://127.0.0.1:$PORT/$1" -H 'content-type: application/json' -d "$2") \
-    || { echo "✗ bot $1 failed"; case_fail "bot-$1" "$OUT/bot.log" ""; exit 1; }
+    || { echo "✗ bot $1 failed" >&2; case_fail "bot-$1" "$OUT/bot.log" ""; exit 1; }
   echo "$res"
 }
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 json() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)[process.argv[1]]))' "$1"; }
 # rnd <label>: random device-typed text (e2e/bot/content.mjs) -> $TXT, and the
 # regex that finds its bubble by marker -> $PAT. Logged in the bot log. Never
@@ -151,8 +152,10 @@ step emu create-group GROUP="$OWNED" M1="$CC$PHONE_IOS" M2="$CC${B1##*:}"
 step emu send TEXT="$RUN owner hello"
 step ios open-group GROUP="$OWNED"
 step ios expect-member COUNT=3 MEMBER="$EMU_NODE" STATE=owner
+# B2 is also in X03's group: only an affiliation from after this add names the new room.
+ADDED_AT=$(now_ms)
 step emu add-member PHONE="$CC${B2##*:}"
-OWNED_ROOM=$(bot wait-affiliation "{\"bot\":\"$N2\",\"member\":\"$N2\",\"affiliation\":\"member\",\"timeoutMs\":30000}" | json room)
+OWNED_ROOM=$(bot wait-affiliation "{\"bot\":\"$N2\",\"member\":\"$N2\",\"affiliation\":\"member\",\"since\":$ADDED_AT,\"timeoutMs\":30000}" | json room)
 step ios expect-member COUNT=4 MEMBER="$B2_NODE" STATE=member
 case_end
 

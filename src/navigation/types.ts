@@ -1,9 +1,16 @@
-import type { NativeStackScreenProps, NativeStackNavigationOptions } from '@react-navigation/native-stack';
-import type { BottomTabScreenProps, BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
+import type {
+  NativeStackScreenProps,
+  NativeStackNavigationOptions,
+} from '@react-navigation/native-stack';
+import type {
+  BottomTabScreenProps,
+  BottomTabNavigationOptions,
+} from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
 import type { HeaderProps } from '@components/design-system';
 import type { ChatMessage } from '@app-types/chat';
 import type { SharedMediaItem } from '@services/incomingShareService';
+import type { PickedMedia } from '@media/mediaUploadService';
 
 export type AuthStackParamList = {
   Splash: undefined;
@@ -47,6 +54,12 @@ export type RootStackParamList = {
      */
     forwardedCount?: number;
     forwardedAt?: number;
+    /**
+     * Set by MediaViewerScreen's Reply: the local `_ID` to reply to.
+     * `replyRequestedAt` makes each request a new value.
+     */
+    replyToMessageId?: number;
+    replyRequestedAt?: number;
   };
   SelectContact: undefined;
   ContactProfile: { name: string | null; phone: number | null };
@@ -56,9 +69,7 @@ export type RootStackParamList = {
    * invites each selected contact into `existingGroupJid` directly and pops
    * back — no name step, the group already has one.
    */
-  SelectGroupMembers:
-    | { mode?: 'create' }
-    | { mode: 'add'; existingGroupJid: string };
+  SelectGroupMembers: { mode?: 'create' } | { mode: 'add'; existingGroupJid: string };
   CreateGroupDetails: { members: { jid: string; name: string }[] };
   GroupInfo: { chatRoomJid: string; title: string };
   ProfileDetail: { chatRoomJid: string; title: string };
@@ -85,11 +96,74 @@ export type RootStackParamList = {
   MediaViewer:
     | { kind: 'image'; key: string }
     | { kind: 'video'; key: string; thumbnailKey: string | null }
-    | { kind: 'avatar'; jid: string; title: string };
+    | { kind: 'avatar'; jid: string; title: string }
+    /**
+     * Chat photos/videos as messages (local `_ID`s), swipeable left/right,
+     * opened at `index`: one message, or an album's items. Adds the sender and
+     * time, caption, and Edit at the top.
+     */
+    | {
+        kind: 'messages';
+        chatRoomJid: string;
+        isGroup: boolean;
+        chatTitle: string;
+        messageIds: number[];
+        index: number;
+      };
+  /** An album's photos/videos one under another; tapping one opens MediaViewer. */
+  MediaAlbum: {
+    chatRoomJid: string;
+    isGroup: boolean;
+    chatTitle: string;
+    messageIds: number[];
+  };
+  /** Crop, rotate and flip a photo. Done saves it to the gallery and opens
+   * the send preview for the same chat with it (MediaCompose). */
+  MediaEdit: {
+    /** Local file of the photo to edit (left untouched). */
+    sourceUri: string;
+    chatRoomJid: string;
+    isGroup: boolean;
+    chatTitle: string;
+    /** Opened from the send preview for its item at this index: Done hands
+     * the edited copy back to it instead of opening a new one. */
+    composeIndex?: number;
+  };
+  /** Trim, cut and join videos (modules/video-editor). Done saves the result
+   * to the gallery and opens the send preview for the same chat with it. */
+  VideoEdit: {
+    /** Local file of the video to edit (left untouched). */
+    sourceUri: string;
+    /** Its length, when known; otherwise read from the file. */
+    durationMs?: number | null;
+    chatRoomJid: string;
+    isGroup: boolean;
+    chatTitle: string;
+    composeIndex?: number;
+  };
+  /** Send preview for photos/videos picked in a chat (caption, remove, add more). */
+  MediaCompose: {
+    chatRoomJid: string;
+    isGroup: boolean;
+    /** The chat's name, shown at the top. */
+    title: string;
+    assets: PickedMedia[];
+    /** Set by MediaEdit/VideoEdit when they hand back an edited item:
+     * it replaces the item at `editedIndex`. `editedAt` marks each hand-back. */
+    editedIndex?: number;
+    editedAsset?: PickedMedia;
+    editedAt?: number;
+    /** Whether the editor also saved that copy to the gallery (shown as a
+     * toast). An editor opened from a message sets these on a new preview too. */
+    editedSavedToGallery?: boolean;
+  };
   /** One message (long-press → Forward) or a multi-select; forwarded in
    * chat order whatever order they're listed in. */
   ForwardMessage: { messages: ChatMessage[] };
   StarredMessages: undefined;
+  /** One of our own messages (selection bar's Info): the bubble, then when it
+   * was sent, delivered and read; per member in a group. */
+  MessageInfo: { messageId: number; chatRoomJid: string; isGroup: boolean; chatTitle: string };
   ArchivedChats: undefined;
   /** Photos/videos shared into JewelChat from another app, already copied to our cache (useIncomingShareRouting). */
   ShareToChat: { items: SharedMediaItem[] };

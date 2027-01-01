@@ -28,8 +28,9 @@ import { randomUUID } from 'node:crypto';
 // SASL-PLAIN-only build of @xmpp/client — see plainClient.cjs for why.
 import plainClientPkg from './plainClient.cjs';
 import { gameRoutes } from './gameAdmin.mjs';
+import { setDeviceClipboard } from './deviceClipboard.mjs';
 import { contentRoutes } from './contentRoutes.mjs';
-import { avatarRoutes } from './avatars.mjs';
+import { avatarRoutes, makeAvatarPng } from './avatars.mjs';
 
 const { plainClient: xmppClient, xml } = plainClientPkg;
 
@@ -103,17 +104,34 @@ function readKind(stanza) {
   };
 }
 
-/** The children every message carries, like syncService: body, <meta/>, then <media/>. */
-function messageChildren(text, msgtype, forwarded, media) {
+/** The children every message carries, like syncService: body, <meta/>, then
+ * <media/>, and for a photo/video its <caption/> and <album id index/>
+ * (receiptStanzas.withMediaExtrasElements). */
+function messageChildren(text, msgtype, forwarded, media, { caption = null, album = null } = {}) {
   const children = [xml('body', {}, text), xml('meta', { xmlns: NS.meta, type: msgtype, ...(forwarded ? { forwarded: '1' } : {}) })];
   if (media) {
     const attrs = { number: String(media.msgtype), link: media.link };
     if (media.thumbnail) attrs.thumbnail = media.thumbnail;
     if (media.duration != null) attrs.duration = String(media.duration);
     children.push(xml('media', attrs));
+    if (caption) children.push(xml('caption', { xmlns: NS.meta }, caption));
+    if (album) children.push(xml('album', { xmlns: NS.meta, id: album.id, index: String(album.index) }));
   }
   return children;
 }
+
+/** A photo/video's caption and album, the way xmlHelpers.readMediaExtras reads them. */
+function readMediaExtras(stanza) {
+  const caption = stanza.getChildText('caption', NS.meta);
+  const album = stanza.getChild('album', NS.meta);
+  return {
+    caption: caption || null,
+    album: album ? { id: album.attrs.id, index: Number(album.attrs.index) } : null,
+  };
+}
+
+/** MSG_TYPE.IMAGE (src/types/chat.ts). */
+const MSG_TYPE_IMAGE = 4;
 
 /** @type {Map<string, Bot>} */
 const bots = new Map();
@@ -283,6 +301,7 @@ class Bot {
         body,
         reply: reply ? { id: reply.attrs.id, creator: reply.attrs.creator } : null,
         media: media ? { ...media.attrs } : null,
+        ...readMediaExtras(stanza),
         at: now,
       });
       // The app sends receipts unconditionally (no <request/>), and expects
@@ -342,9 +361,9 @@ class Bot {
    * the way the app's syncService does: `msgtype` on the stanza and a bare
    * <media number link thumbnail duration/> element. `link` must be an S3 key
    * that already exists (e.g. one the device uploaded). */
-  async sendMessage(to, { text, id = `e2e-${randomUUID()}`, replyTo = null, forwarded = false, media = null }) {
+  async sendMessage(to, { text, id = `e2e-${randomUUID()}`, replyTo = null, forwarded = false, media = null, caption = null, album = null }) {
     const msgtype = media ? String(media.msgtype) : '0'; /* MSG_TYPE.TEXT (src/types/chat.ts) */
-    const children = messageChildren(text, msgtype, forwarded, media);
+    const children = messageChildren(text, msgtype, forwarded, media, { caption, album });
     if (replyTo) children.push(xml('reply', { id: replyTo.id, creator: replyTo.creator }));
     children.push(xml('active', { xmlns: NS.chatStates }));
     await this.xmpp.send(
@@ -405,6 +424,7 @@ class Bot {
       ...readKind(stanza),
       body,
       reply: reply ? { id: reply.attrs.id, creator: reply.attrs.creator } : null,
+      ...readMediaExtras(stanza),
       at: now,
     });
   }
@@ -461,9 +481,9 @@ class Bot {
 
   /** Same shape the app sends (syncService.attemptSend), with type=groupchat.
    * `media` as in sendMessage (a sticker/GIF URL works; the room keeps children). */
-  async sendGroupMessage(room, { text, id = `e2e-${randomUUID()}`, replyTo = null, media = null }) {
+  async sendGroupMessage(room, { text, id = `e2e-${randomUUID()}`, replyTo = null, media = null, caption = null, album = null }) {
     const msgtype = media ? String(media.msgtype) : '0';
-    const children = messageChildren(text, msgtype, false, media);
+    const children = messageChildren(text, msgtype, false, media, { caption, album });
     if (replyTo) children.push(xml('reply', { id: replyTo.id, creator: replyTo.creator }));
     await this.xmpp.send(xml('message', { to: room, type: 'groupchat', id, msgtype }, ...children));
     return id;
@@ -810,12 +830,84 @@ const routes = {
     return { status: bot.xmpp.status };
   },
 
+  /** { bot, to? | room?, count = 1, caption?, seed? } -> { ids, keys, albumId }.
+   * Uploads `count` generated photos the way the app does (POST /getUploadUrl,
+   * then a PUT to S3) and sends them as photo messages: two or more share one
+   * album (<album id index/>), and the caption rides on the first, as
+   * chatService.sendMediaItems sends them. */
+  'POST /send-photos': async (b) => {
+    const bot = getBot(b.bot);
+    const count = Math.max(1, Math.min(Number(b.count ?? 1), 10));
+    const caption = b.caption ? String(b.caption) : null;
+    const seed = Number(b.seed ?? Date.now() % 100000);
+    const { accessToken } = await gamePost('/getAccessToken', { refreshToken: bot.refreshToken });
+    const keys = [];
+    for (let i = 0; i < count; i += 1) {
+      const png = makeAvatarPng({ seed: seed + i, size: 480 });
+      const { uploadUrl, key } = await gamePost('/getUploadUrl', { filename: `e2e-${seed}-${i}.png`, contentType: 'image/png' }, accessToken);
+      const res = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: png });
+      if (!res.ok) throw new HttpError(502, `${bot.name}: S3 PUT -> HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      keys.push(key);
+    }
+    const albumId = count > 1 ? `e2e-album-${randomUUID()}` : null;
+    const ids = [];
+    for (let i = 0; i < count; i += 1) {
+      const options = {
+        text: (i === 0 && caption) || 'Photo',
+        media: { msgtype: MSG_TYPE_IMAGE, link: keys[i] },
+        caption: i === 0 ? caption : null,
+        album: albumId ? { id: albumId, index: i } : null,
+      };
+      ids.push(b.room ? await bot.sendGroupMessage(roomOf(b.room), options) : await bot.sendMessage(resolveTo(b.to), options));
+    }
+    log(bot.name, `sent ${count} photo(s)${albumId ? ` as album ${albumId}` : ''}${caption ? ` with caption "${caption}"` : ''}`);
+    return { ids, id: ids[0], keys, albumId };
+  },
+
+  /** { bot, count, sender?, room?, since?, timeoutMs? } -> { ids, albumId, caption, forwarded }:
+   * waits for `count` photo messages from the sender (default the device) that
+   * share one album id, with indexes 0..count-1. */
+  'POST /wait-album': async (b) => {
+    const bot = getBot(b.bot);
+    const sender = resolveTo(b.sender ?? 'device');
+    const count = Number(b.count ?? 2);
+    const room = b.room ? roomOf(b.room) : null;
+    const since = Number(b.since ?? 0);
+    const matches = (e) =>
+      e.at >= since &&
+      e.album &&
+      (room ? e.kind === 'groupmessage' && e.room === room && bare(e.sender) === sender : e.kind === 'message' && e.from === sender);
+    const complete = () => {
+      const byAlbum = new Map();
+      for (const e of bot.inbox.filter(matches)) {
+        const list = byAlbum.get(e.album.id) ?? [];
+        list.push(e);
+        byAlbum.set(e.album.id, list);
+      }
+      for (const [albumId, list] of byAlbum) {
+        const indexes = new Set(list.map((e) => e.album.index));
+        if (list.length >= count && [...Array(count).keys()].every((i) => indexes.has(i))) {
+          const sorted = [...list].sort((x, y) => x.album.index - y.album.index);
+          return { albumId, ids: sorted.map((e) => e.id), caption: sorted[0].caption, forwarded: sorted.every((e) => e.forwarded) };
+        }
+      }
+      return null;
+    };
+    // Wake on each new inbox entry; waitFor's own predicate only signals.
+    await bot.waitFor(() => complete() !== null, opts(b));
+    return complete();
+  },
+
   /** { phone } (10 digits) -> { userId, jid } of any test account, e.g. a
    * physical phone a bot should message directly (`send` with `to: <jid>`). */
   'POST /lookup': async (b) => {
     const { userId, domain } = await lookupIdentity(String(b.phone));
     return { userId, jid: `${userId}@${domain}` };
   },
+
+  /** { device, text } -> { ok, via | reason }: puts text on an emulator's or
+   * simulator's clipboard for subflows/paste-text.yaml (deviceClipboard.mjs). */
+  'POST /device-clipboard': (b) => setDeviceClipboard(String(b.device ?? ''), String(b.text ?? '')),
 
   /** { bot } -> full inbox, for debugging a failing flow. */
   'POST /inbox': (b) => ({ inbox: getBot(b.bot).inbox }),

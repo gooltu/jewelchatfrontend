@@ -104,14 +104,7 @@ appId: net.jewelchat.app
 # forward-pick.yaml's steps, minus its closing "picker gone" wait: that check
 # is slow on iOS and used up the toast's 4 s before the wait below began
 # (X12 missed it twice). The toast showing means we're back in the chat.
-- extendedWaitUntil:
-    visible:
-      id: "forward-message\\.row\\..*"
-      text: "(?i).*${TARGET}.*"
-    timeout: 15000
-- tapOn:
-    id: "forward-message\\.row\\..*"
-    text: "(?i).*${TARGET}.*"
+- runFlow: ../subflows/pick-forward-row.yaml
 - tapOn:
     id: "forward-message.header.action.forward"
 - extendedWaitUntil:

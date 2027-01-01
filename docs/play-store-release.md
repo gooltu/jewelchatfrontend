@@ -105,9 +105,9 @@ Review this table against the published privacy policy (`ServerProjextX/public/p
 | `READ_CONTACTS` | Find friends. A prominent disclosure (`contactSyncService.ensureContactsDisclosureAccepted`) is shown before the OS prompt. | Covered by Data safety (Contacts) |
 | `RECORD_AUDIO` | Voice notes, recorded only while the mic button is held | Data safety (Audio) |
 | `POST_NOTIFICATIONS` | New-message notifications. Requested after sign-in. | none |
-| `READ_MEDIA_*` / photo picker | Gallery attachments | Uses the system photo picker. Declare if Play flags it. |
+| `WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"`) | Saving chat media to the gallery on Android 7–9 only | none (not declared on Android 10+) |
 
-`WRITE_CONTACTS` is stripped through `android.blockedPermissions`. There is no camera permission (gallery only).
+The app declares **no** `READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO`: picking uses the system photo picker, and saving to the gallery uses MediaStore (`modules/gallery-saver`), which needs no permission on Android 10+. So no Photo and Video Permissions declaration is needed. `android.blockedPermissions` strips them, `READ_EXTERNAL_STORAGE`, `ACCESS_MEDIA_LOCATION` and `WRITE_CONTACTS` even if a library adds them; check the merged manifest of each release build. There is no camera permission (gallery only).
 
 ## 8. Processing deletion requests
 

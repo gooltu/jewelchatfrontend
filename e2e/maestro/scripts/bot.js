@@ -42,6 +42,11 @@
 // `pattern`, never on the whole text. `wait-marker` (MARKER) and `inbox-order`
 // (LABEL -> output.bot.order "1,2,3") check what the bots received.
 //
+// Photos: `send-photos` (COUNT, CAPTION, TO or ROOM) uploads generated photos
+// and sends them, an album when COUNT > 1; their ids land on output.photos.
+// `wait-album` (COUNT, SENDER, ROOM) waits for a whole album from the device.
+// EXPECT_CAPTION / EXPECT_MEDIA / EXPECT_ALBUM check a waited-for message.
+//
 // `wait-*` actions poll in short slices until TIMEOUT_MS (default 20s), so a
 // slow reconnect never trips Maestro's own HTTP client timeout.
 
@@ -114,6 +119,8 @@ var body = {
   id: opt('ID'),
   count: opt('COUNT'),
   forwarded: opt('FORWARDED'),
+  // Photos (send-photos / wait-album): the caption on the first item.
+  caption: opt('CAPTION'),
   // Reactions: the target's author and the archive hint, as the app sends them.
   creator: opt('CREATOR'),
   store: opt('STORE'),
@@ -213,6 +220,18 @@ if (expectCreator !== undefined && String(result.creator) !== String(expectCreat
 if (opt('EXPECT_STORE') !== undefined && String(!!result.store) !== String(opt('EXPECT_STORE'))) {
   throw new Error('expected store hint=' + opt('EXPECT_STORE') + ', got: ' + JSON.stringify(result));
 }
+// Optional assertions on a waited-for photo/video: its caption ("" for none),
+// that it is media at all, and whether it is part of an album.
+var expectCaption = opt('EXPECT_CAPTION');
+if (expectCaption !== undefined && String(result.caption || '') !== String(expectCaption)) {
+  throw new Error('expected caption "' + expectCaption + '", got: ' + JSON.stringify(result));
+}
+if (opt('EXPECT_MEDIA') !== undefined && String(!!result.media) !== String(opt('EXPECT_MEDIA'))) {
+  throw new Error('expected media=' + opt('EXPECT_MEDIA') + ', got: ' + JSON.stringify(result));
+}
+if (opt('EXPECT_ALBUM') !== undefined && String(!!result.album) !== String(opt('EXPECT_ALBUM'))) {
+  throw new Error('expected album=' + opt('EXPECT_ALBUM') + ', got: ' + JSON.stringify(result));
+}
 var expectForwarded = opt('EXPECT_FORWARDED');
 if (expectForwarded !== undefined && String(!!result.forwarded) !== String(expectForwarded)) {
   throw new Error('expected forwarded=' + expectForwarded + ', got ' + JSON.stringify(result));
@@ -223,6 +242,8 @@ output.bot = result;
 if (result && result.msgs) output.contents = result.msgs;
 if (result && result.msg) output.content = result.msg;
 else if (result && result.msgs) output.content = result.msgs[result.msgs.length - 1];
+// Photos the bot sent, first to last (send-photos), or an album it received (wait-album).
+if ((action === 'send-photos' || action === 'wait-album') && result && result.ids) output.photos = result.ids;
 // Game actions answer with the device's game state (scores, jewels by type, tasks).
 if (action.indexOf('game-') === 0 && result && result.scores) output.game = result;
 if (action === 'game-gift-setup') {

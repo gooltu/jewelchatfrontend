@@ -11,7 +11,7 @@ export interface ViewedMedia {
 
 /**
  * MediaViewerScreen's resolver: opening a photo or video is what downloads
- * it (and, with Media visibility on, saves it to the JewelChat album).
+ * it (and, with Media visibility on, saves it to the gallery).
  * Same keyed-state shape as useResolvedMediaUri.
  */
 export function useViewedMediaUri(key: string | null, kind: 'image' | 'video'): ViewedMedia {

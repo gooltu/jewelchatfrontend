@@ -46,3 +46,7 @@ GoogleService-Info.plist
 
 # E2E run output (Maestro screenshots/logs, bot log)
 e2e/.out/
+
+# local Expo modules' native build output
+/modules/*/android/build/
+/modules/*/android/.cxx/

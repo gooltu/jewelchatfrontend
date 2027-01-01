@@ -58,6 +58,8 @@ import {
   deleteMessages,
   deleteAllMessagesInRoom,
   recomputeLastMessagePreview,
+  getMessagesByIds as getMessagesByIdsFromDb,
+  getAlbumMessages as getAlbumMessagesFromDb,
 } from '../database/messageRepository';
 import * as mediaUploadService from '@media/mediaUploadService';
 import type { PreparedUpload } from '@media/mediaUploadService';
@@ -78,13 +80,14 @@ import {
   mergePhonebookContactIntoJid,
   updateGroupName,
   updateGroupAdminFlag,
+  setGroupVersion,
   deleteContact,
   clearGroupLeft,
   setArchived,
   setPinned,
 } from '../database/contactRepository';
 import { WELCOME_CONTACT_JID } from '../utils/contactDisplay';
-import { replaceGroupMembers } from '../database/groupMemberRepository';
+import { getGroupJidsWithMembers, replaceGroupMembers } from '../database/groupMemberRepository';
 import * as contactLookupApi from '../gameserver/contactLookupApi';
 import { enqueueOutgoingMessage, flushPendingMessages, setSubmittedListener } from './syncService';
 import { takeJewel, ensureJewelPoolReady } from './jewelPoolService';
@@ -110,7 +113,7 @@ import {
   rosterItemsPushed,
   type RosterChange,
 } from '../store/slices/rosterSlice';
-import { MSG_TYPE, type ChatMessage } from '../types/chat';
+import { MSG_TYPE, type ChatMessage, type Contact } from '../types/chat';
 import { MAX_JEWEL_CAPACITY, sumPickableJewels } from '../types/game';
 import { sortInChatOrder } from '../utils/messageSelection';
 
@@ -211,6 +214,11 @@ function registerStanzaHandlersForSession(myJid: string): void {
       void resolveMissingGroupName(groupJid);
       notifyRoom(groupJid);
     },
+    onGroupRosterStale: (groupJid) => {
+      refreshGroupMembers(groupJid).catch((error: unknown) => {
+        if (__DEV__) console.log('[chatService] stale roster refresh failed:', error);
+      });
+    },
     onPresenceChanged: (jid, isOnline) => {
       store.dispatch(presenceReceived({ jid, isOnline, timestamp: Date.now() }));
     },
@@ -241,7 +249,8 @@ async function handleIncomingSubscriptionRequest(fromJid: string): Promise<void>
   try {
     const result = await contactLookupApi.downloadContactById(userId);
     const phone = result ? Number(result.phone) : null;
-    const existing = phone !== null && Number.isFinite(phone) ? await getContactByNumber(phone) : null;
+    const existing =
+      phone !== null && Number.isFinite(phone) ? await getContactByNumber(phone) : null;
     // The lookups above take a network round trip; the connection may have
     // dropped meanwhile, and Strophe throws on a send over a closed socket.
     if (!isConnected()) return;
@@ -376,7 +385,8 @@ export function resolveUnknownSender(jid: string): Promise<void> {
 export async function resolveSenderIfBare(jid: string): Promise<void> {
   try {
     const row = await getContactByJid(jid);
-    if (!row || row.IS_GROUP || row.JEWELCHAT_ID || row.CONTACT_NAME || row.PHONEBOOK_CONTACT_NAME) return;
+    if (!row || row.IS_GROUP || row.JEWELCHAT_ID || row.CONTACT_NAME || row.PHONEBOOK_CONTACT_NAME)
+      return;
     await resolveUnknownSender(jid);
   } catch (error) {
     if (__DEV__) console.log('[chatService] resolveSenderIfBare failed:', error);
@@ -485,7 +495,10 @@ async function backfillRosterSubscriptions(): Promise<void> {
     const contacts = await getResolvedPhonebookContacts();
     for (const contact of contacts) {
       if (!contact.JID) continue;
-      addToRosterAndSubscribe(contact.JID, contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? undefined);
+      addToRosterAndSubscribe(
+        contact.JID,
+        contact.CONTACT_NAME ?? contact.PHONEBOOK_CONTACT_NAME ?? undefined,
+      );
     }
     store.dispatch(backfillMarkedComplete());
   } catch (error) {
@@ -782,8 +795,39 @@ export async function syncGroupRooms(): Promise<void> {
         notifyRoom(contact.JID);
       }
     }
+
+    await refreshStaleGroupRosters(serverRooms, localGroups);
   } catch (error) {
     if (__DEV__) console.log('[chatService] syncGroupRooms failed:', error);
+  }
+}
+
+/**
+ * Member lists are needed for group ticks (a message is delivered/read once
+ * every other member acked) and Message info's "Remaining". Downloading every
+ * group's list on each connect would be wasteful, so only a room whose
+ * version (listed per room in the disco#items above) differs from the one our
+ * stored roster matches, or with no roster stored, is fetched, one at a time.
+ * On a normal reconnect that is none. Exported for tests.
+ */
+export async function refreshStaleGroupRosters(
+  serverRooms: { jid: string; version: string | null }[],
+  localGroups: Pick<Contact, 'JID' | 'GROUP_VERSION'>[],
+): Promise<void> {
+  const withMembers = await getGroupJidsWithMembers();
+  const storedVersion = new Map(localGroups.map((c) => [c.JID, c.GROUP_VERSION]));
+  for (const room of serverRooms) {
+    // A room listed without a version (not seen on this server) is fetched
+    // only when nothing is stored, rather than on every connect.
+    const stale =
+      !withMembers.has(room.jid) ||
+      (room.version !== null && storedVersion.get(room.jid) !== room.version);
+    if (!stale) continue;
+    try {
+      await refreshGroupMembers(room.jid);
+    } catch (error) {
+      if (__DEV__) console.log('[chatService] roster refresh failed for %s:', room.jid, error);
+    }
   }
 }
 
@@ -1082,8 +1126,8 @@ const WELCOME_CONTACT_NUMBER = 910000000000;
 const WELCOME_CONTACT_NAME = 'Team Jewel Chat';
 const WELCOME_MESSAGES = [
   'Welcome to Jewel Chat!',
-  'This is your Team Jewel Chat inbox — we\'ll use it to share updates and tips.',
-  'You can message your contacts, react to messages, and see when they\'re typing.',
+  "This is your Team Jewel Chat inbox — we'll use it to share updates and tips.",
+  "You can message your contacts, react to messages, and see when they're typing.",
   'Your chats are stored securely on this device.',
   'If you ever need help, just reach out here.',
 ];
@@ -1265,8 +1309,11 @@ export async function markConversationRead(chatRoomJid: string): Promise<void> {
     if (!current || msg.SEQUENCE > current.SEQUENCE) latestBySender.set(msg.CREATOR_JID, msg);
   }
   for (const msg of latestBySender.values()) {
-    const to = msg.IS_GROUP_MSG ? Strophe.getResourceFromJid(msg.CREATOR_JID as string) : chatRoomJid;
-    if (to && msg.SENDER_MSG_ID) connection.send(buildDisplayedStanza(to, msg.SENDER_MSG_ID).tree());
+    const to = msg.IS_GROUP_MSG
+      ? Strophe.getResourceFromJid(msg.CREATOR_JID as string)
+      : chatRoomJid;
+    if (to && msg.SENDER_MSG_ID)
+      connection.send(buildDisplayedStanza(to, msg.SENDER_MSG_ID).tree());
   }
 
   await markAllReadInRoom(chatRoomJid, myJid, Date.now());
@@ -1321,7 +1368,38 @@ function albumKey(message: ChatMessage): string | null {
   return message.MEDIA_GROUP_ID ? `${message.CREATOR_JID ?? ''}|${message.MEDIA_GROUP_ID}` : null;
 }
 
-export async function forwardMessages(messages: ChatMessage[], targetJids: string[]): Promise<void> {
+export function forwardMessages(messages: ChatMessage[], targetJids: string[]): Promise<void> {
+  return copyMessagesTo(messages, targetJids, { forwarded: true });
+}
+
+/**
+ * Sends copies of photos/videos (or any messages) again as our own new
+ * messages, without the "Forwarded" label: the media viewer's Send again.
+ * The S3 key is reused, so nothing is uploaded twice.
+ */
+export function sendMessagesAgain(messages: ChatMessage[], targetJid: string): Promise<void> {
+  return copyMessagesTo(messages, [targetJid], { forwarded: false });
+}
+
+/** Rows by local `_ID` for the media viewer and album screen, in the order given. */
+export function getMessagesByIds(ids: number[]): Promise<ChatMessage[]> {
+  return getMessagesByIdsFromDb(ids);
+}
+
+/** Every photo/video of one album, in album order. */
+export function getAlbumMessages(
+  chatRoomJid: string,
+  creatorJid: string,
+  mediaGroupId: string,
+): Promise<ChatMessage[]> {
+  return getAlbumMessagesFromDb(chatRoomJid, creatorJid, mediaGroupId);
+}
+
+async function copyMessagesTo(
+  messages: ChatMessage[],
+  targetJids: string[],
+  options: { forwarded: boolean },
+): Promise<void> {
   const myJid = store.getState().auth.jid;
   if (!myJid || messages.length === 0) return;
   const ordered = sortInChatOrder(messages.filter((m) => m.MSG_TYPE !== MSG_TYPE.SYSTEM));
@@ -1369,7 +1447,7 @@ export async function forwardMessages(messages: ChatMessage[], targetJids: strin
         MEDIA_CLOUD_THUMBNAIL: message.MEDIA_CLOUD_THUMBNAIL,
         IS_REPLY: 0,
         REPLY_PARENT: null,
-        IS_FORWARD: 1,
+        IS_FORWARD: options.forwarded ? 1 : 0,
         MEDIA_WIDTH: message.MEDIA_WIDTH,
         MEDIA_HEIGHT: message.MEDIA_HEIGHT,
         MEDIA_DURATION_MS: message.MEDIA_DURATION_MS,
@@ -1709,7 +1787,8 @@ async function sendPreparedMediaMessage(
   placeholderText: string,
 ): Promise<ChatMessage> {
   const now = Date.now();
-  const kind = msgType === MSG_TYPE.VIDEO ? 'video' : msgType === MSG_TYPE.VOICE ? 'voice' : 'image';
+  const kind =
+    msgType === MSG_TYPE.VIDEO ? 'video' : msgType === MSG_TYPE.VOICE ? 'voice' : 'image';
   const caption = kind === 'voice' ? null : params.caption?.trim() || null;
   const bodyText = caption ?? placeholderText;
 
@@ -1834,7 +1913,10 @@ function preparedUploadFromRow(message: ChatMessage): PreparedUpload {
  * launch), not a retry timer here. Exported so FailedCaption's retry
  * handler (ChatDetailScreen) can re-run it directly on tap.
  */
-export async function uploadAndSendMedia(message: ChatMessage, kind: 'image' | 'video' | 'voice'): Promise<void> {
+export async function uploadAndSendMedia(
+  message: ChatMessage,
+  kind: 'image' | 'video' | 'voice',
+): Promise<void> {
   const prepared = preparedUploadFromRow(message);
 
   try {
@@ -1895,7 +1977,11 @@ export async function resumePendingMediaUploads(): Promise<void> {
   const pending = await getPendingMediaUploads();
   for (const message of pending) {
     const kind =
-      message.MSG_TYPE === MSG_TYPE.VIDEO ? 'video' : message.MSG_TYPE === MSG_TYPE.VOICE ? 'voice' : 'image';
+      message.MSG_TYPE === MSG_TYPE.VIDEO
+        ? 'video'
+        : message.MSG_TYPE === MSG_TYPE.VOICE
+          ? 'voice'
+          : 'image';
     void queueMediaUpload(message, kind);
   }
 }
@@ -1917,7 +2003,11 @@ export async function retryFailedMessage(message: ChatMessage): Promise<void> {
     message.MSG_TYPE === MSG_TYPE.VOICE
   ) {
     const kind =
-      message.MSG_TYPE === MSG_TYPE.VIDEO ? 'video' : message.MSG_TYPE === MSG_TYPE.VOICE ? 'voice' : 'image';
+      message.MSG_TYPE === MSG_TYPE.VIDEO
+        ? 'video'
+        : message.MSG_TYPE === MSG_TYPE.VOICE
+          ? 'voice'
+          : 'image';
     await uploadAndSendMedia(message, kind);
     return;
   }
@@ -1925,7 +2015,11 @@ export async function retryFailedMessage(message: ChatMessage): Promise<void> {
   enqueueOutgoingMessage(message);
 }
 
-export function sendTypingIndicator(chatRoomJid: string, isGroupMsg: boolean, isTyping: boolean): void {
+export function sendTypingIndicator(
+  chatRoomJid: string,
+  isGroupMsg: boolean,
+  isTyping: boolean,
+): void {
   const connection = getConnection();
   if (!connection || !isConnected()) return;
 
@@ -1958,7 +2052,7 @@ export interface CreateGroupParams {
  * correct name last.
  */
 export async function createGroup(params: CreateGroupParams): Promise<{ roomJid: string }> {
-  const { roomJid, members } = await createGroupRoom({
+  const { roomJid, members, version } = await createGroupRoom({
     roomName: params.name,
     memberJids: params.memberJids,
   });
@@ -1986,6 +2080,7 @@ export async function createGroup(params: CreateGroupParams): Promise<{ roomJid:
     SMALL_IMAGE: null,
     IMAGE_PATH: null,
   });
+  await setGroupVersion(roomJid, version);
   notifyRoom(roomJid);
 
   return { roomJid };
@@ -2045,8 +2140,25 @@ async function exitGroup(
 /** Re-fetches the live roster from the server and replaces the local `GroupMembers` cache — used by GroupInfoScreen on mount. */
 export async function refreshGroupMembers(groupJid: string): Promise<void> {
   // We're no longer in this room: the server won't give us its roster.
-  if ((await getContactByJid(groupJid))?.IS_GROUP_LEFT === 1) return;
-  const members = await fetchGroupAffiliations(groupJid);
+  const contact = await getContactByJid(groupJid);
+  if (contact?.IS_GROUP_LEFT === 1) return;
+  // Send the version our stored roster matches (only if we have one stored):
+  // an unchanged room answers empty, so nothing is downloaded (migration 015).
+  const knownVersion =
+    contact?.GROUP_VERSION && (await getGroupJidsWithMembers()).has(groupJid)
+      ? contact.GROUP_VERSION
+      : null;
+  const result = await fetchGroupAffiliations(groupJid, knownVersion);
+  if (__DEV__) {
+    console.log(
+      '[chatService] roster fetch %s (ours %s): %s',
+      groupJid,
+      knownVersion,
+      result ? `${result.members.length} members, version ${result.version}` : 'unchanged',
+    );
+  }
+  if (!result) return;
+  const { members } = result;
   await replaceGroupMembers(
     groupJid,
     members.map((member) => ({ memberJid: member.jid, affiliation: member.affiliation })),
@@ -2054,5 +2166,6 @@ export async function refreshGroupMembers(groupJid: string): Promise<void> {
   const myJid = store.getState().auth.jid;
   const myEntry = members.find((member) => member.jid.toLowerCase() === myJid?.toLowerCase());
   if (myEntry) await updateGroupAdminFlag(groupJid, myEntry.affiliation === 'owner');
+  await setGroupVersion(groupJid, result.version);
   notifyRoom(groupJid);
 }

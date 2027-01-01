@@ -36,14 +36,7 @@ appId: net.jewelchat.app
           timeout: 2000
 - tapOn:
     id: "chat-detail.selection.forward"
-- extendedWaitUntil:
-    visible:
-      id: "forward-message\\.row\\..*"
-      text: "(?i).*${TARGET}.*"
-    timeout: 15000
-- tapOn:
-    id: "forward-message\\.row\\..*"
-    text: "(?i).*${TARGET}.*"
+- runFlow: ../subflows/pick-forward-row.yaml
 - tapOn:
     id: "forward-message.header.action.forward"
 - extendedWaitUntil:

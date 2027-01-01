@@ -39,6 +39,20 @@ export function getMucDomain(connection: StropheConnection): string {
 }
 
 /**
+ * A room's `<version>` and, on a live change notice, `<prev-version>`.
+ * Confirmed live: members already in the room get both; someone just added
+ * gets only `<version>` (and only their own entry, not the roster), and a
+ * removed member gets neither. See migration 015.
+ */
+export function readRoomVersions(xEl: Element): {
+  prevVersion: string | null;
+  version: string | null;
+} {
+  const text = (tag: string) => firstChildByTagName(xEl, tag)?.textContent?.trim() || null;
+  return { prevVersion: text('prev-version'), version: text('version') };
+}
+
+/**
  * Shared parser for both the live `#affiliations` notification message and
  * the `#affiliations` get-IQ result — same `<user affiliation=X>jid</user>`
  * shape either way.
@@ -69,7 +83,7 @@ export function parseAffiliationUsers(xEl: Element): GroupAffiliationEntry[] {
 export function createGroupRoom(params: {
   roomName: string;
   memberJids: string[];
-}): Promise<{ roomJid: string; members: GroupAffiliationEntry[] }> {
+}): Promise<{ roomJid: string; members: GroupAffiliationEntry[]; version: string | null }> {
   const connection = requireConnection();
   const mucDomain = getMucDomain(connection);
 
@@ -95,7 +109,11 @@ export function createGroupRoom(params: {
         settled = true;
         clearTimeout(timer);
         connection.deleteHandler(handlerRef);
-        resolve({ roomJid, members: parseAffiliationUsers(xEl) });
+        resolve({
+          roomJid,
+          members: parseAffiliationUsers(xEl),
+          version: readRoomVersions(xEl).version,
+        });
         return true;
       },
       null,
@@ -179,7 +197,9 @@ export function fetchGroupConfig(roomJid: string): Promise<{ roomname: string | 
       iq,
       (stanza) => {
         const queryEl = firstChildByTagNameNs(stanza, 'query', CONFIGURATION_NS);
-        const roomname = queryEl ? (firstChildByTagName(queryEl, 'roomname')?.textContent ?? null) : null;
+        const roomname = queryEl
+          ? (firstChildByTagName(queryEl, 'roomname')?.textContent ?? null)
+          : null;
         resolve({ roomname });
       },
       () => resolve({ roomname: null }),
@@ -188,15 +208,32 @@ export function fetchGroupConfig(roomJid: string): Promise<{ roomname: string | 
   });
 }
 
-export function fetchGroupAffiliations(roomJid: string): Promise<GroupAffiliationEntry[]> {
+/**
+ * A room's member list. With `knownVersion` (the version our stored roster
+ * matches) the server answers an empty result when nothing changed, confirmed
+ * live: that resolves `null`, and no list is downloaded.
+ */
+export function fetchGroupAffiliations(
+  roomJid: string,
+  knownVersion: string | null = null,
+): Promise<{ version: string | null; members: GroupAffiliationEntry[] } | null> {
   const connection = requireConnection();
   return new Promise((resolve, reject) => {
-    const iq = $iq({ type: 'get', to: roomJid }).c('query', { xmlns: AFFILIATIONS_NS });
+    let iq = $iq({ type: 'get', to: roomJid }).c('query', { xmlns: AFFILIATIONS_NS });
+    if (knownVersion) iq = iq.c('version', {}, knownVersion);
     connection.sendIQ(
       iq,
       (stanza) => {
         const queryEl = firstChildByTagNameNs(stanza, 'query', AFFILIATIONS_NS);
-        resolve(queryEl ? parseAffiliationUsers(queryEl) : []);
+        if (!queryEl) {
+          // No <query/> at all: only ever the "unchanged" answer to a known version.
+          resolve(knownVersion ? null : { version: null, members: [] });
+          return;
+        }
+        resolve({
+          version: readRoomVersions(queryEl).version,
+          members: parseAffiliationUsers(queryEl),
+        });
       },
       () => reject(new Error('fetchGroupAffiliations: failed or timed out')),
       QUERY_TIMEOUT_MS,
@@ -222,8 +259,16 @@ export function destroyGroupRoom(roomJid: string): Promise<void> {
  * follows `<last>` until a page comes back short; reading only the first page
  * meant a member who was offline when a group was created never discovered it
  * once they were in more than 10 rooms. */
-export async function fetchGroupRooms(): Promise<{ jid: string; name: string | null }[]> {
-  const rooms: { jid: string; name: string | null }[] = [];
+export interface GroupRoomItem {
+  jid: string;
+  name: string | null;
+  /** The room's current version (MUC Light lists it per item); compared with
+   * Contact.GROUP_VERSION to skip unchanged member lists. */
+  version: string | null;
+}
+
+export async function fetchGroupRooms(): Promise<GroupRoomItem[]> {
+  const rooms: GroupRoomItem[] = [];
   const seen = new Set<string>();
   let after: string | null = null;
   for (let page = 0; page < MAX_ROOM_PAGES; page += 1) {
@@ -246,7 +291,7 @@ const RSM_NS = 'http://jabber.org/protocol/rsm';
 const MAX_ROOM_PAGES = 50; // backstop against a server that never stops paging
 
 function fetchGroupRoomsPage(after: string | null): Promise<{
-  items: { jid: string; name: string | null }[];
+  items: GroupRoomItem[];
   last: string | null;
   count: number | null;
 }> {
@@ -258,19 +303,25 @@ function fetchGroupRoomsPage(after: string | null): Promise<{
     connection.sendIQ(
       iq,
       (stanza) => {
-        const items: { jid: string; name: string | null }[] = [];
+        const items: GroupRoomItem[] = [];
         const nodes = stanza.getElementsByTagName('item');
         for (let i = 0; i < nodes.length; i += 1) {
           const jid = nodes[i]?.getAttribute('jid');
-          if (jid) items.push({ jid, name: nodes[i]?.getAttribute('name') ?? null });
+          if (jid) {
+            items.push({
+              jid,
+              name: nodes[i]?.getAttribute('name') ?? null,
+              version: nodes[i]?.getAttribute('version') || null,
+            });
+          }
         }
         const setEl = firstChildByTagNameNs(
           firstChildByTagNameNs(stanza, 'query', DISCO_ITEMS_NS) ?? stanza,
           'set',
           RSM_NS,
         );
-        const last = setEl ? firstChildByTagName(setEl, 'last')?.textContent ?? null : null;
-        const countText = setEl ? firstChildByTagName(setEl, 'count')?.textContent ?? null : null;
+        const last = setEl ? (firstChildByTagName(setEl, 'last')?.textContent ?? null) : null;
+        const countText = setEl ? (firstChildByTagName(setEl, 'count')?.textContent ?? null) : null;
         const count = countText !== null && countText !== '' ? Number(countText) : null;
         resolve({ items, last, count: Number.isFinite(count) ? count : null });
       },

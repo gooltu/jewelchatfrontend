@@ -1,0 +1,75 @@
+# Enters ${TEXT} into the empty field ${INPUT} (an id) by pasting it, not
+# typing: the bot server puts it on the device's clipboard (emulator or
+# simulator; scripts/set-clipboard.js), then a long-press on the field opens
+# the edit menu and its Paste goes in. Typing went through the keyboard a
+# character at a time: slow, autocorrect could change words, a tap could land
+# mid-animation, and Maestro can't type emoji or accents on Android. Falls back
+# to typing where the clipboard can't be set (a physical phone, no bot server).
+# Never fails on its own: the caller's check of what was sent does.
+appId: net.jewelchat.app
+---
+- runScript:
+    file: ../scripts/set-clipboard.js
+    env: { TEXT: "${TEXT}" }
+- runFlow:
+    when:
+      true: ${output.pasteReady}
+    commands:
+      # iOS opens the edit menu on a long-press of a focused field, once the
+      # keyboard has finished opening (mid-animation it showed no menu 2 times
+      # in 3; after the wait, 5 in 5). On Android a tap would open the
+      # keyboard, which takes the composer out of the accessibility tree
+      # (subflows/tap-send.yaml); a long-press alone works.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn:
+                id: ${INPUT}
+            - waitForAnimationToEnd:
+                timeout: 2000
+      - evalScript: ${output.pasted = false}
+      - repeat:
+          times: 2
+          while:
+            true: ${!output.pasted}
+          commands:
+            - longPressOn:
+                id: ${INPUT}
+            - tapOn:
+                text: "Paste"
+                optional: true
+            - runFlow:
+                when:
+                  visible:
+                    id: ${INPUT}
+                    text: ${output.typedRe}
+                commands:
+                  - evalScript: ${output.pasted = true}
+            # Android: Paste can open the keyboard and hide the field: the
+            # send button is still there once the field has text.
+            - runFlow:
+                when:
+                  true: ${!output.pasted}
+                  platform: Android
+                commands:
+                  - runFlow:
+                      when:
+                        notVisible:
+                          id: ${INPUT}
+                      commands:
+                        - evalScript: ${output.pasted = true}
+- runFlow:
+    when:
+      true: ${!output.pasteReady}
+    commands:
+      - tapOn:
+          id: ${INPUT}
+      # Let the keyboard finish opening: typing into it while it animates in
+      # drops the first characters (seen on a Samsung keyboard).
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - inputText: ${TEXT}
+      - runFlow:
+          file: wait-typed.yaml
+          env: { TYPED: "${TEXT}" }

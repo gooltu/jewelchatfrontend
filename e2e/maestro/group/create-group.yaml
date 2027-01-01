@@ -38,9 +38,9 @@ appId: net.jewelchat.app
     id: "select-members.row.${M2}.selected"
 - tapOn:
     id: "select-group-members.header.action.next"
-- tapOn:
-    id: "create-group.name"
-- inputText: ${GROUP}
+- runFlow:
+    file: ../subflows/paste-text.yaml
+    env: { TEXT: "${GROUP}", INPUT: "create-group.name" }
 - tapOn:
     id: "create-group.create"
 - extendedWaitUntil:

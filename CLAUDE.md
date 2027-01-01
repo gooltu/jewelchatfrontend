@@ -19,6 +19,8 @@ access to the database, the chat server, and the game server — screens never i
 | Session UI state (never tokens) | `store/slices/authSlice.ts` |
 | Selected theme mode only | `store/slices/themeSlice.ts` (actual tokens/colors: `@nocturnalflow/design-system`) |
 | Send/receive orchestration (SQLite + chatserver + Redux) | `services/chatService.ts` |
+| Group member lists, refreshed only when a room's version changes | `GroupMembers` + `Contact.GROUP_VERSION`, via `chatService.refreshGroupMembers`/`refreshStaleGroupRosters`. See "Group rosters" |
+| Message info (when our message was sent, delivered, read; per member in groups) | `MessageInfoScreen` → `hooks/useMessageInfo.ts` → `services/messageInfoService.ts` |
 | Offline send queue + retry-on-reconnect | `services/syncService.ts` |
 | "Chat sync done" signal (resync / post-connect work in flight) | `services/chatSyncTracker.ts`, exposed as `chatService.whenChatSynced` |
 | Lazy game/profile data loading (stale flags, focused-screen refresh) | `services/gameSyncService.ts` |
@@ -27,7 +29,9 @@ access to the database, the chat server, and the game server — screens never i
 | Local pool of server-issued, unattached jewels + batch verification code + fetch cooldown | `store/slices/jewelPoolSlice.ts`, drawn from only via `services/jewelPoolService.ts` |
 | Firebase App Check attestation setup + token fetching (enabled client-side; server enforcement is a flag, see below) | `services/appCheckService.ts` |
 | Photo/video/voice-note upload, download+disk-cache, cap-checking | `media/mediaUploadService.ts` + `media/s3Upload.ts`, orchestrated only via `services/chatService.ts` |
-| Download-on-open for received photos/videos + "Media visibility" save to the phone's JewelChat album | `services/mediaVisibilityService.ts` (OS calls: `media/gallerySave.ts`); setting persisted in `store/slices/mediaVisibilitySlice.ts` |
+| Picking several photos/videos with a caption (send preview), albums, the album screen, the message media viewer, photo editing | `MediaComposeScreen` (`media/pickedMedia.ts` filters picks) → `chatService.sendMediaItems`; `MediaAlbumScreen`; `MediaViewerScreen` `kind: 'messages'`; `MediaEditScreen` (`utils/cropMath.ts`). See "Captions, albums and the media viewer" |
+| Video editing (trim, cut, join clips) | `VideoEditScreen` (`utils/videoTimeline.ts`) → `media/videoEditing.ts` → local native module `modules/video-editor`. See "Video editing" |
+| Download-on-open for received photos/videos + "Media visibility" save to the phone's gallery (on by default) | `services/mediaVisibilityService.ts` (OS calls: `media/gallerySave.ts` → local native module `modules/gallery-saver`); setting persisted in `store/slices/mediaVisibilitySlice.ts` (read through `selectSaveReceivedMedia`) |
 | Photos/videos shared into JewelChat from other apps (Android share sheet) | `hooks/useIncomingShareRouting.ts` (mounted in `TabNavigator`) → `ShareToChatScreen`, sent via `services/incomingShareService.ts` |
 | Own profile-pic upload + any user's resolved/cached avatar source | `services/profilePicService.ts`, consumed via `hooks/useAvatarSource.ts` |
 | 1:1 peer online/offline state (ephemeral) | `store/slices/chatSlice.ts`'s `presence` entity-adapter collection |
@@ -43,6 +47,25 @@ access to the database, the chat server, and the game server — screens never i
 | Google Play purchases of diamond/coin packs (connect, prices, buy, recover unfinished) | `services/purchaseService.ts` (`expo-iap`; product ids in `services/purchaseCatalog.ts`); prices + in-flight purchase in `store/slices/purchasesSlice.ts` (not persisted) |
 | Settings › Transaction history (diamond/coin purchases, any device, refunds marked; server ledger, never cached) | `services/purchaseHistoryService.ts` → `gameserver/purchaseHistoryApi.ts` (`GET /iap/purchases`, paged by `before` id), paged in `hooks/usePurchaseHistory.ts`, shown by `TransactionHistoryScreen` |
 | Privacy policy / terms / account-deletion URLs | `app.config.ts` `extra` → `config/env.ts` → `utils/legalLinks.ts` (pages served by ServerProjextX) |
+
+## Group rosters (member lists)
+
+Group ticks (a message is delivered/read once every other member acked) and Message info's
+"Remaining" need each group's `GroupMembers` roster. It is kept current by room **version**
+(`Contact.GROUP_VERSION`, migration 015), so it isn't re-downloaded on every connect. Confirmed
+against the live MongooseIM MUC Light:
+- The `disco#items` room list fetched on every connect lists each room's `version`.
+  `chatService.refreshStaleGroupRosters` (end of `syncGroupRooms`) fetches a roster only for a room
+  whose version differs from ours or that has no members stored. On a normal reconnect that is none.
+- `refreshGroupMembers` sends our version in the `#affiliations` get; an unchanged room answers an
+  empty result (`fetchGroupAffiliations` → `null`) and nothing is downloaded. Group Info and
+  Message info call it on open.
+- A live change notice carries only the change. Members already in get `<prev-version>` +
+  `<version>`: when `prev-version` is ours, `advanceGroupVersion` moves ours forward. Someone just
+  added gets only `<version>` and their own entry, so stropheEvents `followRosterVersion` clears the
+  version and `onGroupRosterStale` fetches the full list once. A rename bumps the version too
+  (followed the same way, never refetched live).
+- `createGroup` stores the version from the create reply.
 
 ## Leaving a group
 
@@ -93,7 +116,7 @@ Gallery-only picking (no camera) for photo/video; in-app recording for voice not
 the same pipeline: `mediaUploadService.ts` caps-checks and prepares the local file (downscale for
 images via `expo-image-manipulator`; for video, thumbnail extraction plus a re-encode to 720p H.264 at 2 Mbps with
 metadata stripped (`react-native-compressor`, a native Nitro module, so it needs a dev or release build; the original is
-sent if compression fails or doesn't shrink it, and `ChatDetailScreen` shows `chat-detail.toast.compressing-video` meanwhile); nothing to prepare for voice
+sent if compression fails or doesn't shrink it; `MediaComposeScreen` shows "Preparing n of N…" meanwhile); nothing to prepare for voice
 beyond the recording itself, which is mono 32 kbps AAC, `ChatDetailScreen`'s `VOICE_RECORDING_OPTIONS`,
 to keep S3 storage and download costs down), `s3Upload.ts` does the generic "fetch a fresh presigned PUT URL,
 stream the file to it" step shared by all three kinds and by `profilePicService.ts`, and
@@ -111,10 +134,25 @@ time it's fetched. **Received photos and full videos are never downloaded automa
 reply quotes read the cache only (`hooks/useCachedMediaUri.ts`, showing a `.media-download` badge
 until downloaded), and the file is fetched when the user opens it in `MediaViewerScreen`
 (`hooks/useViewedMediaUri.ts` → `mediaVisibilityService.openMediaForViewing`). Video poster frames
-and voice notes still resolve automatically. With "Media visibility" on (Settings, off by default,
-asks for photo-library access when turned on), that first download is also copied into a
-`JewelChat` album via `expo-media-library`. Own sends are pre-seeded into the cache at upload, so
-they're never re-downloaded or saved. Full-screen viewing: `MediaViewerScreen.tsx` (photo pinch-zoom / video
+and voice notes still resolve automatically. With "Media visibility" on (Settings, **on by
+default**), that first download is also copied into the phone's gallery. Own sends are pre-seeded
+into the cache at upload, so they're never re-downloaded or saved.
+
+**The app never reads the photo library, so it holds no read permission.** Google Play only allows
+`READ_MEDIA_IMAGES`/`VIDEO` for apps whose core job is browsing the library. Picking uses the
+system photo picker (no permission). Saving goes through the local native module
+`modules/gallery-saver` (`media/gallerySave.ts`), so it needs a dev or release build:
+- **Android 10+:** MediaStore insert into `Pictures/JewelChat`, no permission at all.
+- **Android 7–9:** a copy in the public `Pictures/JewelChat` folder, which needs
+  `WRITE_EXTERNAL_STORAGE`. `plugins/withLegacyGalleryWrite.js` declares it with
+  `maxSdkVersion="28"`, and the first save asks for it.
+- **iOS:** add-only Photos access (`NSPhotoLibraryAddUsageDescription`), asked the first time a
+  received photo is opened or an edit is saved. It can't see albums, so files go to Recents.
+- `android.blockedPermissions` strips every `READ_MEDIA_*`, `READ_EXTERNAL_STORAGE` and
+  `ACCESS_MEDIA_LOCATION`. `expo-media-library` was removed for this; don't add it back.
+- A refused prompt turns the setting off, so the user isn't asked on every photo. The old
+  persisted `saveToGallery` key (off by default) is ignored; a missing `saveReceivedMedia` reads
+  as on. Full-screen viewing: `MediaViewerScreen.tsx` (photo pinch-zoom / video
 playback); voice-note playback is inline in the bubble via `hooks/useVoicePlayback.ts`, which
 enforces single-active-playback across every voice bubble on screen (starting one pauses whichever
 other one was playing), backed by `expo-audio`.
@@ -133,6 +171,78 @@ names a number of days.
 `DURATION_MS`/`SIZE_BYTES`/`MIME` (no thumbnail/width/height). On the wire, the bare `<media/>` element
 carries `duration` (whole ms) for VIDEO and VOICE only, so the receiver's bubble can show the length;
 width/height/size/mime never leave the sending device.
+
+## Captions, albums and the media viewer
+
+- **Picking:** the composer's attach button picks up to 10 photos/videos in tap order
+  (`MAX_MEDIA_PER_SEND`); `media/pickedMedia.acceptPickedMedia` drops files over the caps with one
+  toast. `MediaComposeScreen` (full-screen modal) previews them (swipe, thumbnail strip, remove,
+  add more), takes one caption (multi-line, up to `MAX_CAPTION_LENGTH` = 4096 characters, about
+  600 words), prepares each file and calls `chatService.sendMediaItems`.
+- **Albums are separate messages.** Two or more items share `ChatMessage.MEDIA_GROUP_ID` (an id
+  made by the sender, unique per sender) and `MEDIA_GROUP_INDEX`; the caption is
+  `MEDIA_CAPTION` on the first item (migration 014). Each item keeps its own receipts, reactions,
+  star, reply and jewel. Uploads still go one at a time per chat, so items arrive in order.
+- **Wire:** `<caption xmlns="urn:jewelchat:msg:0">text</caption>` and
+  `<album xmlns="urn:jewelchat:msg:0" id index/>` children (`receiptStanzas.withMediaExtrasElements`,
+  read by `xmlHelpers.readMediaExtras`, live and MAM). Children, because the group server drops
+  attributes. The body is the caption, or "Photo"/"Video", so older apps still preview it.
+- **Chat list rows:** `utils/mediaAlbum.groupAlbumRuns` folds consecutive items of one album into
+  one row, drawn as the design system's `imageGroup` (`tiles` with video tiles, `caption`).
+  Items split by another message form two bubbles. Ticks show the least advanced item; long-press
+  selects every item; reaction pills add up all items (`hooks/useAlbum.ts`) and are read-only
+  there. A lone photo with a caption is `textImage`; a video's caption is `video.caption`. A
+  long caption collapses behind "Show more" like long text (the design system's thresholds), and
+  stays expanded for the screen's life (`expandedMessageIds`, shared with long text).
+- **Media shape in bubbles:** the app passes each photo's or video's real width ÷ height as
+  `aspectRatio`; the design system clamps it between 4:5 and 16:9 (`MEDIA_MIN_ASPECT`/
+  `MEDIA_MAX_ASPECT`, `clampMediaAspect`) and crops to fill, so a tall portrait never fills the
+  screen. Don't clamp in the app. The viewer shows the whole image.
+- **Forward button** (`chat-detail.message.<id>.forward`) beside every photo/video/album bubble,
+  hidden while selecting and before our own upload finishes.
+- **Opening:** a photo/video opens `MediaViewer` `{ kind: 'messages', messageIds, index, … }`;
+  an album opens `MediaAlbumScreen` (items one under another, which downloads its photos), and an
+  item there opens the viewer, swipeable across the album. The viewer shows sender, time,
+  "n of N" and the caption. Each photo/video (and a profile picture) is drawn whole, full width
+  and at most 80% of the screen tall (`MediaStage`; its shape comes from `MEDIA_WIDTH`/`HEIGHT`, or
+  from the file once loaded, since received media carries no size), with the whole caption just
+  under it, centered together below the top bar. When they're taller than the screen (a long
+  caption), the page scrolls; swipe-down-to-close then only works while zoomed out on a page that
+  fits, and scrolling stops while zoomed in.
+  The top bar is opaque black, so a scrolled page or zoomed photo passes under it. Its only
+  action is Edit, an outline button (`ButtonGhost`), shown once the file is on
+  the phone. Reply, react, forward and send again are done from the chat, not the viewer.
+- **Editing** (`MediaEditScreen`): crop (corners or drag), rotate left, flip, reset, using
+  `expo-image-manipulator` only. **Done saves the edited copy to the phone's gallery**
+  (`mediaVisibilityService.saveEditedCopy`, whatever the Media visibility setting; users expect an edit in their
+  gallery, and the app cache is invisible and can be cleared), then replaces the editor with the
+  send preview (`MediaCompose`) for the same chat holding the edited copy, for a caption
+  (`editHandBack.openComposeWithEdit`). A toast there says it was saved (or couldn't be). Nothing
+  is sent unless the user taps Send. Done with no change just closes. The original message is
+  untouched. A video opens `VideoEditScreen` instead (see "Video editing"). The send preview has
+  an Edit button too (`media-compose.edit`): both editors then save to the gallery and hand the
+  edited copy back to that preview (`editHandBack.handBackToCompose`). Both use MediaCompose's
+  `editedIndex`/`editedAsset`/`editedAt`/`editedSavedToGallery`, which also show the toast.
+- Forwarding keeps captions, and album items forwarded together stay an album (new id).
+
+## Video editing
+
+`VideoEditScreen` edits a timeline of clips, each a range of one video (`utils/videoTimeline.ts`,
+pure and unit-tested; every edit returns a new list, kept for Undo). Trim with the handles under
+the preview, Split at the playhead (twice, then Delete clip, removes some frames), Add video puts
+another gallery video after the selected clip, the arrows move a clip. Preview plays the clips in
+order by switching the one `expo-video` player between them. Done joins the clips into one new
+MP4 through `media/videoEditing.composeVideo` (size of the first clip, at most 1280 px, letterboxed),
+rejects anything over `VIDEO_MAX_DURATION_MS`, then saves it and opens the send preview like the
+photo editor does. `prepareVideoForUpload` still compresses what is sent.
+
+**Native, so it needs a dev or release build.** `modules/video-editor` is a local Expo module
+(autolinked from `modules/`, no package.json): Android uses Media3 Transformer
+(`EditedMediaItemSequence.withAudioAndVideoFrom`, so a silent clip gets silence), iOS uses
+`AVMutableComposition` + `AVAssetExportSession`. Its Media3 version must match expo-video's
+`androidxMedia3Version` (1.9.0 on SDK 57). Without the module (Expo Go, Jest, an older build)
+`isVideoEditingAvailable` is false and every video Edit button hides. The iOS side has not been
+compiled yet (no iOS app; see "Firebase App Check").
 
 ## Receiving shares from other apps
 
@@ -351,6 +461,16 @@ takes an image. The row keeps the jewel, reactions, Forwarded label, selection, 
 swipe-to-reply, plus the bubble's testIDs (`.text`, `.sender`, `.meta`, `.timestamp`, `.status`). A
 reply keeps the normal bubble, which carries the quote. Chat-list previews are unchanged.
 
+**Links and phone numbers** in text messages and media captions are tappable
+(`utils/textLinks.findTextLinks`, pure and unit-tested; passed to the design system's `links`
+through `components/screens/chat/useMessageLinks.ts`). A link opens in the browser. A phone number
+is checked against the phonebook (`contactSyncService.addPhoneNumberToContacts`, matching the
+synced `Contact` row with `IS_PHONEBOOK_CONTACT = 1`): if saved, an Alert says so (with Message when
+they use JewelChat); otherwise the OS add-contact form opens pre-filled, then the phonebook
+re-syncs. A number not in this app's country format skips the check. Long-press on either copies
+it and shows a `chat-detail.toast.copied` toast. Off in selection mode (the row overlay takes the
+touch).
+
 Reply wires through `ChatMessage.IS_REPLY`/`REPLY_PARENT` (pre-existing columns) plus the
 design-system's already-built `ChatInputBar` reply bar / `MessageBubble` swipe-to-reply / in-bubble
 quote — this app only had to supply the data, not the UI. **Correctness point worth knowing**:
@@ -373,9 +493,17 @@ gaps). `StarredMessagesScreen`/`ForwardMessageScreen` are the two new reachable 
 `Modal`-based component, since the design system has no generic action-sheet
 primitive (per [[feedback_design_system_edits]], this app doesn't add one there itself).
 
+**Message info** (`MessageInfoScreen`, selection bar › Info, own messages only): the bubble
+(`ChatDetailScreen`'s `MessageBubbleRow` with `preview`: no swipe, long-press, quote jump or
+forward button), then Sent (`TIME_SUBMITTED`), and for 1:1 Delivered/Read
+(`TIME_DELIVERED`/`TIME_READ`); for a group, "Read by", "Delivered to" and "Remaining" from
+`MessageReceipt` plus the roster (`services/messageInfoService.ts`, `hooks/useMessageInfo.ts`,
+which refreshes the roster (free when unchanged, see "Group rosters"), and reloads on every room
+change, so receipts show live). Times are when this phone got each receipt.
+
 **Selection** (`ChatDetailScreen`): there is no per-message menu. Long-press on a message enters
 selection mode with it selected (radio on the left); Reply shows in the bar only while exactly one
-message is selected, Star/Copy/Forward/Delete for one or many. Taps (and long-presses) then toggle rows, and deselecting the last one, the X, or
+message is selected (plus Info when it is our own), Star/Copy/Forward/Delete for one or many. Taps (and long-presses) then toggle rows, and deselecting the last one, the X, or
 back leaves it. Selection is screen-local state (local `_ID`s), never Redux/SQLite. While selecting,
 `MessageSelectionBar` (`components/shared/`) replaces the navigator header (`headerShown: false`),
 and a transparent `Pressable` over each row takes every touch, so swipe-to-reply, media opening and
@@ -571,8 +699,10 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
   `chat-detail.reaction-picker` (`.option.<0-5>`, in `QUICK_REACTIONS` order), the chat-list action sheet
   `conversation-actions.*` (toggle rows are named by what they'll do: `.star`/`.unstar`,
   `.pin`/`.unpin`, `.archive`/`.unarchive`), the selection bar `chat-detail.selection`
-  (`.count`, `.cancel`, `.reply` (one message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the unknown-sender prompt `unknown-sender` (`.phone`,
+  (`.count`, `.cancel`, `.reply` (one message only), `.info` (one own message only), `.forward`, `.star`/`.unstar`, `.copy`, `.delete`), the forward confirmation toast `chat-detail.toast.forwarded` (`.dismiss`), the missing-original toast `chat-detail.toast.reply-missing`, the copy toast `chat-detail.toast.copied`, link spans `chat-detail.message.<id>.text.link.<i>` (captions: `.caption.link.<i>`), the unknown-sender prompt `unknown-sender` (`.phone`,
   `.add`, `.block`, `.continue`), `blocked-banner.unblock`, and `left-group-banner` (`.text`).
+- Message info: `message-info` (`.bubble`, `.sent`/`.delivered`/`.read` each + `.time`, `.gone`);
+  groups `message-info.read-by`/`.delivered-to`/`.remaining` (+ `.none`, `.member.<userId>` + `.name`/`.time`).
 - Lists: `chat-list.row.<jid-node>` (+ `.avatar.image` once its profile picture is on disk, which a tap opens in the viewer, `.avatar.initials` otherwise: a transparent box over the avatar, which has no id of its own), `archived-chats.row.…`, `forward-message.row.…`,
   `select-contact.row.<phone-digits>`, `select-members.row.<phone-digits>`, `starred.message.…`.
 - Group info: `group-info.member.<userId>` (tap opens the member sheet), sheet
@@ -587,7 +717,19 @@ App-side convention is `<screen>.<element>[.<record>]`, dot-separated kebab-case
 - Profile buy buttons: `profile.buy-jewels.<diamond-1|diamond-5|diamond-10|coin-50|coin-100|coin-500>` (+ `.price`: Play's localized price, "Unavailable", or "…" while loading).
 - Profile picture: `profile.avatar` (Profile tab, opens the editor), `edit-profile-picture.change`, `edit-profile-picture.remove`.
 - Media viewer: `media-viewer.close`, `media-viewer.title` (avatar only), `media-viewer.downloading`,
-  `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`).
+  `media-viewer.expired`, `media-viewer.error` (+ `media-viewer.retry`); for messages also
+  `media-viewer.messages`, `.pager`, `.page.<i>`, `.sender`, `.subtitle`, `.page-scroll`, `.media` (the media box),
+  `.caption`, `.edit`.
+- Send preview: `media-compose` (`.close`, `.remove`, `.preview`, `.page.<i>`, `.thumb.<i>`, `.add`,
+  `.caption`, `.send`, `.preparing`, `.toast.saved`/`.toast.not-saved` after an edit). Album screen: `media-album` (`.list`, `.caption`,
+  `.item.<i>` + `.expired`). Editor: `media-edit` (`.cancel`, `.done`, `.canvas`, `.crop` +
+  `.crop.<topLeft|topRight|bottomLeft|bottomRight>`, `.rotate`, `.flip`, `.reset`). Video
+  editor: `video-edit` (`.cancel`, `.done`, `.total`, `.preview`, `.play`, `.toggle`, `.time`,
+  `.trim` + `.trim.start`/`.trim.end`/`.trim.length`, `.clips`, `.clip.<i>`, `.move-left`,
+  `.move-right`, `.split`, `.delete`, `.add`, `.undo`, `.saving` + `.saving.cancel`), or
+  `video-edit.unavailable` without the native module. Send preview Edit: `media-compose.edit`. Album bubbles
+  use the design system's `.tile.<i>` (+ `.video`) and `.caption` under the first item's id. Any
+  media bubble's long caption has `.caption.more` ("Show more") while collapsed.
 - Blocking: `conversation-actions.block`/`.unblock`; `settings.blocked-contacts` (+ `.count`);
   `blocked-contacts.row.<jid-node>` (+ `.unblock`), `blocked-contacts.empty`.
 - Transaction history: `settings.transaction-history`; `transaction-history.list`, `transaction-history.row.<server purchase id>` (+ `.title`, `.order`, `.credited`/`.refunded`, `.test`), `transaction-history.empty`, `transaction-history.error` (+ `.action`), `transaction-history.retry`.
@@ -617,6 +759,10 @@ it is never stored as its own column. `schema.ts`'s `CREATE_CHAT_MESSAGE_TABLE` 
 original v1 DDL text — several real columns (e.g. `MEDIA_WIDTH`, `IS_STARRED`, `JEWEL_CODE`) exist
 solely via later migrations and are never backfilled into that base DDL string; the true current
 schema is base DDL + every migration applied in order, not `schema.ts` alone. Latest migration:
+`015_group_version.ts` (`Contact.GROUP_VERSION`, see "Group rosters"); `014_media_album.ts` (`ChatMessage.MEDIA_CAPTION`, `MEDIA_GROUP_ID`, `MEDIA_GROUP_INDEX`, see
+"Captions, albums and the media viewer"; numbered 14 because `master` ships 011–013. A phone that
+ran a build of this branch on its own is at version 14 and would skip 011–013 after the merge, so
+clear that app's data; it only adds missing columns, so it is safe to run after 011–013);
 `010_reaction_target.ts` (rebuilds `MessageReaction` with `TARGET_CREATOR_JID`, see "Reactions");
 `009_group_left.ts` added `Contact.IS_GROUP_LEFT` (see "Leaving a group"). `008_received_media_repair.ts`
 was a data-only fix (clears the false `IS_ERROR` that the upload-resume pass put on received media).

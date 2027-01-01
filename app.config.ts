@@ -67,6 +67,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // (iOS builds/EAS/Firebase app registration all require one). Change this
     // if you've already reserved a different bundle id in App Store Connect.
     bundleIdentifier: 'net.jewelchat.app',
+    // Saving chat media to Photos (modules/gallery-saver) uses add-only access,
+    // so the app never asks to read the user's library.
+    infoPlist: {
+      NSPhotoLibraryAddUsageDescription:
+        'Allow $(PRODUCT_NAME) to save photos and videos from your chats and your edits to Photos.',
+    },
     // No GoogleService-Info.plist yet (iOS app not registered in Firebase).
     // iOS prebuild needs it once the Firebase plugins below are active.
     // The App Attest entitlement goes with it, since it needs the App Attest
@@ -88,7 +94,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(hasAndroidGoogleServices ? { googleServicesFile: ANDROID_GOOGLE_SERVICES } : {}),
     // expo-contacts adds WRITE_CONTACTS, but the app only ever reads contacts.
     // Play reviews every declared sensitive permission, so drop the unused one.
-    blockedPermissions: ['android.permission.WRITE_CONTACTS'],
+    // The app never reads the photo library either: picking uses the system
+    // photo picker (no permission) and saving uses modules/gallery-saver
+    // (MediaStore, no permission on Android 10+). Google Play only allows
+    // READ_MEDIA_IMAGES/VIDEO for apps whose core job is browsing the library,
+    // so they're stripped even if a library adds them.
+    blockedPermissions: [
+      'android.permission.WRITE_CONTACTS',
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VIDEO',
+      'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.ACCESS_MEDIA_LOCATION',
+    ],
     adaptiveIcon: {
       backgroundColor: '#FAF9F7',
       foregroundImage: './assets/android-icon-foreground.png',
@@ -132,26 +150,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-image-picker',
       {
-        photosPermission:
-          'Allow $(PRODUCT_NAME) to access your photos to send them in chat and save received media to the JewelChat album.',
+        photosPermission: 'Allow $(PRODUCT_NAME) to access your photos to send them in chat.',
         cameraPermission: false,
       },
     ],
     'expo-video',
-    // "Media visibility" (services/mediaVisibilityService.ts): saves opened
-    // received photos/videos into a JewelChat album. Read access is needed
-    // to find that album. Audio isn't needed, so READ_MEDIA_AUDIO stays out.
-    // photosPermission repeats expo-image-picker's key (same Info.plist
-    // entry), worded to cover both uses.
-    [
-      'expo-media-library',
-      {
-        photosPermission:
-          'Allow $(PRODUCT_NAME) to access your photos to send them in chat and save received media to the JewelChat album.',
-        savePhotosPermission: 'Allow $(PRODUCT_NAME) to save received photos and videos to the JewelChat album.',
-        granularPermissions: ['photo', 'video'],
-      },
-    ],
     [
       'expo-audio',
       {
@@ -186,6 +189,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Real release signing config for local `./gradlew bundleRelease`. See
     // the plugin's header comment and docs/play-store-release.md.
     './plugins/withReleaseSigning',
+    './plugins/withLegacyGalleryWrite',
     // iOS 27 refuses to launch apps without the UIScene lifecycle; Expo 57's
     // template doesn't adopt it yet. See the plugin's header comment.
     './plugins/withIosSceneLifecycle',

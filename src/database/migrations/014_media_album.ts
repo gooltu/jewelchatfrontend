@@ -9,8 +9,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * album as a single imageGroup bubble.
  *
  * Numbered 14, not 11: `master` already ships 011–013 (Jewel AI), and this
- * branch is merged into it before release. Columns are added only when missing,
- * so the migration is safe whichever order the two histories run in.
+ * branch is merged into it before release. Columns are added only when missing.
+ * A phone that ran a build of this branch on its own is already at version 14
+ * and would skip 011–013 after the merge: clear that app's data.
  */
 const COLUMNS: { name: string; type: string }[] = [
   { name: 'MEDIA_CAPTION', type: 'TEXT' },

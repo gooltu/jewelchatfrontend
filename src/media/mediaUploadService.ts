@@ -210,7 +210,7 @@ export async function prepareImageForUpload(media: PickedMedia): Promise<Prepare
  * gave every video sent from iOS a black poster. Android loads it
  * synchronously, so this returns at once there.
  */
-function waitUntilLoaded(player: VideoPlayer, timeoutMs = 5_000): Promise<void> {
+export function waitUntilLoaded(player: VideoPlayer, timeoutMs = 5_000): Promise<void> {
   if (player.status === 'readyToPlay' || player.status === 'error') return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
